@@ -8,7 +8,6 @@ server=$!
 curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7881/readyz
 export ANY_SKILLS_REMOTE__URL=http://127.0.0.1:7881
 any-skills whoami
-any-skills history
 kill "$server"
 ```
 

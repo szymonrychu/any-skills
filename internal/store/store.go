@@ -6,7 +6,7 @@
 // Every method takes the tenant first and every statement filters tenant_id.
 //
 // SQLite uses one write connection (BEGIN IMMEDIATE, so the process never sees
-// SQLITE_BUSY from itself) plus a read-only pool, as in any-rag; both pools open
+// SQLITE_BUSY from itself) plus a read-only pool; both pools open
 // the same file, so in-memory databases are refused.
 package store
 

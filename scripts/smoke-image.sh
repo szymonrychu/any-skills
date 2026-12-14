@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Container smoke test: run the image, wait for /readyz, create one spec and list it
-# again over the API as the local principal. Usage: scripts/smoke-image.sh IMAGE
+# Container smoke test: run the image, wait for /readyz, ask the API who
+# the local principal is. Usage: scripts/smoke-image.sh IMAGE
 set -euo pipefail
 
 image=${1:?usage: smoke-image.sh IMAGE}
@@ -19,7 +19,5 @@ for _ in $(seq 1 60); do
 done
 curl -fsS "$base/readyz" >/dev/null
 
-curl -fsS -X POST "$base/api/v1/specs" -H 'Content-Type: application/json' \
-  -d '{"name":"smoke","title":"Smoke spec","labels":[]}' >/dev/null
-curl -fsS "$base/api/v1/specs" | grep -q '"smoke"' || { echo "created spec not listed" >&2; exit 1; }
+curl -fsS "$base/api/v1/whoami" | grep -q '"subject"' || { echo "whoami did not answer with a subject" >&2; exit 1; }
 echo "smoke ok: $image"

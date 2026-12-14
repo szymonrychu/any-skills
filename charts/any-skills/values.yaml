@@ -44,15 +44,6 @@ secretEnv:
   uiSessionKey:
     secretName: ""
     key: session-key
-  # ANY_SKILLS_RAG__TOKEN, for the worker role pushing to any-rag.
-  ragToken:
-    secretName: ""
-    key: token
-  # ANY_SKILLS_RAG__CLIENT_SECRET, the OAuth client secret for the client credentials
-  # grant (set config.rag.token_url and config.rag.client_id); exclusive with ragToken.
-  ragClientSecret:
-    secretName: ""
-    key: client_secret
 
 # Extra container env entries (name plus value or valueFrom.secretKeyRef).
 extraEnv: []

@@ -21,8 +21,8 @@ database:
 secretEnv:
   databaseUrl:
     secretName: any-skills-db
-  ragClientSecret:
-    secretName: any-skills-rag
+  uiSessionKey:
+    secretName: any-skills-ui
 ingress:
   enabled: true
   className: nginx

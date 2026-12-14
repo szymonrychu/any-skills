@@ -7,9 +7,7 @@ export ANY_SKILLS_DATABASE__URL="file:$PWD/service.db"
 (exec any-skills serve --listen 127.0.0.1:7878 2>/dev/null) &
 server=$!
 curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7878/readyz
-curl -sf -X POST http://127.0.0.1:7878/api/v1/specs -H 'Content-Type: application/json' \
-  -d '{"name":"api-demo","title":"API demo","labels":[]}'
-curl -sf http://127.0.0.1:7878/api/v1/specs | grep -q '"api-demo"'
+curl -sf http://127.0.0.1:7878/api/v1/whoami | grep -q '"subject"'
 kill "$server"
 ```
 

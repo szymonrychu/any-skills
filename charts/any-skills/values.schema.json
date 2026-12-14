@@ -32,9 +32,7 @@
       "additionalProperties": false,
       "properties": {
         "databaseUrl": {"$ref": "#/definitions/secretRef"},
-        "uiSessionKey": {"$ref": "#/definitions/secretRef"},
-        "ragToken": {"$ref": "#/definitions/secretRef"},
-        "ragClientSecret": {"$ref": "#/definitions/secretRef"}
+        "uiSessionKey": {"$ref": "#/definitions/secretRef"}
       }
     },
     "extraEnv": {"type": "array", "items": {"type": "object", "required": ["name"]}},

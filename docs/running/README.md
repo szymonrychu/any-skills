@@ -12,7 +12,7 @@ One binary, several ways to run it. Pick a mode; each page has the commands.
 | Kubernetes via the chart | [kubernetes.md](kubernetes.md) | |
 | Web UI | [web-ui.md](web-ui.md) | |
 
-Guides: [agents](../guides/agents.md), [OIDC and tenants](../guides/oidc-and-tenants.md), [any-rag push](../guides/rag.md), [operations](../guides/operations.md).
+Guides: [agents](../guides/agents.md), [OIDC and tenants](../guides/oidc-and-tenants.md), [operations](../guides/operations.md).
 
 Get the binary first: [install](install.md). The keys are in the [configuration reference](../reference/config.md).
 

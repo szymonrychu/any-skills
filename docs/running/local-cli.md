@@ -6,8 +6,6 @@ One process per command, a SQLite file, no server and no auth: the local user ho
 export ANY_SKILLS_DATABASE__URL="file:$PWD/running-local.db"
 any-skills config validate
 any-skills migrate
-any-skills spec create running-demo --title "Running demo"
-any-skills spec list
 any-skills whoami
 ```
 

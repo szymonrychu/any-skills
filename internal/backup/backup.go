@@ -429,7 +429,7 @@ func (rd *Reader) line() (Row, bool, error) {
 }
 
 // capReader fails once more than left bytes have been read, so entries the
-// reader skips cannot decompress without bound (copied from any-rag's sync).
+// reader skips cannot decompress without bound.
 type capReader struct {
 	r    io.Reader
 	left int64

@@ -12,15 +12,15 @@ bad() { echo "hygiene: $*" >&2; fail=1; }
 # owner paths this project uses; Go module paths in .go, go.mod and go.sum are
 # covered by `go list -m all` below and the licenses job.
 public='www.apache.org|json-schema.org'
-allowed_paths='github\.com/(szymonrychu/(any-skills|any-rag)|gitleaks/gitleaks|google/go-licenses|segmentio/asm)|ghcr\.io/szymonrychu/(any-skills|any-rag|charts)|docker\.io/example/|gcr\.io/distroless/'
-# Vendored minified assets (htmx, cytoscape) and the vendored font licenses
+allowed_paths='github\.com/(szymonrychu/any-skills|gitleaks/gitleaks|google/go-licenses|segmentio/asm)|ghcr\.io/szymonrychu/(any-skills|charts)|docker\.io/example/|gcr\.io/distroless/'
+# Vendored minified assets (htmx) and the vendored font licenses
 # embed third-party URLs we do not control.
-scan() { git ls-files -z -- . ':!*_test.go' ':!internal/web/static/*.min.js' ':!internal/web/static/fonts/*' "$@" | xargs -0 grep -IhoE "$pat" | sort -u; }
+scan() { git ls-files -z -- . ':!*_test.go' ':!internal/web/static/*.min.js' ':!tools/editor/package-lock.json' ':!internal/web/static/fonts/*' "$@" | xargs -0 grep -IhoE "$pat" | sort -u; }
 host_of() { sed -E 's#^https?://##; s#[/?\#].*##; s#.*@##; s#[^A-Za-z0-9.-].*##'; }
 pat='https?://[^][[:space:]"'"'"'<>()`]+'
 for h in $(scan | host_of | sort -u); do
   case $h in
-    localhost | any-rag | 127.0.0.1 | 0.0.0.0 | example.com | *.example.com | *.invalid | github.com | ghcr.io | docker.io | gcr.io) ;;
+    localhost | 127.0.0.1 | 0.0.0.0 | example.com | *.example.com | *.invalid | github.com | api.github.com | codeload.github.com | ghcr.io | docker.io | gcr.io) ;;
     *) printf '%s\n' "$h" | grep -qxE "$public" || bad "host $h is neither an example domain nor an allowed public site" ;;
   esac
 done

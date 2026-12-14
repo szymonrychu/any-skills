@@ -145,12 +145,6 @@ jobs:
           go build -o "$RUNNER_TEMP/any-skills" ./cmd/any-skills
           trap '[ $? = 0 ] || docker logs any-skills 2>&1 | tail -n 40; docker stop any-skills >/dev/null 2>&1 || true' EXIT
           scripts/docs-quickstart.sh "$RUNNER_TEMP/any-skills" docs/quickstart/service.md
-      # examples/with-any-rag end to end: the snapshot any-skills image next to the
-      # published any-rag, one spec pushed by the worker and found by search.
-      - name: Compose smoke test with any-rag
-        run: |
-          version=$(jq -r .version dist/metadata.json)
-          ANY_SKILLS_IMAGE="ghcr.io/szymonrychu/any-skills:${version}-amd64" mise run smoke:compose
       # The release config relies on goreleaser dropping empty tags entries: no
       # floating tags must still succeed and must not render them.
       - name: Snapshot without floating tags

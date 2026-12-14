@@ -1,6 +1,6 @@
 # Agents
 
-An agent reaches any-skills as an MCP server, either as a child process (stdio) or over HTTP, and can sit next to any-rag in the same client config. The 24 tools and the any-skills skill are described in the [MCP quickstart](../quickstart/mcp-stdio.md).
+An agent reaches any-skills as an MCP server, either as a child process (stdio) or over HTTP. The server starts with no tools; the quickstart shows the handshake: [MCP quickstart](../quickstart/mcp-stdio.md).
 
 ## stdio
 
@@ -8,25 +8,16 @@ The client starts `any-skills mcp`; `--config` points at the config file (see [`
 
 ```json
 {"mcpServers": {
-  "any-skills": {"command": "any-skills", "args": ["mcp", "--config", "/abs/path/.any-skills/config.yaml"]},
-  "any-rag": {"command": "any-rag", "args": ["mcp", "--config", "/abs/path/.any-rag/config.yaml"]}
+  "any-skills": {"command": "any-skills", "args": ["mcp", "--config", "/abs/path/.any-skills/config.yaml"]}
 }}
 ```
 
 ## HTTP
 
-`any-skills serve` mounts `/mcp` (role `mcp`); any-rag does the same. Behind OIDC send a bearer token, and `X-Any-Skills-Tenant` when the token grants several tenants. The JSON shape of an HTTP server entry differs per client; the endpoints are:
+`any-skills serve` mounts `/mcp` (role `mcp`). Behind OIDC send a bearer token, and `X-Any-Skills-Tenant` when the token grants several tenants. The JSON shape of an HTTP server entry differs per client; the endpoint is `https://skills.example.com/mcp`.
 
-| Server | Endpoint |
-|---|---|
-| any-skills | `https://skills.example.com/mcp` |
-| any-rag | `https://rag.example.com/mcp` |
-
-## Skill
-
-`any-skills skills install` writes `.claude/skills/any-skills/SKILL.md` (`--dir` picks another skills directory, `skills show` prints it). It always overwrites that one file.
+The server needs only a valid config to start; check it before registering it in a client:
 
 ```sh ci
-any-skills skills install --dir skills
-test -s skills/any-skills/SKILL.md
+any-skills config validate
 ```

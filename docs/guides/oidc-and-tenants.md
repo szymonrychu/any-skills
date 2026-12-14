@@ -5,7 +5,7 @@ Set `auth.oidc.issuer` and the server verifies bearer tokens. Without it every c
 ## Token checks
 
 - `auth.oidc.issuer`: https, or http on a loopback host. `audience` is required to serve, and so is `server.public_url`, which names the protected resource (RFC 9728 metadata at `/.well-known/oauth-protected-resource`). With the `ui` role (a default role) `auth.oidc.client_id` and `ui.session_key` (at least 32 characters) are required too.
-- Groups come from `auth.claims.groups` (a top-level claim, else a dotted path such as `realm_access.roles`). `groups_prefix` is stripped first, then `groups_map` renames (`eng-leads: skills-approvers`).
+- Groups come from `auth.claims.groups` (a top-level claim, else a dotted path such as `realm_access.roles`). `groups_prefix` is stripped first, then `groups_map` renames (`eng-leads: skills-admins`).
 
 ## Tenants
 
@@ -17,10 +17,9 @@ Per tenant, `access` lists groups:
 
 | Role | Allows |
 |---|---|
-| `readers` | read specs, documents and tasks |
-| `writers` | create and change specs, documents, tasks and edges |
-| `approvers` | approve or reject a spec in review |
-| `admins` | every role |
+| `readers` | read |
+| `writers` | create and change data |
+| `admins` | every role, and the admin backup commands |
 
 A tenant without an `access` block uses the top-level `access`. `local.principal.groups: ["*"]` is for local mode only.
 
@@ -42,7 +41,6 @@ tenancy:
       access:
         readers: [platform-team]
         writers: [platform-team]
-        approvers: [platform-team]
 YAML
 any-skills config validate
 ```
