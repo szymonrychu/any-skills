@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -17,11 +18,11 @@ func TestNoLeftovers(t *testing.T) {
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
-		t.Skipf("git ls-files: %v", err)
+		t.Fatalf("git ls-files: %v", err)
 	}
-	// Words are joined so this file does not trip its own check.
-	words := []string{"any" + "-sdd", "any" + "sdd", "ANY" + "_SDD", "any" + "-rag", "rag" + "push", "approv" + "er"}
-	allowed := map[string]bool{"CHANGELOG.md": true, "MEMORY.md": true, "docs/concepts.md": true}
+	// This file lists the words, so it is exempt.
+	words := []string{"any" + "-sdd", "any" + "sdd", "ANY" + "_SDD", "any" + "-rag", "rag" + "push", "approv" + "er", "spec" + "-driven", "spec" + "_", "s" + "dd", "task " + "graph"}
+	allowed := map[string]bool{"CHANGELOG.md": true, "MEMORY.md": true, "docs/concepts.md": true, "internal/cli/leftovers_test.go": true}
 	for _, name := range bytes.Split(bytes.TrimRight(out, "\x00"), []byte{0}) {
 		rel := string(name)
 		if rel == "" || allowed[rel] {
@@ -32,9 +33,18 @@ func TestNoLeftovers(t *testing.T) {
 			continue // deleted in the working tree, or a submodule
 		}
 		for _, w := range words {
-			if strings.Contains(string(b), w) {
+			if matches(string(b), w) {
 				t.Errorf("%s still contains %q", rel, w)
 			}
 		}
 	}
+}
+
+// matches reports whether text names w; the short word counts only as a word.
+func matches(text, w string) bool {
+	text, w = strings.ToLower(text), strings.ToLower(w)
+	if w != "s"+"dd" {
+		return strings.Contains(text, w)
+	}
+	return regexp.MustCompile(`\b` + w + `\b`).MatchString(text)
 }

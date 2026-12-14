@@ -72,3 +72,23 @@ func TestAdminImportRefusesGarbage(t *testing.T) {
 	_, err := e.AdminImport(t.Context(), e.LocalPrincipal(), bytes.NewReader([]byte("not an archive")), true)
 	wantErr(t, err, skills.ErrInvalid)
 }
+
+func TestRequireAdminAllowsAnAllGroupsPrincipalInEveryBlock(t *testing.T) {
+	cfg := config.Default()
+	cfg.Local.Principal = config.Principal{Subject: "ops", Groups: []string{skills.WildcardGroup}}
+	cfg.Access = config.Access{Admins: []string{"nobody"}}
+	cfg.Tenancy.Tenants = []config.TenantConfig{{Name: "a", Groups: []string{"g"}, Access: config.Access{Admins: []string{"other"}}}}
+	p, err := engine.RequireAdmin(&cfg, "")
+	if err != nil || !p.Admin {
+		t.Fatalf("all-groups principal: admin %v, err %v", p.Admin, err)
+	}
+}
+
+func TestRequireAdminRefusesALocalTenantBlockWithoutAdmins(t *testing.T) {
+	cfg := config.Default()
+	cfg.Local.Principal = config.Principal{Subject: "ops", Groups: []string{"ops"}}
+	cfg.Access = config.Access{Admins: []string{"ops"}}
+	cfg.Tenancy.Tenants = []config.TenantConfig{{Name: "a", Groups: []string{"g"}, Access: config.Access{Readers: []string{"ops"}, Writers: []string{"ops"}}}}
+	_, err := engine.RequireAdmin(&cfg, "a")
+	wantErr(t, err, skills.ErrForbidden)
+}
