@@ -40,7 +40,7 @@ func TestValidFilePath(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "/a", "../a", "a/../b", "a//b", "a/", "./a", "a/./b", `a\b`, "skill.md", "SKILL.md", "Skill.Md",
-		strings.Repeat("a", 513), "a\x00b", "a\nb", "a\x7fb", "a\u0085b", "\xff"} {
+		strings.Repeat("a", 513), "a\x00b", "a\nb", "a\x7fb", "a\u0085b", "\xff", "a\u202eb", "a\u200bb", "a\ufeffb", "a\u2028b"} {
 		if ValidFilePath(bad) {
 			t.Errorf("ValidFilePath(%q) = true", bad)
 		}
@@ -53,7 +53,7 @@ func TestValidTrigger(t *testing.T) {
 			t.Errorf("ValidTrigger(%q) = false", ok)
 		}
 	}
-	for _, bad := range []string{"a\nb", "a\rb", strings.Repeat("a", 121), strings.Repeat("😀", 121), "\xff"} {
+	for _, bad := range []string{"a\nb", "a\rb", "a\tb", "a\x00b", "a\u0085b", "a\u2028b", "a\u2029b", "a\x7fb", strings.Repeat("a", 121), strings.Repeat("😀", 121), "\xff"} {
 		if ValidTrigger(bad) {
 			t.Errorf("ValidTrigger(%q) = true", bad)
 		}
@@ -90,6 +90,11 @@ func TestInputValidate(t *testing.T) {
 		{"put bad category", PutInput{SkillInput: SkillInput{Name: "a", Category: "A"}}.Validate()},
 		{"card ok", CardInput{Title: "t"}.Validate()},
 		{"card no title", CardInput{}.Validate()},
+		{"card unicode line break title", CardInput{Title: "a\u2028b"}.Validate()},
+		{"card control title", CardInput{Title: "a\tb"}.Validate()},
+		{"description with line feed and tab", SkillInput{Name: "a", Category: "git", Description: "a\n\tb"}.Validate()},
+		{"description with other control", SkillInput{Name: "a", Category: "git", Description: "a\rb"}.Validate()},
+		{"description with U+0085", SkillInput{Name: "a", Category: "git", Description: "a\u0085b"}.Validate()},
 		{"card multi line title", CardInput{Title: "a\nb"}.Validate()},
 		{"card negative position", CardInput{Title: "t", Position: pos(-1)}.Validate()},
 		{"card big body", CardInput{Title: "t", Body: big}.Validate()},
@@ -119,7 +124,7 @@ func TestInputValidate(t *testing.T) {
 		{"history bad skill", HistoryFilter{Skill: "A"}.Validate()},
 		{"history negative", HistoryFilter{Limit: -1}.Validate()},
 	}
-	wantOK := map[string]bool{"skill ok": true, "patch clears trigger": true, "put new": true, "card ok": true, "node ok": true,
+	wantOK := map[string]bool{"skill ok": true, "description with line feed and tab": true, "patch clears trigger": true, "put new": true, "card ok": true, "node ok": true,
 		"cardpatch ok": true, "move ok": true, "publish ok": true, "file ok": true, "filter ok": true, "undelete ok": true, "history ok": true}
 	for _, tc := range tests {
 		if wantOK[tc.name] {
