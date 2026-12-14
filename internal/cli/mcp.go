@@ -38,7 +38,7 @@ func newMCPCmd() *cobra.Command {
 			cmd.SetContext(ctx)
 			return withService(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) error {
 				t := mcpserver.StdioTransport(cmd.InOrStdin(), out)
-				return mcpserver.New(svc, mcpserver.Fixed(p), log, mcpserver.Options{}).Run(ctx, t)
+				return mcpserver.New(ctx, svc, mcpserver.Fixed(p), log, mcpserver.Options{InstructionsLimit: cfg.Server.InstructionsLimit}).Run(ctx, t)
 			})
 		},
 	}
