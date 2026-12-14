@@ -22,6 +22,8 @@ const (
 	userAgent    = "any-skills"
 	maxRedirects = 3
 	fetchTimeout = 30 * time.Second
+	resolveTime  = 15 * time.Second
+	maxOnly      = 500
 )
 
 var errRedirect = errors.New("redirect refused")
@@ -32,7 +34,8 @@ var fetchSlot = make(chan struct{}, 1)
 // Client resolves versions and fetches archives. It is safe for concurrent use.
 type Client struct {
 	http    *http.Client
-	timeout time.Duration
+	timeout time.Duration // for Fetch
+	resolve time.Duration // for Resolve
 	lim     limits
 }
 
@@ -59,6 +62,7 @@ func New(rt http.RoundTripper) *Client {
 			CheckRedirect: checkRedirect,
 		},
 		timeout: fetchTimeout,
+		resolve: resolveTime,
 		lim:     defaultLimits,
 	}
 }
@@ -149,7 +153,7 @@ func (c *Client) Resolve(ctx context.Context, repo, version string) (string, err
 	if v := strings.ToLower(version); shaRE.MatchString(v) {
 		return v, nil
 	}
-	tctx, cancel := context.WithTimeout(ctx, c.timeout)
+	tctx, cancel := context.WithTimeout(ctx, c.resolve)
 	defer cancel()
 	resp, err := c.get(tctx, apiHost, "/repos/"+repo+"/commits/"+version, "application/vnd.github.sha")
 	if err != nil {
@@ -190,8 +194,11 @@ func (c *Client) Fetch(ctx context.Context, repo, sha, folder string, only []str
 	if err := checkFolder(folder); err != nil {
 		return Tree{}, err
 	}
+	if len(only) > maxOnly {
+		return Tree{}, invalid("at most " + countText(maxOnly) + " skill paths can be asked for at once")
+	}
 	for _, p := range only {
-		if p != "." && (len(p) > maxPathLen || !safePath(p)) {
+		if p != "." && !skills.ValidFilePath(p) {
 			return Tree{}, invalid("a skill path to import is not a clean relative path")
 		}
 	}

@@ -9,8 +9,8 @@ package ghskills
 
 import (
 	"regexp"
+	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -37,10 +37,7 @@ var (
 	shaRE     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-const (
-	urlPrefix  = "https://github.com/"
-	maxPathLen = 512
-)
+const urlPrefix = "https://github.com/"
 
 // ParseRepo accepts owner/name or https://github.com/owner/name (with an
 // optional .git or final slash) and returns owner/name in lower case.
@@ -68,37 +65,23 @@ func ParseRepo(s string) (string, error) {
 
 // checkVersion refuses a version that is not a plausible tag, branch or commit.
 func checkVersion(v string) error {
-	if !versionRE.MatchString(v) || strings.Contains(v, "..") || strings.Contains(v, "//") || strings.HasSuffix(v, "/") {
+	if !versionRE.MatchString(v) || strings.Contains(v, "..") || strings.Contains(v, "//") || strings.HasSuffix(v, "/") || slices.Contains(strings.Split(v, "/"), ".") {
 		return invalid("the version must be a tag, branch or commit name of letters, digits and . _ / + @ -, up to 200 characters")
 	}
 	return nil
 }
 
-// safePath reports whether p is a clean relative repository path: no empty, "."
-// or ".." part, no backslash or control character, valid UTF-8. Its length is
-// not checked here.
-func safePath(p string) bool {
-	if p == "" || !utf8.ValidString(p) {
-		return false
-	}
-	for _, r := range p {
-		if r == '\\' || r < 0x20 || (r >= 0x7f && r <= 0x9f) {
-			return false
-		}
-	}
-	for part := range strings.SplitSeq(p, "/") {
-		if part == "" || part == "." || part == ".." {
-			return false
-		}
-	}
-	return true
+// repoPathOK reports whether p is a clean relative repository path by the rules
+// of skills.ValidFilePath. A SKILL.md is fine here: a skill folder holds one.
+func repoPathOK(p string) bool {
+	return strings.EqualFold(p, "SKILL.md") || skills.ValidFilePath(p)
 }
 
 func checkFolder(f string) error {
 	if f == "" {
 		return nil
 	}
-	if len(f) > maxPathLen || !safePath(f) {
+	if !skills.ValidFilePath(f) {
 		return invalid("the folder must be a relative path with / as separator, up to 512 bytes, and no empty, . or .. part")
 	}
 	return nil

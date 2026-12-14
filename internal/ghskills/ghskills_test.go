@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -121,7 +123,7 @@ func TestResolve(t *testing.T) {
 	if err == nil || err.Error() != "GitHub has no public repository acme/nothing" || !errors.Is(err, skills.ErrNotFound) {
 		t.Errorf("unknown repo: %v", err)
 	}
-	for _, bad := range []string{"", "v1 x", "a..b", "a//b", "-x", "v1/", "x?y", strings.Repeat("a", 201)} {
+	for _, bad := range []string{"", "v1 x", "a..b", "a//b", "-x", "a/./b", "./a", "v1/", "x?y", strings.Repeat("a", 201)} {
 		if _, err := c.Resolve(ctx, "acme/skillset", bad); !errors.Is(err, skills.ErrInvalid) {
 			t.Errorf("version %q: %v", bad, err)
 		}
@@ -156,7 +158,7 @@ func TestResolve(t *testing.T) {
 		}
 	}
 
-	c.timeout = 50 * time.Millisecond
+	c.resolve = 50 * time.Millisecond
 	f.Override = func(w http.ResponseWriter, r *http.Request) bool {
 		select {
 		case <-r.Context().Done():
@@ -494,6 +496,98 @@ func TestLeftOutPerSkillLimits(t *testing.T) {
 	}
 }
 
+func TestTimeoutDefaults(t *testing.T) {
+	c := New(nil)
+	if c.resolve != 15*time.Second || c.timeout != 30*time.Second {
+		t.Errorf("timeouts = %s, %s", c.resolve, c.timeout)
+	}
+}
+
+func TestOnlyIsBounded(t *testing.T) {
+	c, _ := newClient(t, fixture())
+	many := make([]string, 501)
+	for i := range many {
+		many[i] = "s" + strconv.Itoa(i)
+	}
+	if _, err := c.Fetch(context.Background(), "acme/skillset", shaA, "", many); !errors.Is(err, skills.ErrInvalid) {
+		t.Errorf("501 paths: %v", err)
+	}
+	if _, err := c.Fetch(context.Background(), "acme/skillset", shaA, "", many[:500]); err != nil {
+		t.Errorf("500 paths: %v", err)
+	}
+}
+
+func TestLongSkillMDIsNamed(t *testing.T) {
+	long := strings.Repeat("d/", 260) + "SKILL.md"
+	c, _ := newClient(t, []ghskillstest.Entry{{Path: "s/SKILL.md", Content: md("s")}, {Path: long, Content: md("x")}})
+	tree, err := c.Fetch(context.Background(), "acme/skillset", shaA, "", nil)
+	if err != nil || len(tree.Skills) != 1 || len(tree.Problems) != 1 || !strings.Contains(tree.Problems[0], "not a skill") {
+		t.Errorf("%v %+v", err, tree)
+	}
+}
+
+// peakHeap runs f and reports the highest heap in use that a poller saw.
+func peakHeap(f func()) uint64 {
+	runtime.GC()
+	var peak uint64
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		var m runtime.MemStats
+		for {
+			runtime.ReadMemStats(&m)
+			peak = max(peak, m.HeapAlloc)
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	f()
+	close(stop)
+	<-done
+	return peak
+}
+
+func TestHugeSizeAfterKeptFile(t *testing.T) {
+	for _, size := range []int64{math.MaxInt64 - 5, math.MaxInt64, 1 << 62, 64 << 20} {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, Name: "pax_global_header", PAXRecords: map[string]string{"comment": shaA}})
+		_ = tw.WriteHeader(&tar.Header{Name: "r/s/SKILL.md", Mode: 0o644, Size: 10})
+		_, _ = tw.Write([]byte("0123456789"))
+		_ = tw.WriteHeader(&tar.Header{Name: "r/s/big", Mode: 0o644, Size: size})
+		gz := ghskillstest.GzipTar(buf.Bytes())
+		var err error
+		peak := peakHeap(func() { _, err = readArchive(bytes.NewReader(gz), shaA, "", nil, defaultLimits) })
+		if err == nil || !errors.Is(err, skills.ErrInvalid) && size != 64<<20 {
+			t.Errorf("size %d: %v", size, err)
+		}
+		if size != 64<<20 && !strings.Contains(err.Error(), "over 64 MiB") {
+			t.Errorf("size %d: %v", size, err)
+		}
+		if peak > 160<<20 {
+			t.Errorf("size %d: peak heap %d MiB", size, peak>>20)
+		}
+	}
+}
+
+func TestPeakHeapAtTheLimits(t *testing.T) {
+	// A kept file of nearly the whole 64 MiB budget, in a stream of zeros.
+	entries := []ghskillstest.Entry{{Path: "s/SKILL.md", Content: md("s")}, {Path: "s/big", Content: make([]byte, 63<<20)}}
+	gz := ghskillstest.Archive(shaA, entries)
+	var tree Tree
+	var err error
+	peak := peakHeap(func() { tree, err = readArchive(bytes.NewReader(gz), shaA, "", nil, defaultLimits) })
+	if err != nil || len(tree.Skills) != 1 || len(tree.Skills[0].Problems) != 1 {
+		t.Fatalf("%v %+v", err, tree.Skills)
+	}
+	if peak > 256<<20 { // generous: the file, its copy for the digest and slack
+		t.Errorf("peak heap %d MiB", peak>>20)
+	}
+}
+
 func TestDefaultLimits(t *testing.T) {
 	want := limits{64 << 20, 256 << 20, 50000, 64 << 20, 500, 512, 16 << 20}
 	if defaultLimits != want || New(nil).lim != want {
@@ -518,7 +612,7 @@ func TestLimits(t *testing.T) {
 			entries = append(entries, ghskillstest.Entry{Path: "s/f" + strconv.Itoa(i), Content: []byte("x")})
 		}
 		_, err := fetchWith(t, l, entries)
-		if err == nil || err.Error() != "the archive has more than 5 entries"+narrow || !errors.Is(err, skills.ErrInvalid) {
+		if err == nil || err.Error() != "the archive has more than 5 entries" || !errors.Is(err, skills.ErrInvalid) {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -542,7 +636,7 @@ func TestLimits(t *testing.T) {
 		l := small
 		l.unpacked = 1 << 20
 		_, err := fetchWith(t, l, []ghskillstest.Entry{{Path: "s/SKILL.md", Content: md("s")}, {Path: "s/big", Content: bytes.Repeat([]byte("x"), 3<<20)}})
-		if err == nil || err.Error() != "the archive is over 1 MiB unpacked"+narrow {
+		if err == nil || err.Error() != "the archive is over 1 MiB unpacked" {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -556,7 +650,7 @@ func TestLimits(t *testing.T) {
 			noise[i] = byte(x >> 24)
 		}
 		_, err := fetchWith(t, l, []ghskillstest.Entry{{Path: "s/SKILL.md", Content: md("s")}, {Path: "s/noise", Content: noise}})
-		if err == nil || err.Error() != "the archive is over 1 MiB compressed"+narrow {
+		if err == nil || err.Error() != "the archive is over 1 MiB compressed" {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -752,7 +846,7 @@ func check(t *testing.T, tree Tree, err error, lim limits) {
 		return
 	}
 	for _, s := range tree.Skills {
-		if s.Path != "." && !safePath(s.Path) {
+		if s.Path != "." && !repoPathOK(s.Path) {
 			t.Fatalf("unsafe skill path %q", s.Path)
 		}
 		if len(s.Files) > lim.skillFiles {

@@ -50,8 +50,8 @@ var defaultLimits = limits{
 	entries:    50_000,
 	kept:       64 << 20,
 	skills:     500,
-	skillFiles: 512,
-	skillBytes: 16 << 20,
+	skillFiles: skills.MaxFiles,
+	skillBytes: skills.MaxSkillBytes,
 }
 
 const (
@@ -74,7 +74,9 @@ func countText(n int) string {
 	return s
 }
 
-func limitError(msg string) error { return invalid(msg + narrow) }
+// limitError is a limit a folder cannot help with; folderError is one it can.
+func limitError(msg string) error  { return invalid(msg) }
+func folderError(msg string) error { return invalid(msg + narrow) }
 
 // capReader fails with over once more than max bytes were read, and passes no
 // byte beyond max on.
@@ -126,11 +128,10 @@ type keptFile struct {
 }
 
 type collector struct {
-	lim      limits
-	sha      string
-	folder   string
-	only     map[string]bool
-	onlyList []string
+	lim    limits
+	sha    string
+	folder string
+	only   map[string]bool
 
 	matched  bool
 	count    int
@@ -174,7 +175,6 @@ func readArchive(body io.Reader, sha, folder string, only []string, lim limits) 
 		for _, p := range only {
 			c.only[p] = true
 		}
-		c.onlyList = only
 	}
 	for {
 		hdr, err := tr.Next()
@@ -207,12 +207,14 @@ func (c *collector) wantFiles(p string) bool {
 	if c.only == nil {
 		return true
 	}
-	for _, o := range c.onlyList {
-		if o == "." || strings.HasPrefix(p, o+"/") {
+	for d := path.Dir(p); ; d = path.Dir(d) {
+		if c.only[d] {
 			return true
 		}
+		if d == "." {
+			return false
+		}
 	}
-	return false
 }
 
 func (c *collector) entry(hdr *tar.Header, r io.Reader) error {
@@ -240,10 +242,7 @@ func (c *collector) entry(hdr *tar.Header, r io.Reader) error {
 	case first == "" || first == "..":
 		c.unsafe(hdr.Name)
 		return nil
-	case !safePath(rest):
-		c.unsafe(rest)
-		return nil
-	case len(rest) > maxPathLen:
+	case len(rest) > skills.MaxPath:
 		cut := rest
 		if len(cut) > maxKeepDir {
 			cut = cut[:maxKeepDir]
@@ -253,8 +252,15 @@ func (c *collector) entry(hdr *tar.Header, r io.Reader) error {
 			dir = cut[:i]
 		}
 		if c.inFolder(dir) {
-			c.left = append(c.left, leftOut{dir: dir, shown: rest, reason: "path longer than 512 bytes"})
+			if strings.HasSuffix(rest, "/SKILL.md") {
+				c.problems = append(c.problems, show(rest)+": path longer than 512 bytes, so it is not a skill")
+			} else {
+				c.left = append(c.left, leftOut{dir: dir, shown: rest, reason: "path longer than 512 bytes"})
+			}
 		}
+		return nil
+	case !repoPathOK(rest):
+		c.unsafe(rest)
 		return nil
 	case !c.inFolder(rest):
 		return nil
@@ -267,7 +273,7 @@ func (c *collector) entry(hdr *tar.Header, r io.Reader) error {
 			kind = "hard link"
 		}
 		if base == "SKILL.md" {
-			c.problems = append(c.problems, fmt.Sprintf("%s is a %s, so %s is not a skill", rest, kind, dirText(dir)))
+			c.problems = append(c.problems, fmt.Sprintf("%s is a %s, so %s is not a skill", show(rest), kind, show(dirText(dir))))
 			return nil
 		}
 		c.left = append(c.left, leftOut{dir: dir, shown: rest, reason: kind})
@@ -284,7 +290,7 @@ func (c *collector) entry(hdr *tar.Header, r io.Reader) error {
 		return nil
 	}
 	if _, dup := c.files[rest]; dup {
-		c.problems = append(c.problems, rest+" appears twice in the archive; the first is used")
+		c.problems = append(c.problems, show(rest)+" appears twice in the archive; the first is used")
 		return nil
 	}
 	data, err := c.read(hdr, r)
@@ -297,11 +303,11 @@ func (c *collector) entry(hdr *tar.Header, r io.Reader) error {
 
 func (c *collector) skillMD(dir, rest string, hdr *tar.Header, r io.Reader) error {
 	if _, dup := c.skillSet[dir]; dup {
-		c.problems = append(c.problems, rest+" appears twice in the archive; the first is used")
+		c.problems = append(c.problems, show(rest)+" appears twice in the archive; the first is used")
 		return nil
 	}
 	if len(c.skillSet) >= c.lim.skills {
-		return limitError("the repository has more than " + countText(c.lim.skills) + " skills")
+		return folderError("the repository has more than " + countText(c.lim.skills) + " skills")
 	}
 	if c.only != nil && !c.only[dir] {
 		c.skillSet[dir] = nil
@@ -316,15 +322,12 @@ func (c *collector) skillMD(dir, rest string, hdr *tar.Header, r io.Reader) erro
 }
 
 func (c *collector) read(hdr *tar.Header, r io.Reader) ([]byte, error) {
-	if hdr.Size < 0 || c.kept+hdr.Size > c.lim.kept {
-		return nil, limitError("the files to keep are over " + sizeText(c.lim.kept))
+	if hdr.Size < 0 || hdr.Size > c.lim.kept-c.kept {
+		return nil, folderError("the files to keep are over " + sizeText(c.lim.kept))
 	}
-	data, err := io.ReadAll(io.LimitReader(r, hdr.Size))
-	if err != nil {
+	data := make([]byte, hdr.Size)
+	if _, err := io.ReadFull(r, data); err != nil {
 		return nil, err
-	}
-	if int64(len(data)) != hdr.Size {
-		return nil, io.ErrUnexpectedEOF
 	}
 	c.kept += hdr.Size
 	return data, nil
@@ -391,9 +394,9 @@ func (c *collector) tree() Tree {
 			case !skills.ValidFilePath(rel):
 				f.Problems = append(f.Problems, show(rel)+": reserved or unsafe path, left out")
 			case len(f.Files) >= c.lim.skillFiles:
-				f.Problems = append(f.Problems, rel+": more than "+strconv.Itoa(c.lim.skillFiles)+" files in a skill, left out")
+				f.Problems = append(f.Problems, show(rel)+": more than "+strconv.Itoa(c.lim.skillFiles)+" files in a skill, left out")
 			case total+int64(len(kf.data)) > c.lim.skillBytes:
-				f.Problems = append(f.Problems, rel+": more than "+sizeText(c.lim.skillBytes)+" of files in a skill, left out")
+				f.Problems = append(f.Problems, show(rel)+": more than "+sizeText(c.lim.skillBytes)+" of files in a skill, left out")
 			default:
 				total += int64(len(kf.data))
 				sum := sha256.Sum256(kf.data)
@@ -430,7 +433,7 @@ func show(p string) string {
 	if len(p) > 100 {
 		return strconv.QuoteToASCII(p[:100]) + "..."
 	}
-	if safePath(p) {
+	if repoPathOK(p) {
 		return p
 	}
 	return strconv.QuoteToASCII(p)
