@@ -127,7 +127,9 @@ func TestSkillChecks(t *testing.T) {
 		accepts(t, s, "INSERT INTO skills (tenant_id, name, created_by, deleted_at) VALUES ('a', 'x', 'u', {now})")
 		refuses(t, s, "a source without a digest", "INSERT INTO skills (tenant_id, category_id, name, created_by, source_repo) VALUES ('a', 1, 'y', 'u', 'o/r')")
 		refuses(t, s, "a digest without a source", "INSERT INTO skills (tenant_id, category_id, name, created_by, source_digest) VALUES ('a', 1, 'y', 'u', 'd')")
-		accepts(t, s, "INSERT INTO skills (tenant_id, category_id, name, created_by, source_repo, source_digest) VALUES ('a', 1, 'y', 'u', 'o/r', 'd')")
+		refuses(t, s, "a source without a path", "INSERT INTO skills (tenant_id, category_id, name, created_by, source_repo, source_digest) VALUES ('a', 1, 'y', 'u', 'o/r', 'd')")
+		refuses(t, s, "a path without a source", "INSERT INTO skills (tenant_id, category_id, name, created_by, source_path) VALUES ('a', 1, 'y', 'u', 'p')")
+		accepts(t, s, "INSERT INTO skills (tenant_id, category_id, name, created_by, source_repo, source_path, source_digest) VALUES ('a', 1, 'y', 'u', 'o/r', 'p', 'd')")
 	})
 }
 
@@ -190,6 +192,23 @@ func TestOnDeleteOnlyWhereThePlanSays(t *testing.T) {
 		mustExec(t, s, "DELETE FROM cards WHERE id = 2")
 		if n := count(t, s, "SELECT COUNT(*) FROM draft_mentions"); n != 0 {
 			t.Fatalf("the mention outlived its card: %d", n)
+		}
+	})
+}
+
+// TestForeignKeyColumnsAreIndexed: the lookups the engine does by these columns
+// have an index.
+func TestForeignKeyColumnsAreIndexed(t *testing.T) {
+	want := []string{"skills_category", "events_skill_seq", "draft_mentions_skill", "draft_files_blob", "version_files_blob", "draft_mentions_target", "published_mentions_target", "events_tenant_seq"}
+	eachDialect(t, func(t *testing.T, s *Store) {
+		for _, name := range want {
+			q := "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?"
+			if s.pg {
+				q = "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = ?"
+			}
+			if count(t, s, q, name) != 1 {
+				t.Errorf("no index %s", name)
+			}
 		}
 	})
 }
