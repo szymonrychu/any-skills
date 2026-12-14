@@ -9,6 +9,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/engine"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 func TestRequireAdminNeedsAdminInEveryAccessBlock(t *testing.T) {
@@ -40,8 +41,13 @@ func TestAdminBackupRoundTripOfTheEmptySchema(t *testing.T) {
 	admin := src.LocalPrincipal()
 	var archive bytes.Buffer
 	rep, err := src.AdminExport(t.Context(), admin, &archive, t.TempDir())
-	if err != nil || rep.Dialect != "sqlite" || rep.SchemaVersion != 1 || len(rep.Rows) != 0 {
+	if err != nil || rep.Dialect != "sqlite" || rep.SchemaVersion != 1 || len(rep.Rows) != len(store.BackupTables) {
 		t.Fatalf("export %+v (%v)", rep, err)
+	}
+	for table, n := range rep.Rows {
+		if n != 0 {
+			t.Errorf("table %s: %d rows in an empty schema", table, n)
+		}
 	}
 	if rep, err = dst.AdminImport(t.Context(), dst.LocalPrincipal(), &archive, false); err != nil || rep.SchemaVersion != 1 {
 		t.Fatalf("import %+v (%v)", rep, err)
