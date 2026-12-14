@@ -1,3 +1,0 @@
-cytoscape-dagre 4.1.0 (released 2026-11-10), file dist/cytoscape-dagre.min.js from the npm tarball; it bundles @dagrejs/dagre (^3.0.0)
-sha256 001b3542c717f2084177aa58b73879986c2d2406017fa63968980677c056f279
-license: cytoscape-dagre.LICENSE (MIT) and dagre.LICENSE (MIT, for the bundled @dagrejs/dagre)

@@ -37,23 +37,19 @@ func TestRedactedMasksSecrets(t *testing.T) {
 	cfg.UI.SessionKey = "session-secret"
 	cfg.Remote.URL = "https://u:rempass@r.example.com/x"
 	cfg.Remote.Token = "remote-bearer"
-	cfg.RAG.URL = "https://k:ragpass@rag.example.com/p#frag"
-	cfg.RAG.Token = "rag-bearer"
-	cfg.RAG.ClientSecret = "rag-client-secret"
-	cfg.RAG.TokenURL = "https://t:tokpass@idp.example.com/token?sig=tokq"
 
 	out := cfg.Redacted().String()
-	for _, leaked := range []string{"dbpass", "hunter3", "session-secret", "rempass", "remote-bearer", "ragpass", "rag-bearer", "rag-client-secret", "frag", "tokpass", "tokq"} {
+	for _, leaked := range []string{"dbpass", "hunter3", "session-secret", "rempass", "remote-bearer"} {
 		if strings.Contains(out, leaked) {
 			t.Errorf("redacted output leaks %q:\n%s", leaked, out)
 		}
 	}
-	for _, want := range []string{"postgres://***@db.example.com/***?***", "https://***@r.example.com/***", "https://***@idp.example.com/***?***"} {
+	for _, want := range []string{"postgres://***@db.example.com/***?***", "https://***@r.example.com/***"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("redacted output missing %q:\n%s", want, out)
 		}
 	}
-	if cfg.UI.SessionKey != "session-secret" || cfg.RAG.Token != "rag-bearer" {
+	if cfg.UI.SessionKey != "session-secret" || cfg.Remote.Token != "remote-bearer" {
 		t.Error("Redacted must not mutate the original")
 	}
 }
@@ -105,7 +101,6 @@ func FuzzRedactURL(f *testing.F) {
 		cfg := config.Default()
 		cfg.Database.URL = in
 		cfg.Remote.URL = in
-		cfg.RAG.URL = in
 		if out := cfg.Redacted().String(); strings.Contains(out, token) {
 			t.Fatalf("input %q leaks the token:\n%s", in, out)
 		}

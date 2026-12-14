@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/szymonrychu/any-skills/internal/auth/authtest"
 	"github.com/szymonrychu/any-skills/internal/cli"
-	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // startServe runs the real serve command with the extra config yaml and
@@ -86,8 +84,8 @@ func TestServeAPIAndMCPRoles(t *testing.T) {
 	if code, _ := get(t, base+"/readyz", ""); code != 200 {
 		t.Fatalf("readyz %d", code)
 	}
-	if code, body := get(t, base+"/api/v1/specs", ""); code != 200 || strings.TrimSpace(body) == "" {
-		t.Fatalf("specs %d %q", code, body)
+	if code, body := get(t, base+"/api/v1/whoami", ""); code != 200 || strings.TrimSpace(body) == "" {
+		t.Fatalf("whoami %d %q", code, body)
 	}
 	if code := initializeMCP(t, base, ""); code != 200 {
 		t.Fatalf("mcp initialize %d", code)
@@ -101,10 +99,10 @@ func TestServeRefusesOpenBindWithoutAuth(t *testing.T) {
 	}
 }
 
-func TestServeUIRoleServesSpecs(t *testing.T) {
+func TestServeUIRoleServesTheHomePage(t *testing.T) {
 	base := startServe(t, "server: {roles: [api, ui]}\n")
-	if code, body := get(t, base+"/specs", ""); code != 200 || !strings.Contains(body, "<h1>Specs</h1>") {
-		t.Fatalf("/specs = %d %s", code, body)
+	if code, body := get(t, base+"/", ""); code != 200 || !strings.Contains(body, "<h1>any-skills</h1>") {
+		t.Fatalf("/ = %d %s", code, body)
 	}
 }
 
@@ -119,11 +117,11 @@ func TestServeWithOIDCRequiresToken(t *testing.T) {
 	iss := authtest.New(t)
 	base := startServe(t, "server: {roles: [api, mcp], public_url: 'https://skills.example.com'}\n"+
 		"auth:\n  oidc: {issuer: '"+iss.URL+"', audience: "+authtest.Audience+"}\naccess: {readers: [readers]}\n")
-	if code, _ := get(t, base+"/api/v1/specs", ""); code != http.StatusUnauthorized {
+	if code, _ := get(t, base+"/api/v1/whoami", ""); code != http.StatusUnauthorized {
 		t.Fatalf("no token: %d, want 401", code)
 	}
 	tok := iss.Token(t, map[string]any{"groups": []string{"readers"}})
-	if code, body := get(t, base+"/api/v1/specs", tok); code != 200 {
+	if code, body := get(t, base+"/api/v1/whoami", tok); code != 200 {
 		t.Fatalf("token: %d %s, want 200", code, body)
 	}
 	if code := initializeMCP(t, base, ""); code != http.StatusUnauthorized {
@@ -173,95 +171,5 @@ func TestStdioMCPWritesOnlyJSONRPC(t *testing.T) {
 		if json.Unmarshal([]byte(l), &m) != nil || m.JSONRPC != "2.0" {
 			t.Fatalf("non JSON-RPC stdout line %q", l)
 		}
-	}
-}
-
-func TestSkillsInstallWritesFile(t *testing.T) {
-	s := newSession(t, "")
-	dir := t.TempDir()
-	s.mustRun("skills", "install", "--dir", dir)
-	b, err := os.ReadFile(filepath.Join(dir, "any-skills", "SKILL.md"))
-	if err != nil || !strings.HasPrefix(string(b), "---\nname: any-skills") {
-		t.Fatalf("skill file %q (%v)", b, err)
-	}
-	want := strings.TrimSpace(skills.Text())
-	if out := s.mustRun("skills", "show"); !strings.Contains(out, want) {
-		t.Fatalf("show %q, want it to contain %q", out, want)
-	}
-}
-
-func TestServeWorkerRolePushes(t *testing.T) {
-	got := make(chan string, 8)
-	rag := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(b), "specs/pushed/index.md") && r.Header.Get("Authorization") == "Bearer test-rag-token" {
-			got <- r.URL.Path
-		}
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	t.Cleanup(rag.Close)
-	base := startServe(t, "server: {roles: [api, worker]}\nrag: {url: '"+rag.URL+"', token: test-rag-token, interval: 1s}\n")
-	resp, err := http.Post(base+"/api/v1/specs", "application/json", strings.NewReader(`{"name":"pushed","title":"Pushed"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create spec: %d", resp.StatusCode)
-	}
-	// The settle window holds fresh events back for 10s.
-	select {
-	case p := <-got:
-		if p != "/api/v1/collections/skills/documents" {
-			t.Errorf("path %q", p)
-		}
-	case <-time.After(40 * time.Second):
-		t.Fatal("worker never pushed the spec")
-	}
-}
-
-func TestRagPushRefusedRemote(t *testing.T) {
-	s := newSession(t, "remote: {url: 'https://skills.example.com'}\nrag: {url: 'https://rag.example.com'}\n")
-	if _, err := s.run("rag", "push"); cli.ExitCode(err) != cli.ExitConfig {
-		t.Fatalf("exit %d (%v), want 78", cli.ExitCode(err), err)
-	}
-}
-
-// mcpInstructions initializes MCP at url and returns the instructions text.
-func mcpInstructions(t *testing.T, url string) string {
-	t.Helper()
-	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`
-	req, _ := http.NewRequest("POST", url+"/mcp", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	text := string(raw)
-	if i := strings.Index(text, "{"); i >= 0 {
-		text = text[i:]
-	}
-	var out struct {
-		Result struct {
-			Instructions string `json:"instructions"`
-		} `json:"result"`
-	}
-	if err := json.NewDecoder(strings.NewReader(text)).Decode(&out); err != nil {
-		t.Fatalf("initialize response %q: %v", raw, err)
-	}
-	return out.Result.Instructions
-}
-
-func TestServeMCPInstructionsNameTheReviewAddress(t *testing.T) {
-	base := startServe(t, "server: {roles: [api, mcp, ui], public_url: \"https://skills.example.com/\"}\n")
-	if got := mcpInstructions(t, base); !strings.Contains(got, "https://skills.example.com/specs/<spec>/approvals") {
-		t.Errorf("instructions lack the review address:\n%s", got)
-	}
-	base = startServe(t, "server: {roles: [api, mcp, ui]}\n")
-	if got := mcpInstructions(t, base); strings.Contains(got, "/approvals") || !strings.Contains(got, "decision_add") {
-		t.Errorf("instructions without public_url = %q", got)
 	}
 }

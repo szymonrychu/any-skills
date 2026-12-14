@@ -1,6 +1,6 @@
 ## any-skills whoami
 
-Print the principal commands run as (subject, tenant, groups, admin)
+Print the principal commands run as (subject, tenant, groups, admin) and its roles
 
 ```
 any-skills whoami [flags]
@@ -25,5 +25,5 @@ any-skills whoami [flags]
 
 ### SEE ALSO
 
-* [any-skills](any-skills.md)	 - Spec-driven development service, CLI and MCP server in a single binary
+* [any-skills](any-skills.md)	 - Skills for AI agents: service, CLI and MCP server in a single binary
 

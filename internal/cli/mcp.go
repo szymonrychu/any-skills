@@ -10,7 +10,6 @@ import (
 
 	"github.com/szymonrychu/any-skills/internal/mcpserver"
 	"github.com/szymonrychu/any-skills/internal/skills"
-	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func newMCPCmd() *cobra.Command {
@@ -39,7 +38,7 @@ func newMCPCmd() *cobra.Command {
 			cmd.SetContext(ctx)
 			return withService(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) error {
 				t := mcpserver.StdioTransport(cmd.InOrStdin(), out)
-				return mcpserver.New(svc, mcpserver.Fixed(p), log, mcpserver.Options{Instructions: skills.Text()}).Run(ctx, t)
+				return mcpserver.New(svc, mcpserver.Fixed(p), log, mcpserver.Options{}).Run(ctx, t)
 			})
 		},
 	}

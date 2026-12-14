@@ -21,10 +21,9 @@ func writeYAML(t *testing.T, body string) string {
 }
 
 func TestEnvOverridesFileAndFlagsOverrideEnv(t *testing.T) {
-	path := writeYAML(t, "log:\n  level: warn\n  format: json\nrag:\n  collection: docs\n")
+	path := writeYAML(t, "log:\n  level: warn\n  format: json\ntenancy:\n  default_tenant: team\n")
 	t.Setenv("ANY_SKILLS_LOG__LEVEL", "error")
 	t.Setenv("ANY_SKILLS_LOG__FORMAT", "text")
-	t.Setenv("ANY_SKILLS_RAG__INTERVAL", "45s")
 	flags := map[string]string{"log-format": "json"}
 
 	cfg, _, err := config.Load(config.Options{Path: path, Flags: flags})
@@ -37,11 +36,8 @@ func TestEnvOverridesFileAndFlagsOverrideEnv(t *testing.T) {
 	if cfg.Log.Format != "json" {
 		t.Errorf("flag should beat env: format = %q", cfg.Log.Format)
 	}
-	if cfg.RAG.Collection != "docs" {
-		t.Errorf("file should beat defaults: collection = %q", cfg.RAG.Collection)
-	}
-	if cfg.RAG.Interval.Seconds() != 45 {
-		t.Errorf("typed env duration: interval = %v", cfg.RAG.Interval)
+	if cfg.Tenancy.DefaultTenant != "team" {
+		t.Errorf("file should beat defaults: default_tenant = %q", cfg.Tenancy.DefaultTenant)
 	}
 	if cfg.Server.Listen != "127.0.0.1:8080" {
 		t.Errorf("default kept: listen = %q", cfg.Server.Listen)
@@ -52,9 +48,9 @@ func TestVariablesExpandInYAMLStringsOnly(t *testing.T) {
 	t.Setenv("SKILLS_TEST_TOKEN", "s3cret")
 	t.Setenv("SKILLS_TEST_EMPTY", "")
 	path := writeYAML(t, `
-rag:
+remote:
   token: "${SKILLS_TEST_TOKEN}"
-  url: "${SKILLS_TEST_UNSET:-https://rag.example.com}"
+  url: "${SKILLS_TEST_UNSET:-https://skills.example.com}"
 ui:
   session_key: "${SKILLS_TEST_EMPTY:-fallback}"
 `)
@@ -62,18 +58,18 @@ ui:
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.RAG.Token != "s3cret" || cfg.RAG.URL != "https://rag.example.com" || cfg.UI.SessionKey != "fallback" {
-		t.Errorf("expansion: %+v %+v", cfg.RAG, cfg.UI)
+	if cfg.Remote.Token != "s3cret" || cfg.Remote.URL != "https://skills.example.com" || cfg.UI.SessionKey != "fallback" {
+		t.Errorf("expansion: %+v %+v", cfg.Remote, cfg.UI)
 	}
 }
 
 func TestUnknownKeyIsRejectedByName(t *testing.T) {
-	path := writeYAML(t, "log:\n  level: warn\nembedders:\n  e: {kind: openai}\nrag:\n  colection: x\n")
+	path := writeYAML(t, "log:\n  level: warn\nembedders:\n  e: {kind: openai}\nui:\n  sesion_key: x\n")
 	_, _, err := config.Load(config.Options{Path: path})
 	if err == nil {
 		t.Fatal("want an unknown key error")
 	}
-	for _, want := range []string{"embedders", "rag.colection", path} {
+	for _, want := range []string{"embedders", "ui.sesion_key", path} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q missing %q", err, want)
 		}
@@ -88,7 +84,7 @@ func TestUnknownEnvNameWarnsWithoutValue(t *testing.T) {
 	t.Setenv("ANY_SKILLS_A_TYPO", "x")
 	t.Setenv("ANY_SKILLS_UI_SESSION_KEY", "also-secret")
 	t.Setenv("ANY_SKILLS_KEY_SRC", "src-secret")
-	path := writeYAML(t, "rag:\n  token: ${ANY_SKILLS_KEY_SRC}\n")
+	path := writeYAML(t, "remote:\n  token: ${ANY_SKILLS_KEY_SRC}\n")
 
 	_, ignored, err := config.Load(config.Options{Path: path})
 	if err != nil {
@@ -100,9 +96,9 @@ func TestUnknownEnvNameWarnsWithoutValue(t *testing.T) {
 }
 
 func TestDecodeErrorDoesNotEchoValue(t *testing.T) {
-	for name, val := range map[string]string{"string for duration": "SECRET", "number for duration": "7.31x"} {
+	for name, val := range map[string]string{"string for a list of tenants": "SECRET", "number for a list of tenants": "7.31x"} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("ANY_SKILLS_RAG__INTERVAL", val)
+			t.Setenv("ANY_SKILLS_TENANCY__TENANTS", val)
 			_, _, err := config.Load(config.Options{Path: writeYAML(t, "log:\n  level: warn\n")})
 			if err == nil {
 				t.Fatal("want a decode error")

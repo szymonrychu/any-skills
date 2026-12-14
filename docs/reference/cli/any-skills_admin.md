@@ -26,7 +26,7 @@ never a remote, and need a local principal with the admin role in every tenant.
 
 ### SEE ALSO
 
-* [any-skills](any-skills.md)	 - Spec-driven development service, CLI and MCP server in a single binary
+* [any-skills](any-skills.md)	 - Skills for AI agents: service, CLI and MCP server in a single binary
 * [any-skills admin export](any-skills_admin_export.md)	 - Write a full backup of the local database (every tenant, every table) to a .tar.gz
 * [any-skills admin import](any-skills_admin_import.md)	 - Restore a full backup into the local database
 

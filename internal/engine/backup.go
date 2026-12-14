@@ -36,8 +36,10 @@ func RequireAdmin(cfg *config.Config, tenant string) (skills.Principal, error) {
 			blocks = append(blocks, accessOf(tc.Access))
 		}
 	}
+	byGroup := p
+	byGroup.Admin = false // Resolve set it from one block only
 	for _, a := range blocks {
-		if !a.Allows(p, skills.RoleAdmin) {
+		if !a.Allows(byGroup, skills.RoleAdmin) {
 			return p, fmt.Errorf("%w: a backup spans every tenant, so %s needs the admin role in access and in every tenant's own access block", skills.ErrForbidden, p.Subject)
 		}
 	}

@@ -10,21 +10,14 @@
             "type": "string"
           },
           "type": "array",
-          "description": "Groups allowed to read specs, documents and tasks."
+          "description": "Groups allowed to read skills."
         },
         "writers": {
           "items": {
             "type": "string"
           },
           "type": "array",
-          "description": "Groups allowed to create and change specs, documents and tasks."
-        },
-        "approvers": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array",
-          "description": "Groups allowed to approve or reject a spec in review."
+          "description": "Groups allowed to create and change skills."
         },
         "admins": {
           "items": {
@@ -116,10 +109,6 @@
         "ui": {
           "$ref": "#/$defs/UI",
           "description": "Web UI."
-        },
-        "rag": {
-          "$ref": "#/$defs/RAG",
-          "description": "any-rag push target."
         }
       },
       "additionalProperties": false,
@@ -204,49 +193,6 @@
       "type": "object",
       "description": "Principal is a subject with group memberships."
     },
-    "RAG": {
-      "properties": {
-        "url": {
-          "type": "string",
-          "description": "Base URL of the any-rag instance; required by the worker role and rag push."
-        },
-        "token": {
-          "type": "string",
-          "description": "Bearer token sent to any-rag; normally set through ANY_SKILLS_RAG__TOKEN. Refused with an http rag.url other than loopback."
-        },
-        "token_url": {
-          "type": "string",
-          "description": "OAuth token endpoint for the client credentials grant; with client_id and client_secret, replaces token."
-        },
-        "client_id": {
-          "type": "string",
-          "description": "OAuth client id for the client credentials grant."
-        },
-        "client_secret": {
-          "type": "string",
-          "description": "OAuth client secret; normally set through ANY_SKILLS_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback."
-        },
-        "collection": {
-          "type": "string",
-          "description": "any-rag collection the rendered documents are uploaded to."
-        },
-        "interval": {
-          "oneOf": [
-            {
-              "type": "string",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$"
-            },
-            {
-              "type": "integer"
-            }
-          ],
-          "description": "Pause between worker pushes, at least 1s."
-        }
-      },
-      "additionalProperties": false,
-      "type": "object",
-      "description": "RAG configures pushing rendered specs and tasks into an any-rag instance."
-    },
     "Remote": {
       "properties": {
         "url": {
@@ -273,7 +219,7 @@
             "type": "string"
           },
           "type": "array",
-          "description": "Roles the server runs: api, mcp, ui, worker."
+          "description": "Roles the server runs: api, mcp, ui."
         },
         "public_url": {
           "type": "string",

@@ -1,12 +1,9 @@
-// Package engine is the local skills.Service: access checks, spec resolution,
-// guarded transitions and events over the store.
+// Package engine is the local skills.Service: access checks over the store.
 package engine
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"time"
 
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -18,7 +15,6 @@ type Engine struct {
 	cfg    *config.Config
 	st     *store.Store
 	tenant skills.TenantID // the local tenant, "" when opened for every tenant
-	now    func() time.Time
 }
 
 var _ skills.Service = (*Engine)(nil)
@@ -29,7 +25,7 @@ func New(ctx context.Context, cfg *config.Config, tenant string) (*Engine, error
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{cfg: cfg, st: st, tenant: skills.TenantID(tenant), now: time.Now}, nil
+	return &Engine{cfg: cfg, st: st, tenant: skills.TenantID(tenant)}, nil
 }
 
 // Close closes the store.
@@ -86,61 +82,18 @@ func (e *Engine) access(t skills.TenantID) skills.Access {
 }
 
 func accessOf(a config.Access) skills.Access {
-	return skills.Access{Readers: a.Readers, Writers: a.Writers, Approvers: a.Approvers, Admins: a.Admins}
+	return skills.Access{Readers: a.Readers, Writers: a.Writers, Admins: a.Admins}
 }
 
-func (e *Engine) allow(p skills.Principal, r skills.Role) error {
-	if !e.access(p.TenantID).Allows(p, r) {
-		return fmt.Errorf("%w: %s needs the %s role in tenant %q", skills.ErrForbidden, p.Subject, r, p.TenantID)
+// Roles implements skills.Service; it needs no role so a caller can see why it
+// is refused elsewhere.
+func (e *Engine) Roles(_ context.Context, p skills.Principal) ([]skills.Role, error) {
+	a := e.access(p.TenantID)
+	var out []skills.Role
+	for _, r := range skills.Roles {
+		if a.Allows(p, r) {
+			out = append(out, r)
+		}
 	}
-	return nil
-}
-
-// read checks role r and runs fn in a read transaction.
-func (e *Engine) read(ctx context.Context, p skills.Principal, r skills.Role, fn func(*store.Tx) error) error {
-	if err := e.allow(p, r); err != nil {
-		return err
-	}
-	return e.st.Read(ctx, fn)
-}
-
-// write checks role r and runs fn in a write transaction.
-func (e *Engine) write(ctx context.Context, p skills.Principal, r skills.Role, fn func(*store.Tx) error) error {
-	if err := e.allow(p, r); err != nil {
-		return err
-	}
-	return e.st.Tx(ctx, fn)
-}
-
-// spec resolves "S-<id>" or a name within the tenant.
-func spec(ctx context.Context, tx *store.Tx, t skills.TenantID, ref string) (skills.Spec, error) {
-	if r, err := skills.ParseRef(ref); err == nil && r.Type == skills.NodeSpec {
-		return tx.SpecByID(ctx, t, skills.SpecID(r.ID))
-	}
-	return tx.SpecByName(ctx, t, ref)
-}
-
-// writable refuses writes under an archived spec with skills.ErrConflict.
-func writable(s skills.Spec) error {
-	if s.Status == skills.SpecArchived {
-		return fmt.Errorf("%w: spec %s is archived", skills.ErrConflict, s.Name)
-	}
-	return nil
-}
-
-// event appends an event on spec s with p as the actor.
-func event(ctx context.Context, tx *store.Tx, p skills.Principal, s skills.Spec, kind skills.EventKind, detail map[string]string) error {
-	return record(ctx, tx, p, s.ID, s.Ref(), kind, detail)
-}
-
-// record appends an event on entity in spec id with p as the actor.
-func record(ctx context.Context, tx *store.Tx, p skills.Principal, id skills.SpecID, entity skills.Ref, kind skills.EventKind, detail map[string]string) error {
-	_, err := tx.AppendEvent(ctx, p.TenantID, id, skills.Event{Entity: entity, Kind: kind, Actor: p.Subject, Detail: detail})
-	return err
-}
-
-// Whoami returns the resolved caller; it needs no role so a caller can see why
-// it is refused elsewhere.
-func (e *Engine) Whoami(_ context.Context, p skills.Principal) (skills.Principal, error) {
-	return e.Resolve(p), nil
+	return out, nil
 }

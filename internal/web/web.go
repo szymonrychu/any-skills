@@ -17,7 +17,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/api"
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -63,7 +62,7 @@ type pageRegistrar func(pattern string, f pageFunc)
 
 // New builds the UI handler; mount it at "/".
 func New(o Options) http.Handler {
-	return build(o, registerSpecs, registerSpecEdit, registerDocs, registerOutline, registerTasks, registerGraph, registerDecisions)
+	return build(o, registerHome)
 }
 
 // build mounts the given areas; tests add their own.
@@ -71,24 +70,13 @@ func build(o Options, areas ...func(pageRegistrar)) http.Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	h := &handler{o: o, tmpl: template.Must(template.New("").Funcs(template.FuncMap{
-		"specURL":    specURL,
-		"edgeCtx":    pair,
-		"ctx":        pair,
-		"docURL":     docURL,
-		"markdown":   renderMarkdown,
-		"specIcon":   specIcon,
-		"statusIcon": statusIcon,
-	}).ParseFS(templateFS, "templates/*.html"))}
+	h := &handler{o: o, tmpl: template.Must(template.ParseFS(templateFS, "templates/*.html"))}
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		panic(err)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cached(http.FileServerFS(static))))
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/specs", http.StatusSeeOther)
-	})
 	page := func(pattern string, f pageFunc) { mux.HandleFunc(pattern, h.guard(f)) }
 	for _, a := range areas {
 		a(page)
@@ -96,9 +84,6 @@ func build(o Options, areas ...func(pageRegistrar)) http.Handler {
 	registerOIDC(mux, h)
 	return secure(mux)
 }
-
-// pair passes the page data along with one item into a nested template.
-func pair(root map[string]any, l any) map[string]any { return map[string]any{"Root": root, "Link": l} }
 
 func cached(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -209,12 +194,8 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	if _, ok := data["Subject"]; !ok {
 		data["Subject"] = ""
 	}
-	data["Nav"] = navSection(r.URL.Path)
 	if h.o.OIDC != nil {
 		data["Login"] = h.o.OIDC.header(r)
-	}
-	if _, ok := data["Back"]; !ok {
-		data["Back"] = r.URL.RequestURI()
 	}
 	if _, ok := data["CSRF"]; !ok {
 		data["CSRF"] = csrfToken(w, r)
@@ -228,17 +209,6 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_, _ = w.Write(buf.Bytes())
-}
-
-// navSection is the sidebar entry a path belongs to: specs (spec pages and
-// their documents, outlines and graphs), tasks or history.
-func navSection(path string) string {
-	for _, s := range []string{"specs", "tasks", "history"} {
-		if path == "/"+s || strings.HasPrefix(path, "/"+s+"/") {
-			return s
-		}
-	}
-	return ""
 }
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }

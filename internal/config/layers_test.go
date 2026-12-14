@@ -58,7 +58,7 @@ func TestLayersMergeInOrder(t *testing.T) {
 	}{
 		{"user file loses to home dir", map[string]string{
 			filepath.Join(root, "xdg", "any-skills", "any-skills.yaml"): "log: {level: error}\n",
-			filepath.Join(home, ".any-skills", "config.yaml"):        "log: {level: warn}\n",
+			filepath.Join(home, ".any-skills", "config.yaml"):           "log: {level: warn}\n",
 		}, false, false, "warn"},
 		{"project dir beats parent and home", map[string]string{
 			filepath.Join(home, ".any-skills", "config.yaml"):           "log: {level: warn}\n",
@@ -67,7 +67,7 @@ func TestLayersMergeInOrder(t *testing.T) {
 		}, false, false, "info"},
 		{"ANY_SKILLS_DIR beats project dir", map[string]string{
 			filepath.Join(project, ".any-skills", "config.yaml"): "log: {level: info}\n",
-			filepath.Join(extra, "config.yaml"):               "log: {level: warn}\n",
+			filepath.Join(extra, "config.yaml"):                  "log: {level: warn}\n",
 		}, true, false, "warn"},
 		{"explicit file beats ANY_SKILLS_DIR", map[string]string{
 			filepath.Join(extra, "config.yaml"): "log: {level: warn}\n",

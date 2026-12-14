@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -68,61 +67,36 @@ func withService(cmd *cobra.Command, f func(ctx context.Context, svc skills.Serv
 	return f(cmd.Context(), svc, p)
 }
 
-// result is what a data command produces: the value for -o json and its text
-// rendering.
-type result struct {
-	v    any
-	text func(w io.Writer) error
-}
-
-// line renders v as one formatted text line.
-func line(v any, format string, a ...any) (result, error) {
-	return result{v, func(w io.Writer) error { _, err := fmt.Fprintf(w, format, a...); return err }}, nil
-}
-
-// serve runs f against the service and prints its result in the chosen format.
-func serve(cmd *cobra.Command, f func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error)) error {
-	return withService(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) error {
-		r, err := f(ctx, svc, p)
-		if err != nil {
-			return err
-		}
-		return printResult(cmd, r.v, r.text)
-	})
-}
-
-// rows renders one tab-separated line per item.
-func rows[T any](v []T, cell func(T) []any) result {
-	return result{v, func(w io.Writer) error {
-		for _, it := range v {
-			if _, err := fmt.Fprintln(w, tabbed(cell(it))); err != nil {
-				return err
-			}
-		}
-		return nil
-	}}
-}
-
-func tabbed(cells []any) string {
-	parts := make([]string, len(cells))
-	for i, c := range cells {
-		parts[i] = fmt.Sprint(c)
-	}
-	return strings.Join(parts, "\t")
+// remoteWhoami is what the remote client offers: the remote's own view of
+// the caller, which the local principal of such a command does not know.
+type remoteWhoami interface {
+	Whoami(ctx context.Context) (skills.Whoami, error)
 }
 
 func newWhoamiCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "whoami",
-		Short: "Print the principal commands run as (subject, tenant, groups, admin)",
+		Short: "Print the principal commands run as (subject, tenant, groups, admin) and its roles",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
-				who, err := svc.Whoami(ctx, p)
-				if err != nil {
-					return result{}, err
+			return withService(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) error {
+				who := skills.Whoami{Principal: p}
+				var err error
+				if r, ok := svc.(remoteWhoami); ok {
+					who, err = r.Whoami(ctx)
+				} else {
+					who.Roles, err = svc.Roles(ctx, p)
 				}
-				return line(who, "%s\ttenant=%s\tgroups=%v\tadmin=%t\n", who.Subject, who.TenantID, who.Groups, who.Admin)
+				if err != nil {
+					return err
+				}
+				if who.Roles == nil {
+					who.Roles = []skills.Role{}
+				}
+				return printResult(cmd, who, func(w io.Writer) error {
+					_, err := fmt.Fprintf(w, "%s\ttenant=%s\tgroups=%v\tadmin=%t\troles=%v\n", who.Subject, who.TenantID, who.Groups, who.Admin, who.Roles)
+					return err
+				})
 			})
 		},
 	}

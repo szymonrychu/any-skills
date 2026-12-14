@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 )
 
 // Config is the single source of truth for every setting.
@@ -21,7 +20,6 @@ type Config struct {
 	Remote   Remote   `koanf:"remote" yaml:"remote"`     // Remote instance.
 	Server   Server   `koanf:"server" yaml:"server"`     // HTTP server.
 	UI       UI       `koanf:"ui" yaml:"ui"`             // Web UI.
-	RAG      RAG      `koanf:"rag" yaml:"rag"`           // any-rag push target.
 }
 
 // ErrInvalid marks an error caused by invalid configuration; the CLI maps it to
@@ -75,15 +73,14 @@ type TenantConfig struct {
 
 // Access names the groups holding each role. Admins hold every role.
 type Access struct {
-	Readers   []string `koanf:"readers" yaml:"readers"`     // Groups allowed to read specs, documents and tasks.
-	Writers   []string `koanf:"writers" yaml:"writers"`     // Groups allowed to create and change specs, documents and tasks.
-	Approvers []string `koanf:"approvers" yaml:"approvers"` // Groups allowed to approve or reject a spec in review.
-	Admins    []string `koanf:"admins" yaml:"admins"`       // Groups with every role.
+	Readers []string `koanf:"readers" yaml:"readers"` // Groups allowed to read skills.
+	Writers []string `koanf:"writers" yaml:"writers"` // Groups allowed to create and change skills.
+	Admins  []string `koanf:"admins" yaml:"admins"`   // Groups with every role.
 }
 
 // IsZero reports whether no group is set in any role.
 func (a Access) IsZero() bool {
-	return len(a.Readers)+len(a.Writers)+len(a.Approvers)+len(a.Admins) == 0
+	return len(a.Readers)+len(a.Writers)+len(a.Admins) == 0
 }
 
 // Local is the identity used by local, unauthenticated commands.
@@ -106,7 +103,7 @@ type Remote struct {
 // Server configures the HTTP listener and the roles it serves.
 type Server struct {
 	Listen    string   `koanf:"listen" yaml:"listen"`         // HTTP listen address.
-	Roles     []string `koanf:"roles" yaml:"roles"`           // Roles the server runs: api, mcp, ui, worker.
+	Roles     []string `koanf:"roles" yaml:"roles"`           // Roles the server runs: api, mcp, ui.
 	PublicURL string   `koanf:"public_url" yaml:"public_url"` // Externally visible base URL, used in OAuth metadata and links.
 }
 
@@ -116,17 +113,6 @@ func (s Server) Has(r Role) bool { return slices.Contains(s.Roles, string(r)) }
 // UI configures the web UI.
 type UI struct {
 	SessionKey string `koanf:"session_key" yaml:"session_key"` // Secret that signs UI session cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY.
-}
-
-// RAG configures pushing rendered specs and tasks into an any-rag instance.
-type RAG struct {
-	URL          string        `koanf:"url" yaml:"url"`                     // Base URL of the any-rag instance; required by the worker role and rag push.
-	Token        string        `koanf:"token" yaml:"token"`                 // Bearer token sent to any-rag; normally set through ANY_SKILLS_RAG__TOKEN. Refused with an http rag.url other than loopback.
-	TokenURL     string        `koanf:"token_url" yaml:"token_url"`         // OAuth token endpoint for the client credentials grant; with client_id and client_secret, replaces token.
-	ClientID     string        `koanf:"client_id" yaml:"client_id"`         // OAuth client id for the client credentials grant.
-	ClientSecret string        `koanf:"client_secret" yaml:"client_secret"` // OAuth client secret; normally set through ANY_SKILLS_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback.
-	Collection   string        `koanf:"collection" yaml:"collection"`       // any-rag collection the rendered documents are uploaded to.
-	Interval     time.Duration `koanf:"interval" yaml:"interval"`           // Pause between worker pushes, at least 1s.
 }
 
 // Default returns the configuration used when nothing else is set.
@@ -140,7 +126,6 @@ func Default() Config {
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
 		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}},
 		UI:       UI{SessionKey: varOpen + envSessionKey + "}"},
-		RAG:      RAG{Collection: "skills", Interval: 30 * time.Second},
 	}
 }
 
@@ -157,8 +142,7 @@ type Role string
 
 // Server roles.
 const (
-	RoleAPI    Role = "api"
-	RoleMCP    Role = "mcp"
-	RoleUI     Role = "ui"
-	RoleWorker Role = "worker"
+	RoleAPI Role = "api"
+	RoleMCP Role = "mcp"
+	RoleUI  Role = "ui"
 )

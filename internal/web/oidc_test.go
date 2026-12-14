@@ -29,18 +29,18 @@ var threeTenants = config.Tenancy{Tenants: []config.TenantConfig{
 	{Name: "acme", Groups: []string{"eng"}}, {Name: "beta", Groups: []string{"ops"}}, {Name: "gamma", Groups: []string{"ops"}},
 }}
 
-// principalService records the principal of the last ListSpecs call.
+// principalService records the principal of the last Roles call.
 type principalService struct {
-	fakeService
+	skills.Service
 	mu  sync.Mutex
 	got skills.Principal
 }
 
-func (s *principalService) ListSpecs(ctx context.Context, p skills.Principal, f skills.SpecFilter) ([]skills.Spec, error) {
+func (s *principalService) Roles(_ context.Context, p skills.Principal) ([]skills.Role, error) {
 	s.mu.Lock()
 	s.got = p
 	s.mu.Unlock()
-	return s.fakeService.ListSpecs(ctx, p, f)
+	return []skills.Role{skills.RoleRead}, nil
 }
 
 func (s *principalService) principal() skills.Principal {
@@ -185,7 +185,7 @@ func (e *loginEnv) setCookie(name, value string) {
 
 func (e *loginEnv) pick(t *testing.T, tenant string) int {
 	t.Helper()
-	return e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "tenant": {tenant}, "next": {"/specs"}}).StatusCode
+	return e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "tenant": {tenant}, "next": {"/"}}).StatusCode
 }
 
 func wantLoginRedirect(t *testing.T, name string, resp *http.Response) {
@@ -197,18 +197,18 @@ func wantLoginRedirect(t *testing.T, name string, resp *http.Response) {
 
 func TestLoginCallbackSetsSessionAndRedirects(t *testing.T) {
 	e := startLogin(t, loginOpt{})
-	resp, _ := e.get(t, e.base+"/specs?label=core")
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/auth/login?next=%2Fspecs%3Flabel%3Dcore" {
+	resp, _ := e.get(t, e.base+"/?label=core")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/auth/login?next=%2F%3Flabel%3Dcore" {
 		t.Fatalf("unauthenticated GET = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	resp, body := e.follow(t, e.base+"/specs?label=core")
-	if resp.StatusCode != http.StatusOK || resp.Request.URL.RequestURI() != "/specs?label=core" || !strings.Contains(body, "alice") {
+	resp, body := e.follow(t, e.base+"/?label=core")
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.RequestURI() != "/?label=core" || !strings.Contains(body, "alice") {
 		t.Fatalf("login round trip ended at %s = %d: %s", resp.Request.URL, resp.StatusCode, body)
 	}
 	if p := e.svc.principal(); p.Subject != "alice" || p.TenantID != "default" || len(p.Groups) != 1 || p.Groups[0] != "eng" {
 		t.Errorf("principal = %+v", p)
 	}
-	// An off-site next falls back to /specs.
+	// An off-site next falls back to /.
 	if final, _ := e.follow(t, e.base+"/auth/login?next="+url.QueryEscape("//evil.example.com/x")); final.Request.URL.Host != strings.TrimPrefix(e.base, "http://") {
 		t.Errorf("off-site next ended at %s", final.Request.URL)
 	}
@@ -230,7 +230,7 @@ func TestLoginCallbackSetsSessionAndRedirects(t *testing.T) {
 func TestTamperedOrExpiredSessionRedirectsToLogin(t *testing.T) {
 	clock := time.Now()
 	e := startLogin(t, loginOpt{now: func() time.Time { return clock }})
-	e.follow(t, e.base+"/specs")
+	e.follow(t, e.base+"/")
 	good := e.cookie("anyskills_session")
 	e.get(t, e.base+"/auth/login") // a fresh login cookie, sealed for another purpose
 	b := []byte(good)
@@ -239,15 +239,15 @@ func TestTamperedOrExpiredSessionRedirectsToLogin(t *testing.T) {
 		"flipped byte": string(b), "truncated": good[:len(good)/2], "garbage": "not-a-session", "login cookie": e.cookie("anyskills_login"),
 	} {
 		e.setCookie("anyskills_session", v)
-		resp, _ := e.get(t, e.base+"/specs")
+		resp, _ := e.get(t, e.base+"/")
 		wantLoginRedirect(t, name, resp)
 	}
 	e.setCookie("anyskills_session", good)
-	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
+	if resp, _ := e.get(t, e.base+"/"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("restored session = %d", resp.StatusCode)
 	}
 	clock = clock.Add(2 * time.Hour) // the ID token lives one hour
-	resp, _ := e.get(t, e.base+"/specs")
+	resp, _ := e.get(t, e.base+"/")
 	wantLoginRedirect(t, "expired", resp)
 }
 
@@ -280,7 +280,7 @@ func TestStateOrPKCEMismatchRejected(t *testing.T) {
 	if !e.issuer.BadChallenge() {
 		t.Error("issuer saw no PKCE mismatch")
 	}
-	resp, _ := attacker.get(t, e.base+"/specs")
+	resp, _ := attacker.get(t, e.base+"/")
 	wantLoginRedirect(t, "after PKCE mismatch", resp)
 }
 
@@ -303,12 +303,12 @@ func TestSessionCookieTooLargeFailsLoudly(t *testing.T) {
 
 func TestTenantPickerWhenSeveralGrants(t *testing.T) {
 	one := startLogin(t, loginOpt{tenancy: threeTenants})
-	if resp, body := one.follow(t, one.base+"/specs"); resp.StatusCode != http.StatusOK || strings.Contains(body, `name="tenant"`) || one.svc.principal().TenantID != "acme" {
+	if resp, body := one.follow(t, one.base+"/"); resp.StatusCode != http.StatusOK || strings.Contains(body, `name="tenant"`) || one.svc.principal().TenantID != "acme" {
 		t.Errorf("one grant = %d tenant %q: %s", resp.StatusCode, one.svc.principal().TenantID, body)
 	}
 
 	e := startLogin(t, loginOpt{tenancy: threeTenants, groups: []string{"ops"}})
-	resp, body := e.follow(t, e.base+"/specs")
+	resp, body := e.follow(t, e.base+"/")
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("several grants without a choice = %d, want 403", resp.StatusCode)
 	}
@@ -319,12 +319,12 @@ func TestTenantPickerWhenSeveralGrants(t *testing.T) {
 	if code := e.pick(t, "gamma"); code != http.StatusSeeOther {
 		t.Fatalf("pick gamma = %d, want 303", code)
 	}
-	resp, body = e.get(t, e.base+"/specs")
+	resp, body = e.get(t, e.base+"/")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `<option value="gamma" selected>`) || e.svc.principal().TenantID != "gamma" {
 		t.Errorf("after pick = %d tenant %q: %s", resp.StatusCode, e.svc.principal().TenantID, body)
 	}
 	// The selection header wins over the stored choice.
-	e.get(t, e.base+"/specs", skills.TenantHeader, "beta")
+	e.get(t, e.base+"/", skills.TenantHeader, "beta")
 	if got := e.svc.principal().TenantID; got != "beta" {
 		t.Errorf("tenant with header = %q, want beta", got)
 	}
@@ -333,33 +333,33 @@ func TestTenantPickerWhenSeveralGrants(t *testing.T) {
 func TestTenantCookieNotGrantedIsForbidden(t *testing.T) {
 	// alice may use gamma here and picks it ...
 	wide := startLogin(t, loginOpt{tenancy: threeTenants, groups: []string{"eng", "ops"}})
-	wide.follow(t, wide.base+"/specs")
+	wide.follow(t, wide.base+"/")
 	if code := wide.pick(t, "gamma"); code != http.StatusSeeOther {
 		t.Fatalf("pick gamma = %d", code)
 	}
 	// ... but where her groups grant only acme, the same sealed choice is refused.
 	e := startLogin(t, loginOpt{tenancy: threeTenants})
-	if resp, _ := e.follow(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
+	if resp, _ := e.follow(t, e.base+"/"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("login = %d", resp.StatusCode)
 	}
 	if code := e.pick(t, "gamma"); code != http.StatusForbidden {
 		t.Errorf("pick of a tenant that is not granted = %d, want 403", code)
 	}
 	e.setCookie("anyskills_tenant", wide.cookie("anyskills_tenant"))
-	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := e.get(t, e.base+"/"); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("stored choice that is not granted = %d, want 403", resp.StatusCode)
 	}
 }
 
 func TestLogoutClearsCookies(t *testing.T) {
 	e := startLogin(t, loginOpt{})
-	e.follow(t, e.base+"/specs")
+	e.follow(t, e.base+"/")
 	for name, form := range map[string]url.Values{"no token": {}, "wrong token": {"csrf": {"wrong"}}} {
 		if resp := e.post(t, "/auth/logout", form); resp.StatusCode != http.StatusForbidden {
 			t.Errorf("logout with %s = %d, want 403", name, resp.StatusCode)
 		}
 	}
-	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
+	if resp, _ := e.get(t, e.base+"/"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("session did not survive a rejected logout: %d", resp.StatusCode)
 	}
 	resp := e.post(t, "/auth/logout", url.Values{"csrf": {e.cookie("anyskills_csrf")}})
@@ -370,15 +370,23 @@ func TestLogoutClearsCookies(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || !cleared["anyskills_session"] || !cleared["anyskills_tenant"] {
 		t.Errorf("logout = %d, cleared %v", resp.StatusCode, cleared)
 	}
-	resp, _ = e.get(t, e.base+"/specs")
+	resp, _ = e.get(t, e.base+"/")
 	wantLoginRedirect(t, "after logout", resp)
 }
 
 func TestBearerHeaderStillWorks(t *testing.T) {
 	e := startLogin(t, loginOpt{})
 	tok := e.issuer.Token(t, map[string]any{"sub": "bob", "groups": []string{"ops"}})
-	resp, body := e.get(t, e.base+"/specs", "Authorization", "Bearer "+tok)
+	resp, body := e.get(t, e.base+"/", "Authorization", "Bearer "+tok)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "bob") || e.svc.principal().Subject != "bob" {
-		t.Fatalf("bearer GET /specs = %d principal %+v: %s", resp.StatusCode, e.svc.principal(), body)
+		t.Fatalf("bearer GET / = %d principal %+v: %s", resp.StatusCode, e.svc.principal(), body)
+	}
+}
+
+func TestUnauthenticatedHTMXRequestIsToldToRedirect(t *testing.T) {
+	e := startLogin(t, loginOpt{})
+	resp, _ := e.get(t, e.base+"/", "HX-Request", "true")
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("HX-Redirect") != "/auth/login?next=%2F" {
+		t.Errorf("= %d HX-Redirect %q", resp.StatusCode, resp.Header.Get("HX-Redirect"))
 	}
 }

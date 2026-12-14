@@ -62,7 +62,7 @@ func adminRun(cmd *cobra.Command, f func(ctx context.Context, e *engine.Engine, 
 	defer func() { err = errors.Join(err, e.Close()) }()
 	rep, err := f(ctx, e, p)
 	if errors.Is(err, skills.ErrExists) {
-		return fmt.Errorf("the database already holds specs: import into an empty database, or pass --replace to wipe it and restore: %w", err)
+		return fmt.Errorf("the database already holds data: import into an empty database, or pass --replace to wipe it and restore: %w", err)
 	}
 	if err != nil {
 		return err
@@ -84,8 +84,7 @@ func newAdminExportCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export --out <backup.tar.gz>",
 		Short: "Write a full backup of the local database (every tenant, every table) to a .tar.gz",
-		Long: `Write a full copy of the local database: specs, document versions, approvals,
-tasks, cards, comments, decisions, edges, history and the RAG cursor of every tenant, ids kept. The archive
+		Long: `Write a full copy of the local database: every table of every tenant, ids kept. The archive
 is portable: import it into SQLite or Postgres. Admin only. Stop the server
 first; the archive is spooled in the directory of --out, so that needs room for
 the uncompressed data. The file appears only when the export succeeded.`,
@@ -126,7 +125,7 @@ func newAdminImportCmd() *cobra.Command {
 		Use:   "import <backup.tar.gz> [--replace]",
 		Short: "Restore a full backup into the local database",
 		Long: `Restore an archive written by admin export, from SQLite or Postgres into either.
-The database must hold no spec unless --replace is given, which wipes every
+The database must hold no data unless --replace is given, which wipes every
 tenant's data first. The archive must carry the schema version of this binary:
 restore an older archive with the binary that wrote it, then export again.
 Admin only. Stop the server first.`,

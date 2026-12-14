@@ -21,7 +21,7 @@ Inspect the effective configuration
 
 ### SEE ALSO
 
-* [any-skills](any-skills.md)	 - Spec-driven development service, CLI and MCP server in a single binary
+* [any-skills](any-skills.md)	 - Skills for AI agents: service, CLI and MCP server in a single binary
 * [any-skills config schema](any-skills_config_schema.md)	 - Print the JSON Schema of the configuration
 * [any-skills config show](any-skills_config_show.md)	 - Print the effective configuration with secrets redacted
 * [any-skills config validate](any-skills_config_validate.md)	 - Load and validate the configuration (exit 78 when invalid)

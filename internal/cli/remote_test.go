@@ -2,11 +2,10 @@ package cli_test
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/szymonrychu/any-skills/internal/api"
@@ -42,16 +41,13 @@ func remoteSession(t *testing.T) *session {
 	return s
 }
 
-func TestRemoteSpecListAgainstServer(t *testing.T) {
+func TestRemoteWhoamiIsTheServersView(t *testing.T) {
 	s := remoteSession(t)
-	s.mustRun("spec", "create", "alpha", "--title", "Alpha")
-	if out := s.mustRun("spec", "list"); !strings.Contains(out, "alpha") {
-		t.Fatalf("list %q", out)
+	var who skills.Whoami
+	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "whoami")), &who); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.run("spec", "create", "alpha", "--title", "Again"); !errors.Is(err, skills.ErrExists) {
-		t.Fatalf("duplicate create err %v", err)
-	}
-	if _, err := s.run("spec", "get", "missing"); !errors.Is(err, skills.ErrNotFound) {
-		t.Fatalf("missing get err %v", err)
+	if who.Subject != "local" || who.TenantID != "default" || !who.Admin || len(who.Roles) != 3 {
+		t.Fatalf("whoami %+v", who)
 	}
 }

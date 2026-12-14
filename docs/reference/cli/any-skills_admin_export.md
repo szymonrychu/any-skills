@@ -4,8 +4,7 @@ Write a full backup of the local database (every tenant, every table) to a .tar.
 
 ### Synopsis
 
-Write a full copy of the local database: specs, document versions, approvals,
-tasks, cards, comments, decisions, edges, history and the RAG cursor of every tenant, ids kept. The archive
+Write a full copy of the local database: every table of every tenant, ids kept. The archive
 is portable: import it into SQLite or Postgres. Admin only. Stop the server
 first; the archive is spooled in the directory of --out, so that needs room for
 the uncompressed data. The file appears only when the export succeeded.

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"testing"
 
@@ -13,11 +12,6 @@ import (
 	"github.com/szymonrychu/any-skills/internal/migrations"
 	_ "modernc.org/sqlite"
 )
-
-var tables = []string{
-	"specs", "plan_docs", "research_docs", "impl_plan_docs", "retro_docs",
-	"approvals", "tasks", "cards", "edges", "events", "rag_cursor",
-}
 
 func openSQLite(t *testing.T) *sql.DB {
 	t.Helper()
@@ -62,20 +56,34 @@ func eachDriver(t *testing.T, fn func(t *testing.T, db *sql.DB, driver migration
 	}
 }
 
-func exists(t *testing.T, db *sql.DB, driver migrations.Driver, table string) bool {
+// userTables lists the tables the migrations created, goose's own and SQLite's
+// internal ones left out.
+func userTables(t *testing.T, db *sql.DB, driver migrations.Driver) []string {
 	t.Helper()
-	q := "SELECT count(*) FROM sqlite_master WHERE name = ?"
+	q := "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('sqlite_sequence', 'goose_db_version') ORDER BY name"
 	if driver == migrations.Postgres {
-		q = "SELECT count(*) FROM information_schema.tables WHERE table_name = $1"
+		q = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'goose_db_version' ORDER BY table_name"
 	}
-	var n int
-	if err := db.QueryRow(q, table).Scan(&n); err != nil {
+	rows, err := db.Query(q)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return n > 0
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
-func TestRunCreatesSchemaAtLatest(t *testing.T) {
+func TestRunCreatesNothingButGooseTable(t *testing.T) {
 	eachDriver(t, func(t *testing.T, db *sql.DB, driver migrations.Driver) {
 		got, err := migrations.Run(context.Background(), db, driver)
 		if err != nil {
@@ -88,10 +96,8 @@ func TestRunCreatesSchemaAtLatest(t *testing.T) {
 		if got != want {
 			t.Errorf("version = %d, want latest %d", got, want)
 		}
-		for _, tbl := range tables {
-			if !exists(t, db, driver, tbl) {
-				t.Errorf("table %s missing", tbl)
-			}
+		if tables := userTables(t, db, driver); len(tables) != 0 {
+			t.Errorf("tables = %v, want none besides goose's own", tables)
 		}
 	})
 }
@@ -102,9 +108,6 @@ func TestRunIsIdempotent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec("INSERT INTO specs (tenant_id, name, title, created_by) VALUES ('t', 's', 'S', 'u')"); err != nil {
-			t.Fatal(err)
-		}
 		again, err := migrations.Run(context.Background(), db, driver)
 		if err != nil {
 			t.Fatal(err)
@@ -112,9 +115,9 @@ func TestRunIsIdempotent(t *testing.T) {
 		if first != again {
 			t.Errorf("versions differ: %d vs %d", first, again)
 		}
-		var n int
-		if err := db.QueryRow("SELECT count(*) FROM specs").Scan(&n); err != nil || n != 1 {
-			t.Errorf("specs after second run = %d (%v), want 1", n, err)
+		var applied int
+		if err := db.QueryRow("SELECT count(*) FROM goose_db_version WHERE version_id > 0").Scan(&applied); err != nil || int64(applied) != first {
+			t.Errorf("applied migrations after the second run = %d (%v), want %d", applied, err, first)
 		}
 	})
 }
@@ -162,45 +165,4 @@ func TestRunRejectsUnknownDriver(t *testing.T) {
 	if _, err := migrations.Run(context.Background(), openSQLite(t), migrations.Driver("mysql")); err == nil {
 		t.Fatal("want error")
 	}
-}
-
-func TestTenantForeignKeyRejectsCrossTenantDoc(t *testing.T) {
-	eachDriver(t, func(t *testing.T, db *sql.DB, driver migrations.Driver) {
-		if _, err := migrations.Run(context.Background(), db, driver); err != nil {
-			t.Fatal(err)
-		}
-		ph := func(n int) string {
-			if driver == migrations.Postgres {
-				return "$" + strconv.Itoa(n)
-			}
-			return "?"
-		}
-		var specID int64
-		if err := db.QueryRow("INSERT INTO specs (tenant_id, name, title, created_by) VALUES ('a', 's', 'S', 'u') RETURNING id").Scan(&specID); err != nil {
-			t.Fatal(err)
-		}
-		doc := "INSERT INTO plan_docs (tenant_id, spec_id, version, body, created_by) VALUES (" +
-			ph(1) + ", " + ph(2) + ", 1, 'b', 'u')"
-		if _, err := db.Exec(doc, "a", specID); err != nil {
-			t.Fatalf("same-tenant doc: %v", err)
-		}
-		if _, err := db.Exec(doc, "b", specID); err == nil {
-			t.Error("doc naming another tenant's spec must be rejected")
-		}
-		task := "INSERT INTO tasks (tenant_id, spec_id, title, created_by) VALUES (" + ph(1) + ", " + ph(2) + ", 't', 'u')"
-		if _, err := db.Exec(task, "b", specID); err == nil {
-			t.Error("task naming another tenant's spec must be rejected")
-		}
-	})
-}
-
-func TestSchemaRejectsInvalidStatus(t *testing.T) {
-	eachDriver(t, func(t *testing.T, db *sql.DB, driver migrations.Driver) {
-		if _, err := migrations.Run(context.Background(), db, driver); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec("INSERT INTO specs (tenant_id, name, title, status, created_by) VALUES ('a', 's', 'S', 'bogus', 'u')"); err == nil {
-			t.Error("unknown spec status must be rejected")
-		}
-	})
 }

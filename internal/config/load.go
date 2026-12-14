@@ -99,13 +99,10 @@ func Load(opts Options) (*Config, []string, error) {
 	err = k.UnmarshalWithConf("", &cfg, koanf.UnmarshalConf{
 		Tag: "koanf",
 		DecoderConfig: &mapstructure.DecoderConfig{
-			Result:   &cfg,
-			TagName:  "koanf",
-			Metadata: &md,
-			DecodeHook: mapstructure.ComposeDecodeHookFunc(
-				mapstructure.StringToTimeDurationHookFunc(),
-				mapstructure.StringToSliceHookFunc(","),
-			),
+			Result:     &cfg,
+			TagName:    "koanf",
+			Metadata:   &md,
+			DecodeHook: mapstructure.StringToSliceHookFunc(","),
 		},
 	})
 	if err != nil {

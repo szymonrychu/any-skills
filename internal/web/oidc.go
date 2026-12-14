@@ -35,7 +35,7 @@ const (
 	callbackPath  = "/auth/callback"
 	logoutPath    = "/auth/logout"
 	tenantPath    = "/auth/tenant"
-	defaultNext   = "/specs"
+	defaultNext   = "/"
 )
 
 // OIDCConfig configures browser login (authorization code with PKCE; a public

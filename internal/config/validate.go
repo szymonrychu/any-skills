@@ -8,11 +8,10 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"time"
 )
 
 // roles are the valid server roles.
-var roles = []string{string(RoleAPI), string(RoleMCP), string(RoleUI), string(RoleWorker)}
+var roles = []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}
 
 // wildcardGroup matches every role group; it is valid only in local.principal.groups.
 const wildcardGroup = "*"
@@ -98,38 +97,6 @@ func (c Config) Validate() error {
 	if c.Remote.URL != "" && !httpURL(c.Remote.URL) {
 		p.add("remote.url: must be an http or https URL")
 	}
-	if c.RAG.URL != "" && !httpURL(c.RAG.URL) {
-		p.add("rag.url: must be an http or https URL")
-	} else if u, err := url.Parse(c.RAG.URL); c.RAG.Token != "" && err == nil && u.Scheme == "http" && !Loopback(u.Hostname()) {
-		p.add("rag.token: refusing to send a token over cleartext http to %s, use https", u.Hostname())
-	}
-	if c.RAG.ClientSecret == "" && (c.RAG.TokenURL != "" || c.RAG.ClientID != "") {
-		p.add("rag.client_secret: required when rag.token_url or rag.client_id is set")
-	}
-	if c.RAG.ClientSecret != "" {
-		if c.RAG.Token != "" {
-			p.add("rag.client_secret: set either rag.token or rag.client_secret, not both")
-		}
-		if c.RAG.TokenURL == "" {
-			p.add("rag.token_url: required with rag.client_secret")
-		} else if u, err := url.Parse(c.RAG.TokenURL); err != nil || !httpURL(c.RAG.TokenURL) {
-			p.add("rag.token_url: must be an http or https URL")
-		} else if u.Scheme == "http" && !Loopback(u.Hostname()) {
-			p.add("rag.token_url: refusing to send the client secret over cleartext http to %s, use https", u.Hostname())
-		}
-		if c.RAG.ClientID == "" {
-			p.add("rag.client_id: required with rag.client_secret")
-		}
-		if u, err := url.Parse(c.RAG.URL); err == nil && u.Scheme == "http" && !Loopback(u.Hostname()) {
-			p.add("rag.client_secret: refusing to send a token over cleartext http to %s, use https", u.Hostname())
-		}
-	}
-	if c.RAG.Collection == "" {
-		p.add("rag.collection: required")
-	}
-	if c.RAG.Interval < time.Second {
-		p.add("rag.interval: must be at least 1s")
-	}
 	return p.err()
 }
 
@@ -137,7 +104,7 @@ func (a Access) validate(p *problems, path string) {
 	for _, r := range []struct {
 		name   string
 		groups []string
-	}{{"readers", a.Readers}, {"writers", a.Writers}, {"approvers", a.Approvers}, {"admins", a.Admins}} {
+	}{{"readers", a.Readers}, {"writers", a.Writers}, {"admins", a.Admins}} {
 		if slices.Contains(r.groups, wildcardGroup) {
 			p.add("%s.%s: group %q is reserved for local.principal.groups", path, r.name, wildcardGroup)
 		}
@@ -160,15 +127,12 @@ func Loopback(host string) bool {
 }
 
 // ValidateServe checks what only a serving process needs, on top of Validate:
-// known roles, rag.url for the worker, and with an issuer the audience and the
+// known roles, and with an issuer the audience and the
 // public URL (it names the protected resource), plus for the ui role the client
 // id and a session key of at least 32 characters. Client commands never call it.
 func (c Config) ValidateServe() error {
 	var p problems
 	c.validateRoles(&p)
-	if c.Server.Has(RoleWorker) && c.RAG.URL == "" {
-		p.add("rag.url: required to serve when server.roles has worker")
-	}
 	if c.Auth.OIDC.Issuer != "" {
 		if c.Auth.OIDC.Audience == "" {
 			p.add("auth.oidc.audience: required to serve when auth.oidc.issuer is set")

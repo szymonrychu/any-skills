@@ -1,5 +1,5 @@
-// Package store persists specs, documents, approvals, tasks, edges and events
-// for both SQLite and Postgres through one code path.
+// Package store persists the domain for both SQLite and Postgres through one
+// code path.
 //
 // Every statement is written once with "?" placeholders and the {now} token;
 // rewrite turns it into the dialect (Postgres numbers the placeholders $n).
@@ -13,8 +13,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -217,7 +215,7 @@ func isUnique(err error) bool {
 		errors.As(err, &pe) && pe.Code == "23505"
 }
 
-// notFound maps sql.ErrNoRows to want (an skills sentinel) and passes others on.
+// notFound maps sql.ErrNoRows to want (a skills sentinel) and passes others on.
 func notFound(err, want error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return want
@@ -242,23 +240,4 @@ func (d ts) Scan(v any) error {
 		return fmt.Errorf("timestamp: unexpected %T", v)
 	}
 	return nil
-}
-
-// strList stores a string list as a JSON text column ("[]" for nil).
-type strList struct{ v *[]string }
-
-func (l strList) Value() (driver.Value, error) {
-	if *l.v == nil {
-		return "[]", nil
-	}
-	b, err := json.Marshal(*l.v)
-	return string(b), err
-}
-
-func (l strList) Scan(v any) error {
-	s, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("string list: unexpected %T", v)
-	}
-	return json.Unmarshal([]byte(s), l.v)
 }

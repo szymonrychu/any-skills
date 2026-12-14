@@ -16,8 +16,6 @@ import (
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/engine"
 	"github.com/szymonrychu/any-skills/internal/mcpserver"
-	"github.com/szymonrychu/any-skills/internal/ragpush"
-	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/web"
 )
@@ -103,28 +101,12 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 		o.Service = e
 	}
 	if cfg.Server.Has(config.RoleMCP) {
-		reviewURL := ""
-		if cfg.Server.Has(config.RoleUI) {
-			reviewURL = cfg.Server.PublicURL
-		}
 		o.MCP = mcpserver.Handler(e, func(ctx context.Context) (skills.Principal, error) {
 			if p, ok := api.PrincipalFrom(ctx); ok {
 				return p, nil
 			}
 			return skills.Principal{}, &skills.Unauthenticated{Reason: "no principal"}
-		}, log, mcpserver.Options{Instructions: skills.Instructions(reviewURL)})
-	}
-	if cfg.Server.Has(config.RoleWorker) {
-		p := &ragpush.Pusher{Svc: e, Src: e, HTTP: ragpush.HTTPClient(ctx, cfg.RAG),
-			URL: cfg.RAG.URL, Token: cfg.RAG.Token, Collection: cfg.RAG.Collection, Log: log}
-		var principals []skills.Principal
-		for _, t := range e.Tenants() {
-			principals = append(principals, skills.Principal{Subject: "any-skills-worker", TenantID: t, AllGroups: true})
-		}
-		wctx, stopWorker := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { done <- p.Run(wctx, principals, cfg.RAG.Interval) }()
-		defer func() { stopWorker(); err = errors.Join(err, <-done) }()
+		}, log, mcpserver.Options{})
 	}
 	if cfg.Server.Has(config.RoleUI) {
 		o.UI = web.New(web.Options{Service: e, Auth: o.Auth, Resource: o.Resource, OIDC: login, Log: log})

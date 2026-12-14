@@ -30,5 +30,5 @@ any-skills login [flags]
 
 ### SEE ALSO
 
-* [any-skills](any-skills.md)	 - Spec-driven development service, CLI and MCP server in a single binary
+* [any-skills](any-skills.md)	 - Skills for AI agents: service, CLI and MCP server in a single binary
 

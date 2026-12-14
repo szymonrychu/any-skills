@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,122 +59,56 @@ func (s *session) mustRun(args ...string) string {
 	return out
 }
 
-func TestSpecCreateGetJSON(t *testing.T) {
+func TestWhoamiPrintsPrincipalAndRoles(t *testing.T) {
 	s := newSession(t, "")
-	s.mustRun("spec", "create", "alpha", "--title", "Alpha", "--label", "x", "--label", "y")
-	var v skills.SpecView
-	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "spec", "get", "alpha")), &v); err != nil {
+	out := s.mustRun("whoami")
+	if out != "local\ttenant=default\tgroups=[*]\tadmin=true\troles=[reader writer admin]\n" {
+		t.Fatalf("whoami %q", out)
+	}
+	var who skills.Whoami
+	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "whoami")), &who); err != nil {
 		t.Fatal(err)
 	}
-	if v.Spec.Name != "alpha" || v.Spec.Title != "Alpha" || v.Spec.Status != skills.SpecDraft || len(v.Spec.Labels) != 2 {
-		t.Fatalf("view %+v", v)
-	}
-	if out := s.mustRun("spec", "list", "--label", "x"); !strings.Contains(out, "alpha") {
-		t.Fatalf("list %q", out)
-	}
-	if out := s.mustRun("spec", "list", "--status", "done"); out != "" {
-		t.Fatalf("filtered list %q", out)
+	if who.Subject != "local" || !who.Admin || len(who.Roles) != 3 {
+		t.Fatalf("json %+v", who)
 	}
 }
 
-func TestDocPutFromStdinAndGetLatest(t *testing.T) {
+func TestWhoamiShowsOnlyTheRolesTheGroupsGrant(t *testing.T) {
+	s := newSession(t, "local: {principal: {subject: dev, groups: [w]}}\naccess: {readers: [r], writers: [w]}\n")
+	if out := s.mustRun("whoami"); out != "dev\ttenant=default\tgroups=[w]\tadmin=false\troles=[reader writer]\n" {
+		t.Fatalf("whoami %q", out)
+	}
+	s = newSession(t, "local: {principal: {subject: nobody, groups: [x]}}\naccess: {readers: [r]}\n")
+	var who skills.Whoami
+	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "whoami")), &who); err != nil || who.Roles == nil || len(who.Roles) != 0 {
+		t.Fatalf("no roles must be an empty list: %+v (%v)", who, err)
+	}
+}
+
+func TestWhoamiTenantFlagPicksTheLocalTenant(t *testing.T) {
 	s := newSession(t, "")
-	s.mustRun("spec", "create", "alpha", "--title", "A")
-	for _, body := range []string{"first\n", "second\n"} {
-		s.stdin = body
-		s.mustRun("doc", "put", "alpha", "retro", "--file", "-")
-	}
-	if out := s.mustRun("doc", "get", "alpha", "retro"); out != "# Retro\n\nsecond\n" {
-		t.Fatalf("latest %q", out)
-	}
-	if out := s.mustRun("doc", "get", "alpha", "retro", "--version", "1"); out != "# Retro\n\nfirst\n" {
-		t.Fatalf("v1 %q", out)
-	}
-	if out := s.mustRun("doc", "versions", "alpha", "retro"); !strings.HasPrefix(out, "v2") || !strings.Contains(out, "v1") {
-		t.Fatalf("versions %q", out)
+	if out := s.mustRun("--tenant", "acme", "whoami"); !strings.Contains(out, "tenant=acme") {
+		t.Fatalf("whoami %q", out)
 	}
 }
 
-func TestDocPutBuildsCardsAndOutlineImport(t *testing.T) {
-	s := newSession(t, "")
-	s.mustRun("spec", "create", "alpha", "--title", "A")
-	s.stdin = "# Runbook\n\n## Deploy\n\nx\n"
-	s.mustRun("doc", "put", "alpha", "runbook", "--file", "-")
-	if out := s.mustRun("outline", "get", "alpha", "runbook"); !strings.Contains(out, "Runbook") || !strings.Contains(out, "Deploy") {
-		t.Fatalf("outline %q", out)
-	}
-	if _, err := s.run("outline", "import", "alpha", "runbook", "--from-document"); err == nil || !strings.Contains(err.Error(), "replace") {
-		t.Fatalf("import over a tree: %v", err)
-	}
-	s.stdin = "# Other\n"
-	if out := s.mustRun("outline", "import", "alpha", "runbook", "--file", "-", "--replace"); out != "imported 1 cards\n" {
-		t.Fatalf("import %q", out)
-	}
+// remoteRoles answers Roles and nothing else.
+type remoteRoles struct{ skills.Service }
+
+func (remoteRoles) Roles(context.Context, skills.Principal) ([]skills.Role, error) {
+	return []skills.Role{skills.RoleRead}, nil
 }
-
-func TestDocPutImplPlanNeedsHeader(t *testing.T) {
-	s := newSession(t, "")
-	s.mustRun("spec", "create", "alpha", "--title", "A")
-	s.stdin = "steps"
-	_, err := s.run("doc", "put", "alpha", "impl_plan", "--file", "-")
-	if cli.ExitCode(err) != cli.ExitUsage {
-		t.Fatalf("err %v", err)
-	}
-	header := filepath.Join(t.TempDir(), "h.json")
-	if err := os.WriteFile(header, []byte(`{"goal":"g","architecture":"a","tech_stack":"t","constraints":["c"],"review_focus":["r"]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s.mustRun("doc", "put", "alpha", "impl_plan", "--file", "-", "--header", header)
-	var d skills.Document
-	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "doc", "get", "alpha", "impl_plan")), &d); err != nil || d.ImplPlan == nil || d.ImplPlan.Goal != "g" {
-		t.Fatalf("doc %+v err %v", d, err)
-	}
-}
-
-func TestApproveMovesReviewToApproved(t *testing.T) {
-	s := newSession(t, "")
-	s.mustRun("spec", "create", "alpha", "--title", "A")
-	s.mustRun("card", "add", "alpha", "plan", "--title", "Plan")
-	s.mustRun("outline", "publish", "alpha", "plan")
-	s.mustRun("spec", "update", "alpha", "--status", "review")
-	s.mustRun("approve", "alpha", "--verdict", "approve", "--note", "ok")
-	var v skills.SpecView
-	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "spec", "get", "alpha")), &v); err != nil {
-		t.Fatal(err)
-	}
-	if v.Spec.Status != skills.SpecApproved || v.Approval == nil || v.Approval.Note != "ok" {
-		t.Fatalf("view %+v", v)
-	}
-	if out := s.mustRun("approvals", "alpha"); !strings.HasPrefix(out, "approve") {
-		t.Fatalf("approvals %q", out)
-	}
-	if _, err := s.run("approve", "alpha", "--verdict", "maybe"); cli.ExitCode(err) != cli.ExitUsage {
-		t.Fatalf("bad verdict err %v", err)
-	}
-}
-
-func TestForbiddenIsRuntimeExit1(t *testing.T) {
-	s := newSession(t, "local: {principal: {subject: nobody, groups: [x]}}\naccess: {readers: [r], writers: [w]}\n")
-	_, err := s.run("spec", "create", "alpha", "--title", "A")
-	if !errors.Is(err, skills.ErrForbidden) || cli.ExitCode(err) != cli.ExitRuntime {
-		t.Fatalf("err %v", err)
-	}
-}
-
-// remoteWho answers Whoami with the principal it is given.
-type remoteWho struct{ skills.Service }
-
-func (remoteWho) Whoami(_ context.Context, p skills.Principal) (skills.Principal, error) { return p, nil }
 
 func TestRemoteUsedWhenURLSet(t *testing.T) {
 	s := newSession(t, "remote: {url: 'https://skills.example'}\n")
 	var gotURL string
 	s.opts = []cli.RootOption{cli.WithRemote(func(cfg *config.Config) (skills.Service, skills.Principal, error) {
 		gotURL = cfg.Remote.URL
-		return remoteWho{}, skills.Principal{Subject: "remote-user", TenantID: "t"}, nil
+		return remoteRoles{}, skills.Principal{Subject: "remote-user", TenantID: "t"}, nil
 	})}
 	out := s.mustRun("-o", "json", "whoami")
-	if gotURL != "https://skills.example" || !strings.Contains(out, "remote-user") {
+	if gotURL != "https://skills.example" || !strings.Contains(out, "remote-user") || !strings.Contains(out, `"reader"`) {
 		t.Fatalf("url %q out %q", gotURL, out)
 	}
 	s2 := newSession(t, "remote: {url: 'https://skills.example'}\n")

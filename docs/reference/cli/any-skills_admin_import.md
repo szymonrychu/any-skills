@@ -5,7 +5,7 @@ Restore a full backup into the local database
 ### Synopsis
 
 Restore an archive written by admin export, from SQLite or Postgres into either.
-The database must hold no spec unless --replace is given, which wipes every
+The database must hold no data unless --replace is given, which wipes every
 tenant's data first. The archive must carry the schema version of this binary:
 restore an older archive with the binary that wrote it, then export again.
 Admin only. Stop the server first.

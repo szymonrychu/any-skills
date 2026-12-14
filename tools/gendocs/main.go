@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"time"
 
 	"github.com/invopop/jsonschema"
 	"github.com/spf13/cobra/doc"
@@ -20,8 +19,6 @@ import (
 )
 
 const modulePath = "github.com/szymonrychu/any-skills"
-
-var durationType = reflect.TypeOf(time.Duration(0))
 
 func main() {
 	if err := generate(".", filepath.Join("docs", "reference")); err != nil {
@@ -40,7 +37,6 @@ func generate(root, outDir string) error {
 		FieldNameTag:               "koanf",
 		CommentMap:                 comments,
 		RequiredFromJSONSchemaTags: true, // defaults fill every key, so none is required
-		Mapper:                     schemaMapper,
 	}
 	schema, err := json.MarshalIndent(r.Reflect(&config.Config{}), "", "  ")
 	if err != nil {
@@ -87,17 +83,6 @@ func configComments(root string) (map[string]string, error) {
 	return out, nil
 }
 
-// schemaMapper maps time.Duration to what the decoder accepts: a Go duration string or integer nanoseconds.
-func schemaMapper(t reflect.Type) *jsonschema.Schema {
-	if t != durationType {
-		return nil
-	}
-	return &jsonschema.Schema{OneOf: []*jsonschema.Schema{
-		{Type: "string", Pattern: `^([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+$`},
-		{Type: "integer"},
-	}}
-}
-
 // walk writes one table row per leaf key; maps and lists of structs recurse with a placeholder segment.
 func walk(t reflect.Type, v reflect.Value, path string, envOK bool, comments map[string]string, out *strings.Builder) {
 	for i := range t.NumField() {
@@ -141,8 +126,6 @@ func row(out *strings.Builder, key string, envOK bool, typ, def, desc string) {
 
 func typeName(t reflect.Type) string {
 	switch {
-	case t == durationType:
-		return "duration"
 	case t.Kind() == reflect.Slice:
 		return "list of " + t.Elem().Kind().String()
 	default:

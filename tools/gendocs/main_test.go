@@ -46,7 +46,7 @@ func TestConfigReferenceShowsEnvTypeAndDefault(t *testing.T) {
 	}
 	for _, want := range []string{
 		"| `log.level` | `ANY_SKILLS_LOG__LEVEL` | string | `info` |",
-		"| `rag.interval` | `ANY_SKILLS_RAG__INTERVAL` | duration | `30s` |",
+		"| `server.roles` | `ANY_SKILLS_SERVER__ROLES` | list of string | `api,mcp,ui` |",
 		"| `tenancy.tenants[].name` | YAML only | string |  |",
 		"| `auth.claims.groups_map.<name>` | `ANY_SKILLS_AUTH__CLAIMS__GROUPS_MAP__<NAME>` | string |  |",
 	} {

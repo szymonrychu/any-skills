@@ -7,17 +7,18 @@ type Role string
 
 // Roles.
 const (
-	RoleRead    Role = "read"
-	RoleWrite   Role = "write"
-	RoleApprove Role = "approve"
-	RoleAdmin   Role = "admin"
+	RoleRead  Role = "reader"
+	RoleWrite Role = "writer"
+	RoleAdmin Role = "admin"
 )
 
-// Access lists the groups holding each role on a spec.
-type Access struct{ Readers, Writers, Approvers, Admins []string }
+// Roles lists every role, lowest first.
+var Roles = []Role{RoleRead, RoleWrite, RoleAdmin}
 
-// Allows reports whether p holds role r. Admin implies approve and write;
-// write and approve imply read.
+// Access lists the groups holding each role.
+type Access struct{ Readers, Writers, Admins []string }
+
+// Allows reports whether p holds role r. Admin implies write; write implies read.
 func (a Access) Allows(p Principal, r Role) bool {
 	in := func(groups []string) bool {
 		return slices.ContainsFunc(p.Groups, func(g string) bool { return slices.Contains(groups, g) })
@@ -26,12 +27,10 @@ func (a Access) Allows(p Principal, r Role) bool {
 	switch r {
 	case RoleAdmin:
 		return admin
-	case RoleApprove:
-		return admin || in(a.Approvers)
 	case RoleWrite:
 		return admin || in(a.Writers)
 	case RoleRead:
-		return admin || in(a.Readers) || in(a.Writers) || in(a.Approvers)
+		return admin || in(a.Readers) || in(a.Writers)
 	}
 	return false
 }

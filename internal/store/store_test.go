@@ -9,7 +9,6 @@ import (
 
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/store"
-	"github.com/szymonrychu/any-skills/internal/store/storetest"
 )
 
 func open(t *testing.T, d config.Database) *store.Store {
@@ -20,31 +19,6 @@ func open(t *testing.T, d config.Database) *store.Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
-}
-
-func TestSQLite(t *testing.T) {
-	storetest.Run(t, func(t *testing.T) *store.Store {
-		return open(t, config.Database{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "sub", "a.db")})
-	}, false)
-}
-
-// TestPostgres runs the suite on ANY_SKILLS_TEST_POSTGRES_URL (CI), each case on an emptied schema.
-func TestPostgres(t *testing.T) {
-	url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
-	if url == "" {
-		t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
-	}
-	storetest.Run(t, func(t *testing.T) *store.Store {
-		db, err := sql.Open("pgx", url)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = db.Close() }()
-		if _, err := db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-			t.Fatal(err)
-		}
-		return open(t, config.Database{Driver: "postgres", URL: url})
-	}, true)
 }
 
 func TestOpenRefusesInMemory(t *testing.T) {
@@ -86,42 +60,6 @@ func TestOpenSQLiteFromDataDirWithURLCharacters(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, "tenants", "acme.db")); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// TestBackupMovesBetweenDialects copies SQLite to Postgres and back: every row
-// survives both hops unchanged (SQLite timestamps carry milliseconds, which
-// Postgres keeps exactly).
-func TestBackupMovesBetweenDialects(t *testing.T) {
-	url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
-	if url == "" {
-		t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
-	}
-	sqliteDB := func() *store.Store {
-		return open(t, config.Database{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "a.db")})
-	}
-	src := sqliteDB()
-	storetest.Fill(t, src)
-	want := storetest.Dump(t, src)
-
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		t.Fatal(err)
-	}
-	pg := open(t, config.Database{Driver: "postgres", URL: url})
-	if err := storetest.Load(t, pg, want, false); err != nil {
-		t.Fatal(err)
-	}
-	storetest.Equal(t, storetest.Dump(t, pg), want)
-
-	dst := sqliteDB()
-	if err := storetest.Load(t, dst, storetest.Dump(t, pg), false); err != nil {
-		t.Fatal(err)
-	}
-	storetest.Equal(t, storetest.Dump(t, dst), want)
 }
 
 // TestBackupCoversEverySchemaColumn fails when a migration adds a column the

@@ -57,11 +57,11 @@ func TestConfigValidateExitsConfigOnInvalid(t *testing.T) {
 }
 
 func TestConfigShowRedactsTokens(t *testing.T) {
-	out, errb, err := run(t, "remote: {url: 'https://u:pw@host/x', token: s3cret}\nrag: {token: other}\n", "config", "show")
+	out, errb, err := run(t, "remote: {url: 'https://u:pw@host/x', token: s3cret}\nui: {session_key: sessionsecret}\n", "config", "show")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "s3cret") || strings.Contains(out, "other") || strings.Contains(out, "pw") {
+	if strings.Contains(out, "s3cret") || strings.Contains(out, "sessionsecret") || strings.Contains(out, "pw") {
 		t.Errorf("secret leaked:\n%s", out)
 	}
 	if !strings.Contains(out, "token: '***'") || !strings.Contains(errb, "cfg.yaml") {
@@ -113,7 +113,7 @@ func TestInvalidLocalTenantIsUsageError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSession(t, "")
-			_, err := s.run(append(set(t), "spec", "list")...)
+			_, err := s.run(append(set(t), "whoami")...)
 			if got := cli.ExitCode(err); got != cli.ExitUsage {
 				t.Fatalf("exit %d (err %v), want 2", got, err)
 			}

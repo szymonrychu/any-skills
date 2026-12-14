@@ -50,7 +50,7 @@ func ExitCode(err error) int {
 // RootOption customises NewRootCmd (tests inject collaborators).
 type RootOption func(*rootDeps)
 
-// rootDeps carries the collaborators of the command tree; later steps add fields.
+// rootDeps carries the collaborators of the command tree.
 type rootDeps struct {
 	remote func(cfg *config.Config) (skills.Service, skills.Principal, error)
 	// openBrowser launches the browser of 'login'.
@@ -67,7 +67,7 @@ func NewRootCmd(opts ...RootOption) *cobra.Command {
 	}
 	root := &cobra.Command{
 		Use:           "any-skills",
-		Short:         "Spec-driven development service, CLI and MCP server in a single binary",
+		Short:         "Skills for AI agents: service, CLI and MCP server in a single binary",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -76,9 +76,7 @@ func NewRootCmd(opts ...RootOption) *cobra.Command {
 	}
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return &UsageError{Err: err} })
 	addRootFlags(root)
-	root.AddCommand(newVersionCmd(), newConfigCmd(), newMigrateCmd(),
-		newWhoamiCmd(), newSpecCmd(), newDocCmd(), newCardCmd(), newOutlineCmd(), newApproveCmd(), newApprovalsCmd(),
-		newTaskCmd(), newEdgeCmd(), newGraphCmd(), newHistoryCmd(), newLoginCmd(deps), newLogoutCmd(),
-		newServeCmd(deps), newMCPCmd(), newSkillsCmd(), newRagCmd(), newAdminCmd())
+	root.AddCommand(newVersionCmd(), newConfigCmd(), newMigrateCmd(), newWhoamiCmd(),
+		newLoginCmd(deps), newLogoutCmd(), newServeCmd(deps), newMCPCmd(), newAdminCmd())
 	return root
 }

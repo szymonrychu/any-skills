@@ -20,26 +20,17 @@ Load order: defaults, merged YAML layers, ENV, flags. ENV names are `ANY_SKILLS_
 | `tenancy.default_tenant` | `ANY_SKILLS_TENANCY__DEFAULT_TENANT` | string | `default` | Tenant used when no tenants are declared. |
 | `tenancy.tenants[].name` | YAML only | string |  | Tenant id: lowercase letters, digits, - and _, at most 64 characters; unique. |
 | `tenancy.tenants[].groups` | YAML only | list of string |  | Token groups admitted to the tenant; at least one, never *. |
-| `tenancy.tenants[].access.readers` | YAML only | list of string |  | Groups allowed to read specs, documents and tasks. |
-| `tenancy.tenants[].access.writers` | YAML only | list of string |  | Groups allowed to create and change specs, documents and tasks. |
-| `tenancy.tenants[].access.approvers` | YAML only | list of string |  | Groups allowed to approve or reject a spec in review. |
+| `tenancy.tenants[].access.readers` | YAML only | list of string |  | Groups allowed to read skills. |
+| `tenancy.tenants[].access.writers` | YAML only | list of string |  | Groups allowed to create and change skills. |
 | `tenancy.tenants[].access.admins` | YAML only | list of string |  | Groups with every role. |
-| `access.readers` | `ANY_SKILLS_ACCESS__READERS` | list of string |  | Groups allowed to read specs, documents and tasks. |
-| `access.writers` | `ANY_SKILLS_ACCESS__WRITERS` | list of string |  | Groups allowed to create and change specs, documents and tasks. |
-| `access.approvers` | `ANY_SKILLS_ACCESS__APPROVERS` | list of string |  | Groups allowed to approve or reject a spec in review. |
+| `access.readers` | `ANY_SKILLS_ACCESS__READERS` | list of string |  | Groups allowed to read skills. |
+| `access.writers` | `ANY_SKILLS_ACCESS__WRITERS` | list of string |  | Groups allowed to create and change skills. |
 | `access.admins` | `ANY_SKILLS_ACCESS__ADMINS` | list of string |  | Groups with every role. |
 | `local.principal.subject` | `ANY_SKILLS_LOCAL__PRINCIPAL__SUBJECT` | string | `local` | Subject name. |
 | `local.principal.groups` | `ANY_SKILLS_LOCAL__PRINCIPAL__GROUPS` | list of string | `*` | Group memberships; * (local only) matches every role group and is rejected everywhere else. |
 | `remote.url` | `ANY_SKILLS_REMOTE__URL` | string |  | Base URL of a remote any-skills instance; when set, commands run against it. |
 | `remote.token` | `ANY_SKILLS_REMOTE__TOKEN` | string |  | Bearer token sent to the remote; normally set through ANY_SKILLS_REMOTE__TOKEN. |
 | `server.listen` | `ANY_SKILLS_SERVER__LISTEN` | string | `127.0.0.1:8080` | HTTP listen address. |
-| `server.roles` | `ANY_SKILLS_SERVER__ROLES` | list of string | `api,mcp,ui` | Roles the server runs: api, mcp, ui, worker. |
+| `server.roles` | `ANY_SKILLS_SERVER__ROLES` | list of string | `api,mcp,ui` | Roles the server runs: api, mcp, ui. |
 | `server.public_url` | `ANY_SKILLS_SERVER__PUBLIC_URL` | string |  | Externally visible base URL, used in OAuth metadata and links. |
 | `ui.session_key` | `ANY_SKILLS_UI__SESSION_KEY` | string | `${ANY_SKILLS_UI_SESSION_KEY}` | Secret that signs UI session cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY. |
-| `rag.url` | `ANY_SKILLS_RAG__URL` | string |  | Base URL of the any-rag instance; required by the worker role and rag push. |
-| `rag.token` | `ANY_SKILLS_RAG__TOKEN` | string |  | Bearer token sent to any-rag; normally set through ANY_SKILLS_RAG__TOKEN. Refused with an http rag.url other than loopback. |
-| `rag.token_url` | `ANY_SKILLS_RAG__TOKEN_URL` | string |  | OAuth token endpoint for the client credentials grant; with client_id and client_secret, replaces token. |
-| `rag.client_id` | `ANY_SKILLS_RAG__CLIENT_ID` | string |  | OAuth client id for the client credentials grant. |
-| `rag.client_secret` | `ANY_SKILLS_RAG__CLIENT_SECRET` | string |  | OAuth client secret; normally set through ANY_SKILLS_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback. |
-| `rag.collection` | `ANY_SKILLS_RAG__COLLECTION` | string | `skills` | any-rag collection the rendered documents are uploaded to. |
-| `rag.interval` | `ANY_SKILLS_RAG__INTERVAL` | duration | `30s` | Pause between worker pushes, at least 1s. |
