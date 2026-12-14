@@ -14,8 +14,8 @@ import (
 // caller's own input, so frontends may show it where they hide other wrapped
 // detail.
 type SubjectError struct {
-	Err     error
-	Subject string
+	Err     error  `json:"-"`
+	Subject string `json:"subject"`
 }
 
 func (e *SubjectError) Error() string { return e.Err.Error() + ": " + e.Subject }
@@ -43,7 +43,9 @@ var (
 )
 
 // Unauthenticated is an ErrUnauthenticated carrying a reason.
-type Unauthenticated struct{ Reason string }
+type Unauthenticated struct {
+	Reason string `json:"reason"`
+}
 
 func (u *Unauthenticated) Error() string { return "unauthenticated: " + u.Reason }
 
@@ -53,8 +55,8 @@ func (u *Unauthenticated) Is(target error) bool { return target == ErrUnauthenti
 // MentionedError refuses deleting Skill because By still mention it. Its text
 // is fixed (C7) and shown as it is by every frontend. It is an ErrConflict.
 type MentionedError struct {
-	Skill string
-	By    []Mention
+	Skill string    `json:"skill"`
+	By    []Mention `json:"by"`
 }
 
 func (e *MentionedError) Error() string {
@@ -106,9 +108,11 @@ func joinAnd(items []string) string {
 // "the draft of " is a draft: Text is the whole SKILL.md. Any other is a skill
 // or category: Text is what it holds now, after "Now: ".
 type StaleError struct {
-	What        string
-	Got, Now    int
-	Title, Text string
+	What  string `json:"what"`
+	Got   int    `json:"got"`
+	Now   int    `json:"now"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
 }
 
 func (e *StaleError) Error() string {
@@ -128,8 +132,8 @@ func (e *StaleError) Is(target error) bool { return target == ErrConflict }
 // UnknownSkillError is a reference or call naming a skill the caller's tenant
 // does not have. Valid lists the names that exist. It is an ErrNotFound.
 type UnknownSkillError struct {
-	Name  string
-	Valid []string
+	Name  string   `json:"name"`
+	Valid []string `json:"valid"`
 }
 
 func (e *UnknownSkillError) Error() string {
@@ -145,7 +149,9 @@ func (e *UnknownSkillError) Error() string {
 func (e *UnknownSkillError) Is(target error) bool { return target == ErrNotFound }
 
 // CheckError is a refused publish: the check found Findings. It is an ErrInvalid.
-type CheckError struct{ Findings []Finding }
+type CheckError struct {
+	Findings []Finding `json:"findings"`
+}
 
 func (e *CheckError) Error() string {
 	parts := make([]string, len(e.Findings))
