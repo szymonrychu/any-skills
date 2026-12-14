@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // roles are the valid server roles.
@@ -15,6 +16,16 @@ var roles = []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}
 
 // wildcardGroup matches every role group; it is valid only in local.principal.groups.
 const wildcardGroup = "*"
+
+// agentRepoRe is one entry of import.agent_repos: owner/name, owner/* or *,
+// lower case. The owner and name follow GitHub's rules (C12); the dot names
+// are excluded by the caller.
+var agentRepoRe = regexp.MustCompile(`^(\*|[a-z0-9](-?[a-z0-9]){0,38}/(\*|[a-z0-9._-]{1,100}))$`)
+
+// PersonNameRe is what a shown name may look like: a person's preferred_username
+// and every auth.agent_clients value. No spaces or brackets, so a name never
+// reads like "agents (implementor)".
+var PersonNameRe = regexp.MustCompile(`^[\p{L}\p{N}._@+-]{1,64}$`)
 
 var tenantRe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
@@ -70,6 +81,19 @@ func (c Config) Validate() error {
 	for _, from := range slices.Sorted(maps.Keys(c.Auth.Claims.GroupsMap)) {
 		if to := c.Auth.Claims.GroupsMap[from]; to == "" || to == wildcardGroup {
 			p.add("auth.claims.groups_map.%s: %q is not a group a token may grant (empty, or the wildcard reserved for local.principal.groups)", from, to)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(c.Auth.AgentClients)) {
+		if id == "" || !PersonNameRe.MatchString(c.Auth.AgentClients[id]) {
+			p.add("auth.agent_clients: client %q needs a name matching %s", id, PersonNameRe)
+		}
+	}
+	if c.Server.InstructionsLimit < MinInstructionsLimit {
+		p.add("server.instructions_limit: %d is below the least, %d", c.Server.InstructionsLimit, MinInstructionsLimit)
+	}
+	for i, r := range c.Import.AgentRepos {
+		if !agentRepoRe.MatchString(r) || strings.HasSuffix(r, "/.") || strings.HasSuffix(r, "/..") {
+			p.add("import.agent_repos[%d]: %q must be lower case owner/name, owner/* or *", i, r)
 		}
 	}
 	if !tenantRe.MatchString(c.Tenancy.DefaultTenant) {

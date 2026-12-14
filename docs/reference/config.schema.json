@@ -40,6 +40,13 @@
         "claims": {
           "$ref": "#/$defs/Claims",
           "description": "Claim mapping."
+        },
+        "agent_clients": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "Token clients (the azp claim) that run agents, as client id to the name shown, for example agent-proxy: agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\\p{L}\\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name."
         }
       },
       "additionalProperties": false,
@@ -109,6 +116,10 @@
         "ui": {
           "$ref": "#/$defs/UI",
           "description": "Web UI."
+        },
+        "import": {
+          "$ref": "#/$defs/Import",
+          "description": "Import from GitHub."
         }
       },
       "additionalProperties": false,
@@ -129,6 +140,20 @@
       "additionalProperties": false,
       "type": "object",
       "description": "Database selects the store: sqlite or postgres."
+    },
+    "Import": {
+      "properties": {
+        "agent_repos": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Repositories an agent client may scan and import, lower case: owner/name, owner/* (every repository of that owner) or * (any public repository). Empty means agents import from none; people and the owner's own login are not limited."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Import configures the import of skills from GitHub."
     },
     "Local": {
       "properties": {
@@ -224,6 +249,10 @@
         "public_url": {
           "type": "string",
           "description": "Externally visible base URL, used in OAuth metadata and links."
+        },
+        "instructions_limit": {
+          "type": "integer",
+          "description": "Most characters of the MCP instructions that list the skills, at least 512."
         }
       },
       "additionalProperties": false,

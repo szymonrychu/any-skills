@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/szymonrychu/any-skills/internal/cli"
 	"github.com/szymonrychu/any-skills/internal/config"
 )
 
@@ -98,5 +99,64 @@ func TestValidateServe(t *testing.T) {
 	c.UI.SessionKey, c.Auth.OIDC.ClientID = "", ""
 	if err := c.ValidateServe(); err != nil {
 		t.Errorf("session key and client id are ui-only: %v", err)
+	}
+}
+
+func TestAgentReposConfig(t *testing.T) {
+	load := func(entry string) error {
+		_, _, err := config.Load(config.Options{Path: writeYAML(t, "import: {agent_repos: ["+entry+"]}\n")})
+		return err
+	}
+	for _, ok := range []string{"mattpocock/skills", "owner/*", "'*'", "o-w/n.a_m-e", "a/b"} {
+		if err := load(ok); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"Owner/Name", "owner/Name", "a/b/c", "owner/", "/name", "'*/x'", "owner/na*", "''", "owner", "-a/b", "a--b/c", "owner/..", "owner/.", "'* '", "https://github.com/a/b", "a b/c"} {
+		err := load(bad)
+		if err == nil || !strings.Contains(err.Error(), "import.agent_repos") || !errorsIs(err, config.ErrInvalid) {
+			t.Errorf("%s: want a config error naming import.agent_repos, got %v", bad, err)
+			continue
+		}
+		if got := cli.ExitCode(&cli.ConfigError{Err: err}); got != cli.ExitConfig {
+			t.Errorf("%s: exit code %d", bad, got)
+		}
+	}
+	if d := config.Default().Import.AgentRepos; len(d) != 0 {
+		t.Errorf("default = %v, want empty", d)
+	}
+}
+
+func TestInstructionsLimitBounds(t *testing.T) {
+	if got := config.Default().Server.InstructionsLimit; got != 2048 {
+		t.Fatalf("default = %d", got)
+	}
+	for limit, ok := range map[string]bool{"511": false, "0": false, "-1": false, "512": true, "2048": true, "100000": true} {
+		_, _, err := config.Load(config.Options{Path: writeYAML(t, "server: {instructions_limit: "+limit+"}\n")})
+		if ok && err != nil {
+			t.Errorf("%s refused: %v", limit, err)
+		}
+		if !ok {
+			if err == nil || !strings.Contains(err.Error(), "server.instructions_limit") || !errorsIs(err, config.ErrInvalid) {
+				t.Errorf("%s: want config error, got %v", limit, err)
+			} else if got := cli.ExitCode(&cli.ConfigError{Err: err}); got != cli.ExitConfig {
+				t.Errorf("%s: exit code %d", limit, got)
+			}
+		}
+	}
+}
+
+func TestAgentClientsConfig(t *testing.T) {
+	load := func(body string) error {
+		_, _, err := config.Load(config.Options{Path: writeYAML(t, body)})
+		return err
+	}
+	if err := load("auth: {agent_clients: {agent-proxy: agents}}\n"); err != nil {
+		t.Errorf("valid map refused: %v", err)
+	}
+	for _, bad := range []string{"{'': x}", "{a: ''}", "{a: 'x (y)'}", "{a: 'x y'}", "{a: \"x\\ny\"}"} {
+		if err := load("auth: {agent_clients: " + bad + "}\n"); err == nil || !strings.Contains(err.Error(), "auth.agent_clients") {
+			t.Errorf("%s: got %v", bad, err)
+		}
 	}
 }
