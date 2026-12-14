@@ -47,10 +47,9 @@ type Log struct {
 
 // Auth configures OIDC and claim mapping.
 type Auth struct {
-	OIDC   OIDC   `koanf:"oidc" yaml:"oidc"`     // OIDC identity provider.
-	Claims Claims `koanf:"claims" yaml:"claims"` // Claim mapping.
-	// AgentClients lists the OIDC clients that act for agents.
-	AgentClients map[string]string `koanf:"agent_clients" yaml:"agent_clients"` // Token clients (the azp claim) that run agents, as client id to the name shown, for example kagent-mcp-login: kagent-agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty.
+	OIDC         OIDC              `koanf:"oidc" yaml:"oidc"`                   // OIDC identity provider.
+	Claims       Claims            `koanf:"claims" yaml:"claims"`               // Claim mapping.
+	AgentClients map[string]string `koanf:"agent_clients" yaml:"agent_clients"` // Token clients (the azp claim) that run agents, as client id to the name shown, for example kagent-mcp-login: kagent-agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\p{L}\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name.
 }
 
 // OIDC identifies the identity provider.
@@ -111,11 +110,10 @@ type Remote struct {
 
 // Server configures the HTTP listener and the roles it serves.
 type Server struct {
-	Listen    string   `koanf:"listen" yaml:"listen"`         // HTTP listen address.
-	Roles     []string `koanf:"roles" yaml:"roles"`           // Roles the server runs: api, mcp, ui.
-	PublicURL string   `koanf:"public_url" yaml:"public_url"` // Externally visible base URL, used in OAuth metadata and links.
-	// InstructionsLimit bounds the size of the generated MCP instructions.
-	InstructionsLimit int `koanf:"instructions_limit" yaml:"instructions_limit"` // Most characters of the MCP instructions that list the skills, at least 512.
+	Listen            string   `koanf:"listen" yaml:"listen"`                         // HTTP listen address.
+	Roles             []string `koanf:"roles" yaml:"roles"`                           // Roles the server runs: api, mcp, ui.
+	PublicURL         string   `koanf:"public_url" yaml:"public_url"`                 // Externally visible base URL, used in OAuth metadata and links.
+	InstructionsLimit int      `koanf:"instructions_limit" yaml:"instructions_limit"` // Most characters of the MCP instructions that list the skills, at least 512.
 }
 
 // Import configures the import of skills from GitHub.

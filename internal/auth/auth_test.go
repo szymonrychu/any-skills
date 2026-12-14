@@ -432,3 +432,38 @@ func TestPrincipalName(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferredUsernameIsAPlainName(t *testing.T) {
+	iss := authtest.New(t)
+	v := agentVerifier(t, iss, listed, config.Tenancy{DefaultTenant: "default"}, same)
+	tests := []struct{ name, username, want string }{
+		{"forged agent look", "kagent-agents (reviewer)", "alice"},
+		{"exact agent name", "kagent-agents", "alice"},
+		{"agent name other case", "KAgent-Agents", "alice"},
+		{"line feed", "bob\nadmin", "alice"},
+		{"escape code", "bob\x1b[31m", "alice"},
+		{"65 characters", strings.Repeat("a", 65), "alice"},
+		{"64 characters", strings.Repeat("a", 64), strings.Repeat("a", 64)},
+		{"space", "bob smith", "alice"},
+		{"brackets", "bob(x)", "alice"},
+		{"plain", "bob.smith", "bob.smith"},
+		{"polish", "zażółć-gęślą", "zażółć-gęślą"},
+		{"email", "jan.kowalski+x@example.com", "jan.kowalski+x@example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := authenticate(v, "Bearer "+iss.Token(t, map[string]any{"preferred_username": tt.username}), "")
+			if err != nil || p.Name != tt.want {
+				t.Fatalf("name %q, %v; want %q", p.Name, err, tt.want)
+			}
+			agent, err := withAgent(t, v, iss.Token(t, map[string]any{"azp": "kagent-mcp-login", "preferred_username": tt.username}), []string{"reviewer"}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A person can never be shown like an agent.
+			if p.By() == agent.By() || p.By() == "kagent-agents" {
+				t.Fatalf("person By %q equals agent By %q", p.By(), agent.By())
+			}
+		})
+	}
+}

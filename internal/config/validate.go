@@ -22,6 +22,11 @@ const wildcardGroup = "*"
 // are excluded by the caller.
 var agentRepoRe = regexp.MustCompile(`^(\*|[a-z0-9](-?[a-z0-9]){0,38}/(\*|[a-z0-9._-]{1,100}))$`)
 
+// PersonNameRe is what a shown name may look like: a person's preferred_username
+// and every auth.agent_clients value. No spaces or brackets, so a name never
+// reads like "agents (implementor)".
+var PersonNameRe = regexp.MustCompile(`^[\p{L}\p{N}._@+-]{1,64}$`)
+
 var tenantRe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 // CheckTenant reports whether name is a valid tenant name; it wraps ErrInvalid.
@@ -79,8 +84,8 @@ func (c Config) Validate() error {
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.Auth.AgentClients)) {
-		if id == "" || c.Auth.AgentClients[id] == "" {
-			p.add("auth.agent_clients: client %q and its name must both be non-empty", id)
+		if id == "" || !PersonNameRe.MatchString(c.Auth.AgentClients[id]) {
+			p.add("auth.agent_clients: client %q needs a name matching %s", id, PersonNameRe)
 		}
 	}
 	if c.Server.InstructionsLimit < MinInstructionsLimit {

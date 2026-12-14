@@ -184,16 +184,28 @@ func (v *Verifier) applyAgent(r *http.Request, claims map[string]any, p *skills.
 	}
 }
 
+// agentName reports whether n is, ignoring case, a name configured in
+// auth.agent_clients: a person may not take it.
+func (v *Verifier) agentName(n string) bool {
+	for _, a := range v.agents {
+		if strings.EqualFold(a, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // MapClaims maps verified token claims to a principal (subject and groups)
 // per auth.claims, before access.admins resolve; it is the one mapping the
 // bearer authenticator and the web login share. Tenants come only from
 // groups: without tenancy.tenants the tenant is tenancy.default_tenant, with
 // them it is left empty and Select sets it per request. Name is
-// preferred_username, else the subject; Agent and AgentClient stay unset, as
+// preferred_username when it is a plain name (config.PersonNameRe) and not an
+// agent client name, else the subject; Agent and AgentClient stay unset, as
 // a web session never carries them.
 func (v *Verifier) MapClaims(claims map[string]any, subject string) skills.Principal {
 	p := skills.Principal{Subject: subject, Name: subject, Groups: v.groups(claims)}
-	if n, ok := claims["preferred_username"].(string); ok && n != "" {
+	if n, ok := claims["preferred_username"].(string); ok && config.PersonNameRe.MatchString(n) && !v.agentName(n) {
 		p.Name = n
 	}
 	if len(v.tenancy.Tenants) == 0 {

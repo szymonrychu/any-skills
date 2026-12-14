@@ -154,7 +154,7 @@ func TestAgentClientsConfig(t *testing.T) {
 	if err := load("auth: {agent_clients: {kagent-mcp-login: kagent-agents}}\n"); err != nil {
 		t.Errorf("valid map refused: %v", err)
 	}
-	for _, bad := range []string{"{'': x}", "{a: ''}"} {
+	for _, bad := range []string{"{'': x}", "{a: ''}", "{a: 'x (y)'}", "{a: 'x y'}", "{a: \"x\\ny\"}"} {
 		if err := load("auth: {agent_clients: " + bad + "}\n"); err == nil || !strings.Contains(err.Error(), "auth.agent_clients") {
 			t.Errorf("%s: got %v", bad, err)
 		}

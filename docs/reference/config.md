@@ -17,7 +17,7 @@ Load order: defaults, merged YAML layers, ENV, flags. ENV names are `ANY_SKILLS_
 | `auth.claims.groups` | `ANY_SKILLS_AUTH__CLAIMS__GROUPS` | string | `groups` | Token claim that carries the group names: a top-level claim name, else a dotted path such as realm_access.roles. |
 | `auth.claims.groups_prefix` | `ANY_SKILLS_AUTH__CLAIMS__GROUPS_PREFIX` | string |  | Prefix stripped from group names that carry it, before groups_map applies. |
 | `auth.claims.groups_map.<name>` | `ANY_SKILLS_AUTH__CLAIMS__GROUPS_MAP__<NAME>` | string |  | Renames token groups to the group names used in access blocks; a target may not be empty or "*". |
-| `auth.agent_clients.<name>` | `ANY_SKILLS_AUTH__AGENT_CLIENTS__<NAME>` | string |  | AgentClients lists the OIDC clients that act for agents. |
+| `auth.agent_clients.<name>` | `ANY_SKILLS_AUTH__AGENT_CLIENTS__<NAME>` | string |  | Token clients (the azp claim) that run agents, as client id to the name shown, for example kagent-mcp-login: kagent-agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\p{L}\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name. |
 | `tenancy.default_tenant` | `ANY_SKILLS_TENANCY__DEFAULT_TENANT` | string | `default` | Tenant used when no tenants are declared. |
 | `tenancy.tenants[].name` | YAML only | string |  | Tenant id: lowercase letters, digits, - and _, at most 64 characters; unique. |
 | `tenancy.tenants[].groups` | YAML only | list of string |  | Token groups admitted to the tenant; at least one, never *. |
@@ -34,6 +34,6 @@ Load order: defaults, merged YAML layers, ENV, flags. ENV names are `ANY_SKILLS_
 | `server.listen` | `ANY_SKILLS_SERVER__LISTEN` | string | `127.0.0.1:8080` | HTTP listen address. |
 | `server.roles` | `ANY_SKILLS_SERVER__ROLES` | list of string | `api,mcp,ui` | Roles the server runs: api, mcp, ui. |
 | `server.public_url` | `ANY_SKILLS_SERVER__PUBLIC_URL` | string |  | Externally visible base URL, used in OAuth metadata and links. |
-| `server.instructions_limit` | `ANY_SKILLS_SERVER__INSTRUCTIONS_LIMIT` | int | `2048` | InstructionsLimit bounds the size of the generated MCP instructions. |
+| `server.instructions_limit` | `ANY_SKILLS_SERVER__INSTRUCTIONS_LIMIT` | int | `2048` | Most characters of the MCP instructions that list the skills, at least 512. |
 | `ui.session_key` | `ANY_SKILLS_UI__SESSION_KEY` | string | `${ANY_SKILLS_UI_SESSION_KEY}` | Secret that signs UI session cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY. |
 | `import.agent_repos` | `ANY_SKILLS_IMPORT__AGENT_REPOS` | list of string |  | Repositories an agent client may scan and import, lower case: owner/name, owner/* (every repository of that owner) or * (any public repository). Empty means agents import from none; people and the owner's own login are not limited. |
