@@ -33,13 +33,13 @@ const (
 
 // Service is an skills.Service backed by a remote instance.
 type Service struct {
-	skills.Unimplemented // until the client implements every method
-
 	base   string // base URL without a trailing slash
 	token  string
 	hc     *http.Client
 	tenant string // sent as skills.TenantHeader; "" sends none
 }
+
+var _ skills.Service = (*Service)(nil)
 
 // Option customises New.
 type Option func(*Service)
@@ -121,52 +121,90 @@ func cachedToken(cfg *config.Config) (string, error) {
 	return login.Token(ctx, c, cfg.Remote.URL, login.Params{Issuer: cfg.Auth.OIDC.Issuer, ClientID: cfg.Auth.OIDC.ClientID})
 }
 
-// statusErr restores the skills sentinel a status code stood for.
-func statusErr(code int, msg string) error {
+// remoteError is an error whose text is the remote's, and which is one of the
+// skills sentinels.
+type remoteError struct {
+	msg  string
+	kind error
+}
+
+func (e *remoteError) Error() string        { return e.msg }
+func (e *remoteError) Is(target error) bool { return target == e.kind }
+
+// errorBody is the JSON of a failed answer (C13).
+type errorBody struct {
+	Error  string          `json:"error"`
+	Kind   string          `json:"kind"`
+	Detail json.RawMessage `json:"detail"`
+}
+
+// statusErr restores the typed error or the skills sentinel an answer stood for.
+func statusErr(code int, b errorBody) error {
+	msg := b.Error
 	if msg == "" {
 		msg = http.StatusText(code)
+	}
+	if len(b.Detail) > 0 {
+		var typed error
+		switch b.Kind {
+		case "stale":
+			typed = decodeDetail[skills.StaleError](b.Detail)
+		case "mentioned":
+			typed = decodeDetail[skills.MentionedError](b.Detail)
+		case "unknown_skill":
+			typed = decodeDetail[skills.UnknownSkillError](b.Detail)
+		case "check":
+			typed = decodeDetail[skills.CheckError](b.Detail)
+		}
+		if typed != nil {
+			return typed
+		}
 	}
 	switch code {
 	case http.StatusUnauthorized:
 		return &skills.Unauthenticated{Reason: "the remote rejected the credentials (set remote.token or ANY_SKILLS_REMOTE__TOKEN)"}
 	case http.StatusForbidden:
-		return fmt.Errorf("%w: %s", skills.ErrForbidden, msg)
+		return &remoteError{msg, skills.ErrForbidden}
 	case http.StatusNotFound:
-		return fmt.Errorf("%w: %s", skills.ErrNotFound, msg)
+		return &remoteError{msg, skills.ErrNotFound}
 	case http.StatusConflict:
-		if msg == skills.ErrExists.Error() {
-			return fmt.Errorf("%w: %s", skills.ErrExists, msg)
+		if b.Kind == "exists" || msg == skills.ErrExists.Error() {
+			return &remoteError{msg, skills.ErrExists}
 		}
-		return fmt.Errorf("%w: %s", skills.ErrConflict, msg)
+		return &remoteError{msg, skills.ErrConflict}
 	case http.StatusBadRequest:
-		return fmt.Errorf("%w: %s", skills.ErrInvalid, msg)
+		return &remoteError{msg, skills.ErrInvalid}
 	case http.StatusNotImplemented:
-		return fmt.Errorf("%w: %s", skills.ErrNotImplemented, msg)
+		return &remoteError{msg, skills.ErrNotImplemented}
 	}
 	return fmt.Errorf("remote returned %d: %s", code, msg)
 }
 
-// call sends a JSON (or empty) request and decodes a JSON answer into out
-// (nil for none).
-func (s *Service) call(ctx context.Context, method, path string, q url.Values, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
+// decodeDetail returns &T read from raw, or nil when raw is not a T.
+func decodeDetail[T any, PT interface {
+	*T
+	error
+}](raw json.RawMessage) error {
+	var v T
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
 	}
+	return PT(&v)
+}
+
+// send sends one request and returns the answer when it is a 2xx; the caller
+// closes the body. Any other answer is turned into its error.
+func (s *Service) send(ctx context.Context, method, path string, q url.Values, body io.Reader, contentType string) (*http.Response, error) {
 	u := s.base + apiPrefix + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if s.token != "" {
 		req.Header.Set("Authorization", "Bearer "+s.token)
@@ -176,16 +214,39 @@ func (s *Service) call(ctx context.Context, method, path string, q url.Values, i
 	}
 	resp, err := s.hc.Do(req)
 	if err != nil {
-		return err // url.Error carries the URL only, never headers
+		return nil, err // url.Error carries the URL only, never headers
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		defer func() { _ = resp.Body.Close() }()
+		var e errorBody
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e)
+		return nil, statusErr(resp.StatusCode, e)
+	}
+	return resp, nil
+}
+
+// decodeBody reads a JSON answer into out.
+func decodeBody(resp *http.Response, out any) error {
+	return json.NewDecoder(io.LimitReader(resp.Body, maxJSON)).Decode(out)
+}
+
+// call sends a JSON (or empty) request and decodes a JSON answer into out
+// (nil for none).
+func (s *Service) call(ctx context.Context, method, path string, q url.Values, in, out any) error {
+	var body io.Reader
+	ctype := ""
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body, ctype = bytes.NewReader(b), "application/json"
+	}
+	resp, err := s.send(ctx, method, path, q, body, ctype)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&e)
-		return statusErr(resp.StatusCode, e.Error)
-	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil
 	}
