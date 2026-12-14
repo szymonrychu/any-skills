@@ -1,13 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -36,20 +39,75 @@ type badRequest struct{ msg string }
 func (e badRequest) Error() string        { return e.msg }
 func (e badRequest) Is(target error) bool { return target == skills.ErrInvalid }
 
-// decode reads the JSON body into v, refusing unknown fields. An empty body
-// leaves v as it is.
-func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(r.Body)
+// cop refuses cross-origin writes (Sec-Fetch-Site, else Origin against Host);
+// requests with neither header, such as the client's or curl's, pass.
+var cop = http.NewCrossOriginProtection()
+
+var errCrossOrigin = fmt.Errorf("%w: cross-origin request", skills.ErrForbidden)
+
+// unsupportedMedia is a 415.
+type unsupportedMedia struct{}
+
+func (unsupportedMedia) Error() string { return "send the body as application/json" }
+
+// validator is an input that checks itself.
+type validator interface{ Validate() error }
+
+// decode reads the one JSON value of the body into v and checks it with its
+// Validate. The body is required, must be application/json (an optional
+// charset of utf-8), unknown fields and anything after the value are refused.
+func decode(r *http.Request, v any) error { return decodeBody(r, v, true, true) }
+
+// decodeOptional is decode for a body that may be empty (then v stays as it is
+// and is not validated).
+func decodeOptional(r *http.Request, v any) error { return decodeBody(r, v, false, true) }
+
+// decodeNoCheck is decode without the Validate of v, for a body the handler completes first.
+func decodeNoCheck(r *http.Request, v any) error {
+	return decodeBody(r, v, true, false)
+}
+
+func decodeBody(r *http.Request, v any, required, check bool) error {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		if required {
+			return badRequest{"the request needs a JSON body"}
+		}
+		return nil
+	}
+	mt, params, merr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if merr != nil || mt != "application/json" || (params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		return unsupportedMedia{}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			return err
-		}
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
 		return badRequest{"invalid JSON body: " + err.Error()}
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return badRequest{"invalid JSON body: unexpected data after the JSON value"}
+	}
+	if vv, ok := v.(validator); ok && check {
+		return vv.Validate()
+	}
+	return nil
+}
+
+// notNegative refuses a negative number in a JSON body.
+func notNegative(what string, n int) error {
+	if n < 0 {
+		return badRequest{what + " cannot be negative"}
+	}
+	return nil
+}
+
+// validFile refuses a file path the rules of C5 forbid.
+func validFile(p string) error {
+	if !skills.ValidFilePath(p) {
+		return badRequest{"not a valid file path"}
 	}
 	return nil
 }

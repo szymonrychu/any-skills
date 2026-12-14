@@ -19,6 +19,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/client"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/skills/skillstest"
+	"github.com/szymonrychu/any-skills/internal/wire"
 )
 
 var (
@@ -89,7 +90,12 @@ func TestEveryMethodRoundTrips(t *testing.T) {
 		}
 		results := make([]reflect.Value, 0, m.Type.NumOut())
 		for j := 0; j < m.Type.NumOut()-1; j++ {
-			results = append(results, ff.fill(m.Type.Out(j), 0))
+			r := ff.fill(m.Type.Out(j), 0)
+			if f, ok := r.Interface().(skills.File); ok {
+				f.Size = int64(len(f.Content))
+				r = reflect.ValueOf(f)
+			}
+			results = append(results, r)
 		}
 		want[m.Name] = results
 		name := m.Name
@@ -170,14 +176,14 @@ func TestFileBody(t *testing.T) {
 			return skills.Draft{Rev: 1}, nil
 		},
 		DraftFileFunc: func(_ context.Context, _ skills.Principal, _, p string) (skills.File, error) {
-			return skills.File{FileInfo: skills.FileInfo{Path: p, Size: 16 << 20}, Content: bytes.Repeat([]byte{0xff, 0}, 8<<20)}, nil
+			return skills.File{FileInfo: skills.FileInfo{Path: p, Size: 16 << 20, SHA256: "abc"}, Content: bytes.Repeat([]byte{0xff, 0}, 8<<20)}, nil
 		},
 	}
 	ts := httptest.NewServer(api.New(api.Options{Service: f, Auth: api.Local(princ)}).Handler())
 	defer ts.Close()
 	c, _ := client.New(ts.URL, "")
 	big := bytes.Repeat([]byte{0, 1, 2, 255}, 4<<20)
-	if _, err := c.PutFile(t.Context(), princ, "tdd", skills.FileInput{Path: "dir/my file a%2Fb.bin", Content: big}); err != nil || gotLen != len(big) || gotPath != "dir/my file a%2Fb.bin" {
+	if _, err := c.PutFile(t.Context(), princ, "tdd", skills.FileInput{Path: "dir/my file a%2Fb.bin", Content: big, DraftRev: 1}); err != nil || gotLen != len(big) || gotPath != "dir/my file a%2Fb.bin" {
 		t.Fatalf("16 MiB put: %v, %d bytes at %q", err, gotLen, gotPath)
 	}
 	file, err := c.DraftFile(t.Context(), princ, "tdd", "dir/my file.bin")
@@ -186,7 +192,7 @@ func TestFileBody(t *testing.T) {
 	}
 	// raw requests: an encoded slash is one path, one byte over the limit is 413
 	put := func(path string, n int) int {
-		req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/skills/tdd/draft/files/"+path, bytes.NewReader(make([]byte, n)))
+		req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/skills/tdd/draft/files/"+path+"?draft_rev=1", bytes.NewReader(make([]byte, n)))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -234,11 +240,11 @@ func TestDeletedRoutes(t *testing.T) {
 	if resp.StatusCode != 403 {
 		t.Errorf("forbidden = %d, want 403", resp.StatusCode)
 	}
-	const text = `release cannot be brought back: a skill named "release" exists; give another name`
-	err = &named{text, skills.ErrExists}
+	err = skills.Exists("skill %q", "release")
 	_, e := c.UndeleteSkill(t.Context(), princ, 4, skills.UndeleteInput{})
-	if !errors.Is(e, skills.ErrExists) || e.Error() != text {
-		t.Errorf("name in use = %v, want ErrExists with the C7 text", e)
+	var se *skills.SubjectError
+	if !errors.Is(e, skills.ErrExists) || !errors.As(e, &se) || se.Subject != `skill "release"` {
+		t.Errorf("name in use = %v, want the SubjectError rebuilt", e)
 	}
 	resp, _ = http.Post(ts.URL+"/api/v1/deleted/4/restore", "application/json", strings.NewReader("{}"))
 	_ = resp.Body.Close()
@@ -246,14 +252,6 @@ func TestDeletedRoutes(t *testing.T) {
 		t.Errorf("name in use = %d, want 409", resp.StatusCode)
 	}
 }
-
-type named struct {
-	msg  string
-	kind error
-}
-
-func (n *named) Error() string        { return n.msg }
-func (n *named) Is(target error) bool { return target == n.kind }
 
 func TestJSONBodyLimit(t *testing.T) {
 	ts := httptest.NewServer(api.New(api.Options{Service: &skillstest.Fake{}, Auth: api.Local(princ)}).Handler())
@@ -266,5 +264,48 @@ func TestJSONBodyLimit(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != 413 {
 		t.Errorf("over 2 MiB = %d, want 413", resp.StatusCode)
+	}
+}
+
+func TestUnmarkedConflictIsNotExists(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"error":"already exists","kind":""}`)
+	}))
+	defer ts.Close()
+	c, _ := client.New(ts.URL, "")
+	if _, err := c.Categories(t.Context(), princ); !errors.Is(err, skills.ErrConflict) || errors.Is(err, skills.ErrExists) {
+		t.Errorf("err = %v, want ErrConflict only", err)
+	}
+}
+
+func TestBadFileHeadersAreRefused(t *testing.T) {
+	good := map[string]string{
+		wire.FilePathHeader: "a.txt", wire.FileSHAHeader: "abc", wire.FileSizeHeader: "3", wire.FileExecutableHeader: "false",
+	}
+	for name, mod := range map[string]func(map[string]string){
+		"size not a number":      func(h map[string]string) { h[wire.FileSizeHeader] = "x" },
+		"size is not the length": func(h map[string]string) { h[wire.FileSizeHeader] = "4" },
+		"executable not a flag":  func(h map[string]string) { h[wire.FileExecutableHeader] = "maybe" },
+		"no sha256":              func(h map[string]string) { delete(h, wire.FileSHAHeader) },
+		"ok":                     func(map[string]string) {},
+	} {
+		h := map[string]string{}
+		for k, v := range good {
+			h[k] = v
+		}
+		mod(h)
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			for k, v := range h {
+				w.Header().Set(k, v)
+			}
+			_, _ = io.WriteString(w, "abc")
+		}))
+		c, _ := client.New(ts.URL, "")
+		_, err := c.DraftFile(t.Context(), princ, "tdd", "a.txt")
+		if (name == "ok") != (err == nil) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		ts.Close()
 	}
 }

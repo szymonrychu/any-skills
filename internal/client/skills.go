@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/szymonrychu/any-skills/internal/api"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/wire"
 )
 
 // seg escapes one path segment; an empty one is refused, as no route has it.
@@ -114,21 +114,31 @@ func (s *Service) getFile(ctx context.Context, path string, q url.Values) (skill
 		return skills.File{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	content, err := io.ReadAll(io.LimitReader(resp.Body, api.MaxFileBody+1))
+	content, err := io.ReadAll(io.LimitReader(resp.Body, wire.MaxFileBody+1))
 	if err != nil {
 		return skills.File{}, err
 	}
-	if len(content) > api.MaxFileBody {
-		return skills.File{}, fmt.Errorf("remote file is larger than %d bytes", api.MaxFileBody)
+	if len(content) > wire.MaxFileBody {
+		return skills.File{}, fmt.Errorf("remote file is larger than %d bytes", wire.MaxFileBody)
 	}
 	h := resp.Header
-	p, err := url.PathUnescape(h.Get(api.FilePathHeader))
-	if err != nil {
-		return skills.File{}, fmt.Errorf("remote sent a bad file path: %w", err)
+	p, err := url.PathUnescape(h.Get(wire.FilePathHeader))
+	if err != nil || p == "" {
+		return skills.File{}, fmt.Errorf("remote sent no valid file path")
 	}
-	size, _ := strconv.ParseInt(h.Get(api.FileSizeHeader), 10, 64)
-	exec, _ := strconv.ParseBool(h.Get(api.FileExecutableHeader))
-	return skills.File{FileInfo: skills.FileInfo{Path: p, Size: size, SHA256: h.Get(api.FileSHAHeader), Executable: exec}, Content: content}, nil
+	size, err := strconv.ParseInt(h.Get(wire.FileSizeHeader), 10, 64)
+	if err != nil || size != int64(len(content)) {
+		return skills.File{}, fmt.Errorf("remote sent a file size that is not the length of its body")
+	}
+	exec, err := strconv.ParseBool(h.Get(wire.FileExecutableHeader))
+	if err != nil {
+		return skills.File{}, fmt.Errorf("remote sent a bad executable flag")
+	}
+	sha := h.Get(wire.FileSHAHeader)
+	if sha == "" {
+		return skills.File{}, fmt.Errorf("remote sent no sha256 for the file")
+	}
+	return skills.File{FileInfo: skills.FileInfo{Path: p, Size: size, SHA256: sha, Executable: exec}, Content: content}, nil
 }
 
 // GetFile implements skills.Service.

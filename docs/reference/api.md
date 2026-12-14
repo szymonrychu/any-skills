@@ -30,6 +30,8 @@ Reading a draft is always under `/draft`; the plain `GET /skills/{name}` is the 
 | `POST /repos/scan`, `POST /repos/import` | import from GitHub | 200 |
 | `/mcp` | MCP streamable HTTP, same principal | |
 
-File answers carry the metadata in the headers `X-Any-Skills-File-Path` (escaped), `-Sha256`, `-Size` and `-Executable`.
+File answers carry the metadata in the headers `X-Any-Skills-File-Path` (escaped), `-Sha256`, `-Size` (the body's length) and `-Executable`.
 
-Errors are `{"error": "<message>", "kind": "...", "detail": {...}}`. `kind` is `stale`, `mentioned`, `unknown_skill`, `check`, `exists` or empty, and `detail` carries the typed error so a client can rebuild it. Codes: 400 invalid input or a failed publish check, 401 unauthenticated, 403 forbidden (also a writer on `/deleted`, and an agent import from an unlisted repository), 404 not found, 409 already exists, stale, mentioned or taken, 413 body too large, 501 not implemented. Messages of 4xx answers are shown as they are; a 500 carries a fixed text.
+Every write with a JSON body must be sent as `application/json` (charset utf-8 only), else 415; the body is one JSON value, unknown fields and trailing data are refused. Writes that a browser marks cross-site or same-site (`Sec-Fetch-Site`), or whose `Origin` is not the host, are refused with 403, so a web page cannot drive a local server.
+
+Errors are `{"error": "<message>", "kind": "...", "detail": {...}}`. `kind` is `stale`, `mentioned`, `unknown_skill`, `check`, `subject` (a named missing or taken thing), `exists` or empty, and `detail` carries the typed error so a client can rebuild it. Codes: 400 invalid input or a failed publish check, 401 unauthenticated, 403 forbidden (also a writer on `/deleted`, and an agent import from an unlisted repository), 404 not found, 409 already exists, stale, mentioned or taken, 413 body too large, 415 not JSON, 501 not implemented. The text is shown only for the typed errors above and for input validation (400); every other 4xx and every 500 carries a fixed text.

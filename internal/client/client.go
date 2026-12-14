@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -155,6 +156,10 @@ func statusErr(code int, b errorBody) error {
 			typed = decodeDetail[skills.UnknownSkillError](b.Detail)
 		case "check":
 			typed = decodeDetail[skills.CheckError](b.Detail)
+		case "subject":
+			if e := decodeDetail[skills.SubjectError](b.Detail); e != nil && errors.Unwrap(e) != nil {
+				typed = e
+			}
 		}
 		if typed != nil {
 			return typed
@@ -168,7 +173,7 @@ func statusErr(code int, b errorBody) error {
 	case http.StatusNotFound:
 		return &remoteError{msg, skills.ErrNotFound}
 	case http.StatusConflict:
-		if b.Kind == "exists" || msg == skills.ErrExists.Error() {
+		if b.Kind == "exists" {
 			return &remoteError{msg, skills.ErrExists}
 		}
 		return &remoteError{msg, skills.ErrConflict}

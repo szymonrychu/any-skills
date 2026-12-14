@@ -7,19 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
-)
-
-// MaxFileBody bounds one file body (C13).
-const MaxFileBody = 16 << 20
-
-// File metadata travels in these headers; the body is the raw bytes.
-const (
-	FilePathHeader       = "X-Any-Skills-File-Path"
-	FileSHAHeader        = "X-Any-Skills-File-Sha256"
-	FileSizeHeader       = "X-Any-Skills-File-Size"
-	FileExecutableHeader = "X-Any-Skills-File-Executable"
+	"github.com/szymonrychu/any-skills/internal/wire"
 )
 
 // call runs one service call for the authenticated principal and writes its
@@ -33,6 +24,12 @@ func (s *Server) handle(pattern string, code int, c call) { s.handleLimit(patter
 // handleLimit registers pattern: authenticate, bound the body to limit, run c, write the result.
 func (s *Server) handleLimit(pattern string, code int, limit int64, c call) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		// A web page must not drive the API with the user's loopback or cookie
+		// access: refuse cross-origin writes, whatever their body.
+		if err := cop.Check(r); err != nil {
+			s.fail(w, errCrossOrigin)
+			return
+		}
 		p, err := s.o.Auth(r)
 		if err != nil {
 			s.fail(w, err)
@@ -50,10 +47,10 @@ func (s *Server) handleLimit(pattern string, code int, limit int64, c call) {
 		case skills.File:
 			h := w.Header()
 			h.Set("Content-Type", "application/octet-stream")
-			h.Set(FilePathHeader, url.PathEscape(v.Path))
-			h.Set(FileSHAHeader, v.SHA256)
-			h.Set(FileSizeHeader, strconv.FormatInt(v.Size, 10))
-			h.Set(FileExecutableHeader, strconv.FormatBool(v.Executable))
+			h.Set(wire.FilePathHeader, url.PathEscape(v.Path))
+			h.Set(wire.FileSHAHeader, v.SHA256)
+			h.Set(wire.FileSizeHeader, strconv.FormatInt(v.Size, 10))
+			h.Set(wire.FileExecutableHeader, strconv.FormatBool(v.Executable))
 			w.WriteHeader(code)
 			_, _ = w.Write(v.Content)
 		default:
@@ -99,6 +96,9 @@ func (s *Server) routes() {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := notNegative("rev", in.Rev); err != nil {
+			return nil, err
+		}
 		return orNil(svc.UpdateCategory(r.Context(), p, r.PathValue("name"), in.Name, in.Rev))
 	})
 	ok("DELETE", "/categories/{name}", func(p skills.Principal, r *http.Request) (any, error) {
@@ -124,7 +124,11 @@ func (s *Server) routes() {
 		if err != nil {
 			return nil, err
 		}
-		v, err := svc.Skills(r.Context(), p, skills.SkillFilter{Category: q.Get("category"), Drafts: drafts})
+		f := skills.SkillFilter{Category: q.Get("category"), Drafts: drafts}
+		if err := f.Validate(); err != nil {
+			return nil, err
+		}
+		v, err := svc.Skills(r.Context(), p, f)
 		return nonNilOr(v, err), err
 	})
 	created("POST", "/skills", func(p skills.Principal, r *http.Request) (any, error) {
@@ -143,13 +147,16 @@ func (s *Server) routes() {
 	})
 	ok("PUT", "/skills/{name}", func(p skills.Principal, r *http.Request) (any, error) {
 		var in skills.PutInput
-		if err := decode(r, &in); err != nil {
+		if err := decodeNoCheck(r, &in); err != nil {
 			return nil, err
 		}
 		if in.Name != "" && in.Name != r.PathValue("name") {
 			return nil, badRequest{"the name in the body must be the name in the path"}
 		}
 		in.Name = r.PathValue("name")
+		if err := in.Validate(); err != nil {
+			return nil, err
+		}
 		return orNil(svc.PutSkill(r.Context(), p, in))
 	})
 	ok("PATCH", "/skills/{name}", func(p skills.Principal, r *http.Request) (any, error) {
@@ -175,6 +182,9 @@ func (s *Server) routes() {
 		if err != nil {
 			return nil, err
 		}
+		if err := validFile(r.PathValue("path")); err != nil {
+			return nil, err
+		}
 		return orNil(svc.GetFile(r.Context(), p, r.PathValue("name"), r.PathValue("path"), version))
 	})
 	get("/skills/{name}/draft", func(p skills.Principal, r *http.Request) (any, error) {
@@ -192,11 +202,14 @@ func (s *Server) routes() {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := notNegative("draft_rev", in.DraftRev); err != nil {
+			return nil, err
+		}
 		return orNil(svc.ImportOutline(r.Context(), p, r.PathValue("name"), in.FileName, in.Markdown, in.DraftRev))
 	})
 	created("POST", "/skills/{name}/publish", func(p skills.Principal, r *http.Request) (any, error) {
 		var in skills.PublishInput
-		if err := decode(r, &in); err != nil {
+		if err := decodeOptional(r, &in); err != nil {
 			return nil, err
 		}
 		return orNil(svc.Publish(r.Context(), p, r.PathValue("name"), in))
@@ -209,14 +222,20 @@ func (s *Server) routes() {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := errors.Join(notNegative("version", in.Version), notNegative("draft_rev", in.DraftRev)); err != nil {
+			return nil, badRequest{"version and draft_rev cannot be negative"}
+		}
 		return orNil(svc.Restore(r.Context(), p, r.PathValue("name"), in.Version, in.DraftRev))
 	})
 
 	// Draft files: the body is the raw bytes.
 	s.handleLimit("GET "+v1+"/skills/{name}/draft/files/{path...}", http.StatusOK, MaxBody, func(p skills.Principal, r *http.Request) (any, error) {
+		if err := validFile(r.PathValue("path")); err != nil {
+			return nil, err
+		}
 		return orNil(svc.DraftFile(r.Context(), p, r.PathValue("name"), r.PathValue("path")))
 	})
-	s.handleLimit("PUT "+v1+"/skills/{name}/draft/files/{path...}", http.StatusOK, MaxFileBody, func(p skills.Principal, r *http.Request) (any, error) {
+	s.handleLimit("PUT "+v1+"/skills/{name}/draft/files/{path...}", http.StatusOK, wire.MaxFileBody, func(p skills.Principal, r *http.Request) (any, error) {
 		rev, err := intQuery(r, "draft_rev")
 		if err != nil {
 			return nil, err
@@ -229,12 +248,18 @@ func (s *Server) routes() {
 		if err != nil {
 			return nil, err
 		}
-		return orNil(svc.PutFile(r.Context(), p, r.PathValue("name"),
-			skills.FileInput{Path: r.PathValue("path"), Content: content, Executable: exec, DraftRev: rev}))
+		in := skills.FileInput{Path: r.PathValue("path"), Content: content, Executable: exec, DraftRev: rev}
+		if err := in.Validate(); err != nil {
+			return nil, err
+		}
+		return orNil(svc.PutFile(r.Context(), p, r.PathValue("name"), in))
 	})
 	ok("DELETE", "/skills/{name}/draft/files/{path...}", func(p skills.Principal, r *http.Request) (any, error) {
 		rev, err := intQuery(r, "draft_rev")
 		if err != nil {
+			return nil, err
+		}
+		if err := validFile(r.PathValue("path")); err != nil {
 			return nil, err
 		}
 		return orNil(svc.DeleteFile(r.Context(), p, r.PathValue("name"), r.PathValue("path"), rev))
@@ -251,7 +276,7 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		var in skills.UndeleteInput
-		if err := decode(r, &in); err != nil {
+		if err := decodeOptional(r, &in); err != nil {
 			return nil, err
 		}
 		return orNil(svc.UndeleteSkill(r.Context(), p, skills.SkillID(id), in))
@@ -271,6 +296,12 @@ func (s *Server) routes() {
 			Nodes  []skills.CardNode `json:"nodes"`
 		}
 		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Parent < 0 {
+			return nil, badRequest{"parent cannot be negative"}
+		}
+		if err := skills.ValidateTree(in.Nodes); err != nil {
 			return nil, err
 		}
 		v, err := svc.AddCardTree(r.Context(), p, r.PathValue("name"), in.Parent, in.Nodes)
@@ -333,6 +364,9 @@ func (s *Server) routes() {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := errors.Join(notNegative("rev", in.Rev), notNegative("offset", in.Offset)); err != nil {
+			return nil, badRequest{"rev and offset cannot be negative"}
+		}
 		v, err := svc.SplitCard(r.Context(), p, skills.CardID(id), in.Rev, in.Offset, in.Title)
 		return nonNilOr(v, err), err
 	})
@@ -347,6 +381,9 @@ func (s *Server) routes() {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if err := notNegative("rev", in.Rev); err != nil {
+			return nil, err
+		}
 		return orNil(svc.JoinCard(r.Context(), p, skills.CardID(id), in.Rev))
 	})
 	ok("POST", "/cards/{id}/explode", func(p skills.Principal, r *http.Request) (any, error) {
@@ -358,6 +395,9 @@ func (s *Server) routes() {
 			Rev int `json:"rev"`
 		}
 		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if err := notNegative("rev", in.Rev); err != nil {
 			return nil, err
 		}
 		v, err := svc.ExplodeCard(r.Context(), p, skills.CardID(id), in.Rev)
@@ -383,6 +423,9 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		f.After = int64(after)
+		if err := f.Validate(); err != nil {
+			return nil, err
+		}
 		v, err := svc.History(r.Context(), p, f)
 		return nonNilOr(v, err), err
 	})
@@ -434,11 +477,28 @@ type errorBody struct {
 	Detail any    `json:"detail,omitempty"`
 }
 
-// fail maps err to a status and a JSON error body. The 4xx bodies carry the
-// text of the error (skills messages are authored by the engine, C7); a 5xx
-// carries a fixed message: store errors wrap ids and SQL text that must not
-// reach clients, so the detail is only logged.
+// fail maps err to a status and a JSON error body. The text of an answer is
+// shown only when it is authored for the caller: the typed errors StaleError,
+// MentionedError, UnknownSkillError, CheckError and SubjectError (their own
+// text, never that of a wrapper around them), the single-level ErrInvalid
+// wrap of skills.Validate, and the API's own 400s. Every other answer carries a
+// fixed text: errors from the store and drivers wrap ids and SQL text that must
+// not reach clients, so the detail is only logged.
 func (s *Server) fail(w http.ResponseWriter, err error) { s.failFor(w, err, s.o.Resource) }
+
+// authored reports whether err is a validation message written for the caller:
+// the sentinel itself, one fmt.Errorf("%w: text") wrap of it (skills.invalid),
+// (the text starts with it, so a prefix such as "load: " disqualifies it), or the API's own bad request. Anything wrapped deeper, or joined with
+// another error, is not.
+func authored(err error) bool {
+	if _, ok := err.(badRequest); ok {
+		return true
+	}
+	if err == skills.ErrInvalid {
+		return true
+	}
+	return errors.Unwrap(err) == skills.ErrInvalid && strings.HasPrefix(err.Error(), skills.ErrInvalid.Error()+": ")
+}
 
 // failFor is fail with a 401 naming the metadata of res.
 func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResource) {
@@ -448,32 +508,48 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 		ment    *skills.MentionedError
 		unknown *skills.UnknownSkillError
 		check   *skills.CheckError
+		subject *skills.SubjectError
+		media   unsupportedMedia
+		bad     badRequest
 	)
-	body := errorBody{Error: err.Error()}
+	body := errorBody{}
 	var code int
 	switch {
 	case errors.As(err, &tooBig):
 		code, body.Error = http.StatusRequestEntityTooLarge, "request body too large"
 	case errors.Is(err, skills.ErrUnauthenticated):
 		code, body.Error = http.StatusUnauthorized, "unauthenticated"
-	case errors.Is(err, skills.ErrForbidden):
-		code = http.StatusForbidden
-	case errors.As(err, &unknown):
-		code, body.Kind, body.Detail = http.StatusNotFound, "unknown_skill", unknown
-	case errors.Is(err, skills.ErrNotFound):
-		code = http.StatusNotFound
-	case errors.Is(err, skills.ErrExists):
-		code, body.Kind = http.StatusConflict, "exists"
+	case errors.As(err, &media):
+		code, body.Error = http.StatusUnsupportedMediaType, media.Error()
 	case errors.As(err, &stale):
-		code, body.Kind, body.Detail = http.StatusConflict, "stale", stale
+		code, body.Error, body.Kind, body.Detail = http.StatusConflict, stale.Error(), "stale", stale
 	case errors.As(err, &ment):
-		code, body.Kind, body.Detail = http.StatusConflict, "mentioned", ment
-	case errors.Is(err, skills.ErrConflict):
-		code = http.StatusConflict
+		code, body.Error, body.Kind, body.Detail = http.StatusConflict, ment.Error(), "mentioned", ment
+	case errors.As(err, &unknown):
+		code, body.Error, body.Kind, body.Detail = http.StatusNotFound, unknown.Error(), "unknown_skill", unknown
 	case errors.As(err, &check):
-		code, body.Kind, body.Detail = http.StatusBadRequest, "check", check
-	case errors.Is(err, skills.ErrInvalid):
-		code = http.StatusBadRequest
+		code, body.Error, body.Kind, body.Detail = http.StatusBadRequest, check.Error(), "check", check
+	case errors.As(err, &subject) && (errors.Is(subject, skills.ErrNotFound) || errors.Is(subject, skills.ErrExists)):
+		code, body.Error, body.Kind, body.Detail = http.StatusNotFound, subject.Error(), "subject", subject
+		if errors.Is(subject, skills.ErrExists) {
+			code = http.StatusConflict
+		}
+	case errors.Is(err, skills.ErrForbidden):
+		code, body.Error = http.StatusForbidden, "forbidden"
+	case errors.Is(err, skills.ErrNotFound):
+		code, body.Error = http.StatusNotFound, "not found"
+	case errors.Is(err, skills.ErrExists):
+		code, body.Error, body.Kind = http.StatusConflict, "already exists", "exists"
+	case errors.Is(err, skills.ErrConflict):
+		code, body.Error = http.StatusConflict, "conflict"
+	case errors.As(err, &bad) || errors.Is(err, skills.ErrInvalid):
+		code, body.Error = http.StatusBadRequest, "invalid input"
+		if authored(err) {
+			body.Error = err.Error()
+			if errors.As(err, &bad) {
+				body.Error = bad.Error()
+			}
+		}
 	case errors.Is(err, skills.ErrNotImplemented):
 		code, body.Error = http.StatusNotImplemented, "not implemented"
 	default:
