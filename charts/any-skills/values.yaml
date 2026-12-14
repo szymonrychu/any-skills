@@ -26,6 +26,16 @@ insecure: false
 config:
   server:
     roles: [api, mcp]
+    # Most characters of the MCP instructions that list the skills (at least 512).
+    # instructions_limit: 2048
+  # auth:
+  #   # Token clients (azp) that run agents, as client id to the name shown. Only for
+  #   # these, a valid X-Any-Skills-Agent header names the agent.
+  #   agent_clients:
+  #     agent-login-client: agents
+  # import:
+  #   # Repositories an agent client may import from (owner/name, owner/*, or *).
+  #   agent_repos: [owner/name]
 
 database:
   # sqlite or postgres. Postgres is external: any-skills does not deploy one.

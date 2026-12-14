@@ -62,22 +62,23 @@ func TestSentinelsSurviveTheHop(t *testing.T) {
 	tests := []struct {
 		status int
 		body   string
+		kind   string
 		want   error
 	}{
-		{http.StatusUnauthorized, "unauthenticated", skills.ErrUnauthenticated},
-		{http.StatusForbidden, "forbidden", skills.ErrForbidden},
-		{http.StatusNotFound, "not found", skills.ErrNotFound},
-		{http.StatusConflict, "already exists", skills.ErrExists},
-		{http.StatusConflict, "conflict", skills.ErrConflict},
-		{http.StatusBadRequest, "bad input", skills.ErrInvalid},
-		{http.StatusNotImplemented, "not implemented", skills.ErrNotImplemented},
+		{http.StatusUnauthorized, "unauthenticated", "", skills.ErrUnauthenticated},
+		{http.StatusForbidden, "forbidden", "", skills.ErrForbidden},
+		{http.StatusNotFound, "not found", "", skills.ErrNotFound},
+		{http.StatusConflict, "already exists", "exists", skills.ErrExists},
+		{http.StatusConflict, "conflict", "", skills.ErrConflict},
+		{http.StatusBadRequest, "bad input", "", skills.ErrInvalid},
+		{http.StatusNotImplemented, "not implemented", "", skills.ErrNotImplemented},
 	}
 	for _, tc := range tests {
 		t.Run(tc.want.Error(), func(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.status)
-				_, _ = fmt.Fprintf(w, `{"error":%q}`, tc.body)
+				_, _ = fmt.Fprintf(w, `{"error":%q,"kind":%q}`, tc.body, tc.kind)
 			}))
 			t.Cleanup(ts.Close)
 			c, err := client.New(ts.URL, "")

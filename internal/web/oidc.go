@@ -111,6 +111,7 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (*OIDC, error) {
 // set only without tenancy.tenants) and when the ID token ends.
 type session struct {
 	Subject string   `json:"s"`
+	Name    string   `json:"n"`
 	Tenant  string   `json:"t"`
 	Groups  []string `json:"g"`
 	Expiry  int64    `json:"e"`
@@ -215,7 +216,7 @@ func (o *OIDC) authenticator(bearer api.Authenticator) api.Authenticator {
 		if selected == "" {
 			selected = o.chosen(r, s)
 		}
-		p, err := o.c.Select(skills.Principal{Subject: s.Subject, TenantID: skills.TenantID(s.Tenant), Groups: s.Groups}, selected)
+		p, err := o.c.Select(skills.Principal{Subject: s.Subject, Name: s.Name, TenantID: skills.TenantID(s.Tenant), Groups: s.Groups}, selected)
 		if err != nil {
 			return skills.Principal{}, err
 		}
@@ -388,7 +389,7 @@ func (o *OIDC) callback(w http.ResponseWriter, r *http.Request) error {
 		return errors.New("id token claims unreadable")
 	}
 	pr := o.c.Map(claims, id.Subject)
-	v, err := o.seal("session", session{Subject: pr.Subject, Tenant: string(pr.TenantID), Groups: pr.Groups, Expiry: id.Expiry.Unix()})
+	v, err := o.seal("session", session{Subject: pr.Subject, Name: pr.Name, Tenant: string(pr.TenantID), Groups: pr.Groups, Expiry: id.Expiry.Unix()})
 	if err != nil {
 		return err
 	}

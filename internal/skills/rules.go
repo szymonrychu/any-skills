@@ -26,7 +26,7 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 const nameHelp = "use lowercase letters, digits and single hyphens, 1 to 64 characters"
 
 func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+	return Refused(ErrInvalid, ErrInvalid.Error()+": "+fmt.Sprintf(format, a...))
 }
 
 // ValidName reports whether name can name a skill or a category: lowercase

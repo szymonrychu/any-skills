@@ -42,4 +42,13 @@ must_fail --set ingress.enabled=true
 must_fail --set database.driver=postgres
 must_fail --set replicaCount=2
 must_fail --set unknown=1
+# import.agent_repos: the schema and the program accept the same entries.
+for bad in 'owner/.' 'owner/..' 'Owner/name' 'owner/' 'a/b/c' '*/x'; do
+  must_fail --set "config.import.agent_repos={$bad}"
+done
+for good in 'owner/name' 'owner/*' '*' 'owner/.github' 'owner/..x'; do
+  helm template rel $chart $base --set "config.import.agent_repos={$good}" >/dev/null 2>&1 || { echo "expected success: agent_repos $good" >&2; exit 1; }
+done
+must_fail --set "config.auth.agent_clients.x=agents (reviewer)"
+must_fail --set config.server.instructions_limit=511
 echo "chart ok"

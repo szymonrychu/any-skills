@@ -19,7 +19,7 @@ type SkillID int64
 // CardID identifies a card within its tenant.
 type CardID int64
 
-// Headers carrying the tenant and the kagent agent on HTTP requests.
+// Headers carrying the tenant and the agent on HTTP requests.
 const (
 	TenantHeader = "X-Any-Skills-Tenant"
 	AgentHeader  = "X-Any-Skills-Agent"
@@ -34,7 +34,7 @@ type Principal struct {
 	// Name is shown to people: the auth.agent_clients value, else
 	// preferred_username, else Subject.
 	Name string `json:"name,omitempty"`
-	// Agent is the kagent agent, only from a trusted login (C9).
+	// Agent is the agent, only from a trusted login (C9).
 	Agent string `json:"agent,omitempty"`
 	// AgentClient is true when the token's azp is a key of auth.agent_clients,
 	// also when the agent header is missing or bad (C9).
@@ -45,7 +45,7 @@ type Principal struct {
 	AllGroups   bool     `json:"-"` // set only by the local principal loader from "*"
 }
 
-// By is how the caller is named in versions and events: "kagent-agents
+// By is how the caller is named in versions and events: "agents
 // (implementor)" for an agent, "alice" for a person.
 func (p Principal) By() string {
 	by := p.Name
