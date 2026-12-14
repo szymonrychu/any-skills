@@ -49,7 +49,7 @@ type Log struct {
 type Auth struct {
 	OIDC         OIDC              `koanf:"oidc" yaml:"oidc"`                   // OIDC identity provider.
 	Claims       Claims            `koanf:"claims" yaml:"claims"`               // Claim mapping.
-	AgentClients map[string]string `koanf:"agent_clients" yaml:"agent_clients"` // Token clients (the azp claim) that run agents, as client id to the name shown, for example kagent-mcp-login: kagent-agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\p{L}\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name.
+	AgentClients map[string]string `koanf:"agent_clients" yaml:"agent_clients"` // Token clients (the azp claim) that run agents, as client id to the name shown, for example agent-proxy: agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\p{L}\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name.
 }
 
 // OIDC identifies the identity provider.

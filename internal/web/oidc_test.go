@@ -400,8 +400,8 @@ func TestUnauthenticatedHTMXRequestIsToldToRedirect(t *testing.T) {
 func TestWebSessionIgnoresAgentHeader(t *testing.T) {
 	// The login's own client is listed, and the header is forged: neither counts for a session.
 	e := startLogin(t, loginOpt{
-		login:   map[string]any{"azp": "kagent-mcp-login", "preferred_username": "alice.liddell"},
-		clients: map[string]string{"kagent-mcp-login": "kagent-agents"},
+		login:   map[string]any{"azp": "agent-proxy", "preferred_username": "alice.liddell"},
+		clients: map[string]string{"agent-proxy": "agents"},
 	})
 	resp, _ := e.follow(t, e.base+"/")
 	if resp.StatusCode != http.StatusOK {
@@ -418,9 +418,9 @@ func TestWebSessionIgnoresAgentHeader(t *testing.T) {
 		t.Fatalf("session principal with forged header = %+v", p)
 	}
 	// A bearer request of a listed client does count.
-	tok := e.issuer.Token(t, map[string]any{"azp": "kagent-mcp-login"})
+	tok := e.issuer.Token(t, map[string]any{"azp": "agent-proxy"})
 	e.get(t, e.base+"/", "Authorization", "Bearer "+tok, skills.AgentHeader, "implementor")
-	if p := e.svc.principal(); p.Agent != "implementor" || !p.AgentClient || p.Name != "kagent-agents" {
+	if p := e.svc.principal(); p.Agent != "implementor" || !p.AgentClient || p.Name != "agents" {
 		t.Fatalf("bearer principal = %+v", p)
 	}
 }

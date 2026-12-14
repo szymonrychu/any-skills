@@ -151,7 +151,7 @@ func TestAgentClientsConfig(t *testing.T) {
 		_, _, err := config.Load(config.Options{Path: writeYAML(t, body)})
 		return err
 	}
-	if err := load("auth: {agent_clients: {kagent-mcp-login: kagent-agents}}\n"); err != nil {
+	if err := load("auth: {agent_clients: {agent-proxy: agents}}\n"); err != nil {
 		t.Errorf("valid map refused: %v", err)
 	}
 	for _, bad := range []string{"{'': x}", "{a: ''}", "{a: 'x (y)'}", "{a: 'x y'}", "{a: \"x\\ny\"}"} {
