@@ -1,0 +1,202 @@
+// Package api is the HTTP front end of sdd.Service: the /api/v1 routes, health
+// and readiness, and the server lifecycle. It depends on sdd only.
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/szymonrychu/any-sdd/internal/sdd"
+)
+
+// Authenticator derives the principal of a request: sdd.ErrUnauthenticated
+// gives 401, sdd.ErrForbidden 403.
+type Authenticator func(r *http.Request) (sdd.Principal, error)
+
+// Local authenticates every request as p (local, unauthenticated mode).
+func Local(p sdd.Principal) Authenticator {
+	return func(*http.Request) (sdd.Principal, error) { return p, nil }
+}
+
+// MaxBody bounds one request body.
+const MaxBody = 2 << 20
+
+// grace is how long Serve waits for in-flight requests on shutdown.
+const grace = 10 * time.Second
+
+// MCPPath is where the MCP streamable HTTP endpoint is mounted.
+const MCPPath = "/mcp"
+
+// metadataPath is where the protected resource metadata is served.
+const metadataPath = "/.well-known/oauth-protected-resource"
+
+// Options configure New.
+type Options struct {
+	Service sdd.Service
+	// Auth derives the principal; required.
+	Auth Authenticator
+	// Resource, when set (token authentication), is served as RFC 9728
+	// protected resource metadata and named in the WWW-Authenticate header
+	// of every 401.
+	Resource *ProtectedResource
+	// MCP, when set, is mounted at MCPPath behind Auth; it reads the caller
+	// with PrincipalFrom.
+	MCP http.Handler
+	// UI, when set, serves every path the API does not claim (mounted at "/").
+	UI http.Handler
+	// Ready, when set, is the readiness probe of the store.
+	Ready func(ctx context.Context) error
+	Log   *slog.Logger
+}
+
+// ProtectedResource is the RFC 9728 metadata of this resource server. any-sdd
+// is never an authorization server: it only points at the issuer.
+type ProtectedResource struct {
+	Resource               string   `json:"resource"`
+	AuthorizationServers   []string `json:"authorization_servers"`
+	BearerMethodsSupported []string `json:"bearer_methods_supported"`
+	ScopesSupported        []string `json:"scopes_supported"`
+	path                   string
+}
+
+// Scopes is the space-separated scope set clients are told to request: the
+// scopes of the OIDC client the UI and MCP connectors log in with.
+const Scopes = "openid profile offline_access"
+
+// NewProtectedResource describes the resource at publicURL (a trailing slash
+// is dropped) whose tokens issuer signs, presented in the Authorization header.
+func NewProtectedResource(publicURL, issuer string) *ProtectedResource {
+	return &ProtectedResource{Resource: strings.TrimSuffix(publicURL, "/"),
+		AuthorizationServers: []string{issuer}, BearerMethodsSupported: []string{"header"}, ScopesSupported: strings.Fields(Scopes)}
+}
+
+// Challenge is the WWW-Authenticate value of a 401: the metadata document and
+// the scopes to request.
+func (p *ProtectedResource) Challenge() string {
+	return `Bearer resource_metadata="` + p.MetadataURL() + `", scope="` + Scopes + `"`
+}
+
+// MetadataURL is the absolute URL of the metadata document, as named in the
+// WWW-Authenticate header of a 401. For a path resource (ForPath) it is the
+// RFC 9728 path-suffixed URL.
+func (p *ProtectedResource) MetadataURL() string {
+	return strings.TrimSuffix(p.Resource, p.path) + metadataPath + p.path
+}
+
+// ForPath describes the resource at path under p, as MCP clients require the
+// metadata resource to equal the endpoint URL they were given.
+func (p *ProtectedResource) ForPath(path string) *ProtectedResource {
+	return &ProtectedResource{Resource: p.Resource + path, AuthorizationServers: p.AuthorizationServers,
+		BearerMethodsSupported: p.BearerMethodsSupported, ScopesSupported: p.ScopesSupported, path: path}
+}
+
+// Server is the HTTP server of one any-sdd instance.
+type Server struct {
+	o        Options
+	mux      *http.ServeMux
+	draining atomic.Bool
+}
+
+// New builds the server and registers its routes.
+func New(o Options) *Server {
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	s := &Server{o: o, mux: http.NewServeMux()}
+	s.mux.HandleFunc("GET /healthz", s.healthz)
+	s.mux.HandleFunc("GET /readyz", s.readyz)
+	if o.Resource != nil {
+		s.mux.HandleFunc("GET "+metadataPath, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, o.Resource)
+		})
+	}
+	s.routes()
+	if o.MCP != nil {
+		var res *ProtectedResource
+		if o.Resource != nil {
+			res = o.Resource.ForPath(MCPPath)
+			s.mux.HandleFunc("GET "+metadataPath+MCPPath, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, res) })
+		}
+		s.mux.Handle(MCPPath, s.authenticated(o.MCP, res))
+	}
+	if o.UI != nil {
+		s.mux.Handle("/", o.UI)
+	}
+	return s
+}
+
+type principalKey struct{}
+
+// PrincipalFrom returns the principal authenticated handlers (Options.MCP)
+// run as; ok is false outside one.
+func PrincipalFrom(ctx context.Context) (p sdd.Principal, ok bool) {
+	p, ok = ctx.Value(principalKey{}).(sdd.Principal)
+	return p, ok
+}
+
+// authenticated runs h with the request's principal in its context, or fails
+// the request as the API does, a 401 naming the metadata of res.
+func (s *Server) authenticated(h http.Handler, res *ProtectedResource) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.o.Auth(r)
+		if err != nil {
+			s.failFor(w, err, res)
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	})
+}
+
+// Handler is the root handler.
+func (s *Server) Handler() http.Handler { return s.mux }
+
+type status struct {
+	Status string `json:"status"`
+}
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, status{"ok"})
+}
+
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	if s.draining.Load() {
+		writeJSON(w, http.StatusServiceUnavailable, status{"shutting down"})
+		return
+	}
+	if s.o.Ready != nil {
+		if err := s.o.Ready(r.Context()); err != nil {
+			s.o.Log.Error("readiness check failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, status{"store unavailable"})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, status{"ready"})
+}
+
+// Serve serves on ln until ctx is done, then fails readiness and shuts down
+// gracefully: in-flight requests get grace to finish. It returns nil after a
+// clean shutdown.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	srv := &http.Server{Handler: s.mux, ReadHeaderTimeout: 10 * time.Second}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	s.draining.Store(true)
+	sctx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	err := srv.Shutdown(sctx)
+	if serr := <-done; !errors.Is(serr, http.ErrServerClosed) && err == nil {
+		err = serr
+	}
+	return err
+}

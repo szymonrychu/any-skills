@@ -1,0 +1,1 @@
+{"mcpServers": {"any-sdd": {"command": "any-sdd", "args": ["mcp", "--config", "/absolute/path/to/.any-sdd/config.yaml"]}}}

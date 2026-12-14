@@ -1,0 +1,30 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<title>{{.Title}} - any-sdd</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<div class="app">
+<nav class="side" aria-label="Main">
+<a class="brand" href="/specs">any-sdd</a>
+<div class="nav">
+<a href="/specs"{{if eq .Nav "specs"}} class="on" aria-current="page"{{end}}>Specs</a>
+<a href="/tasks"{{if eq .Nav "tasks"}} class="on" aria-current="page"{{end}}>Tasks</a>
+<a href="/history"{{if eq .Nav "history"}} class="on" aria-current="page"{{end}}>History</a>
+</div>
+{{with .Login}}{{if .Tenants}}<form method="post" action="/auth/tenant"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Tenant <select name="tenant">{{$cur := .Tenant}}{{range .Tenants}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></label> <button type="submit">Switch</button></form>{{end}}{{end}}
+<div class="who">{{with .Subject}}<b>{{.}}</b>{{end}}
+{{with .Login}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Log out</button></form>{{end}}</div>
+</nav>
+<main>
+{{end}}
+{{define "foot"}}</main>
+</div>
+</body>
+</html>
+{{end}}

@@ -1,0 +1,16 @@
+{{template "head" .}}
+<h1>{{.Spec}} {{.Kind}}: new version</h1>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="{{specURL .Spec}}/docs/{{.Kind}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if eq (printf "%s" .Kind) "research"}}<p><label>Topic <input type="text" name="topic" value="{{.Doc.Topic}}"></label></p>{{end}}
+{{if eq (printf "%s" .Kind) "impl_plan"}}<p><label>Goal <input type="text" name="goal" value="{{.Plan.Goal}}"></label></p>
+<p><label>Architecture<br><textarea name="architecture" rows="4" cols="80">{{.Plan.Architecture}}</textarea></label></p>
+<p><label>Tech stack <input type="text" name="tech_stack" value="{{.Plan.TechStack}}"></label></p>
+<p><label>Constraints (one per line)<br><textarea name="constraints" rows="4" cols="80">{{.Constraints}}</textarea></label></p>
+<p><label>Review focus (one per line)<br><textarea name="review_focus" rows="4" cols="80">{{.ReviewFocus}}</textarea></label></p>{{end}}
+<p><label>Body<br><textarea name="body" rows="20" cols="80">{{.Doc.Body}}</textarea></label></p>
+<p><label>Note <input type="text" name="note"></label></p>
+<button type="submit">Save</button>
+</form>
+{{template "foot" .}}

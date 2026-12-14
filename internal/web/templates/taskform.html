@@ -1,0 +1,13 @@
+{{template "head" .}}
+<h1>{{.Title}}</h1>
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if .New}}<p><label>Spec <input type="text" name="spec" value="{{.Task.Spec}}" required></label></p>
+<p><label>Kind <select name="kind"><option value="task">task</option><option value="blocker">blocker</option></select></label>
+<label>Part of (task id) <input type="text" name="part_of" value="{{.PartOf}}"></label></p>{{end}}
+<p><label>Title <input type="text" name="title" value="{{.Task.Title}}" required></label></p>
+<p><label>Assignee <input type="text" name="assignee" value="{{.Task.Assignee}}"></label></p>
+<p><label>Body<br><textarea name="body" rows="8" cols="60">{{.Task.Body}}</textarea></label></p>
+<button type="submit">Save</button>
+</form>
+{{template "foot" .}}

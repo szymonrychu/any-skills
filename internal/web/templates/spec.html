@@ -1,0 +1,35 @@
+{{template "head" .}}{{$s := .View.Spec}}{{$o := specURL $s.Name}}
+<div class="crumbs"><a href="/specs">Specs</a> / {{$s.Name}}</div>
+<div class="ed-head">
+<h1 class="si-cell">{{specIcon $s}}{{$s.Name}} <span class="badge {{$s.Status}}">{{$s.Status}}</span></h1>
+<div class="push"><a class="btn" href="{{$o}}/graph">Graph</a> <a class="btn" href="{{$o}}/approvals">Review{{with .OpenDecisions}} ({{.}} open decision{{if ne . 1}}s{{end}}){{end}}</a> <a class="btn" href="{{$o}}/edit">Edit</a> <a class="btn primary" href="{{$o}}/outline/plan">Open editor</a></div>
+</div>
+<p>{{$s.Title}}</p>
+<p class="muted">Labels: {{range $s.Labels}}<span class="badge">{{.}}</span> {{else}}none{{end}}</p>
+<ol class="steps" aria-label="Lifecycle">{{range .Steps}}<li class="{{.Class}}"{{if eq .Class "now"}} aria-current="step"{{end}}>{{.Status}}</li>{{end}}</ol>
+<div class="grid">
+<section class="panel"><h2>Progress</h2>
+<p><b>{{.View.Progress.Done}} / {{.View.Progress.Total}} tasks</b> <span class="muted">{{.View.Progress.Percent}}%</span></p>
+<progress max="100" value="{{.View.Progress.Percent}}">{{.View.Progress.Percent}}%</progress>
+<p class="muted">{{range $st, $n := .View.Progress.ByStatus}}{{$st}}: {{$n}} {{else}}no tasks{{end}}</p></section>
+<section class="panel"><h2>Blockers</h2>
+<ul>{{range .View.BlockedBy}}<li>{{.}}</li>{{else}}<li class="muted">none</li>{{end}}</ul></section>
+<section class="panel"><h2>Approval</h2>
+{{with .View.Approval}}<p><span class="badge {{.Verdict}}">{{.Verdict}}</span> by {{.By}} at {{.At.Format "2006-01-02 15:04"}}{{if .Note}}: {{.Note}}{{end}}</p>{{else}}<p class="muted">none yet</p>{{end}}</section>
+</div>
+<div class="cols">
+<section class="panel wide"><h2>Documents</h2>
+<table>
+<tr><th>Kind</th><th>Published</th><th>Editor</th></tr>
+{{range .Docs}}<tr><td>{{.Kind}}{{with .Topic}}: {{.}}{{end}}</td><td>{{with .Meta}}<a href="{{docURL $s.Name .Kind .Version}}">{{.Kind}} v{{.Version}}</a> <span class="muted">by {{.CreatedBy}}</span>{{else}}<span class="muted">none</span>{{end}}</td><td><a href="{{$o}}/outline/{{.Kind}}{{.Query}}">cards</a></td></tr>
+{{end}}</table>
+<form method="get" action="{{$o}}/outline/research" class="bar"><label>Research topic <input name="topic" required maxlength="200"></label> <button>Open in editor</button></form>
+<form method="get" action="{{$o}}/outline" class="bar"><label>New document kind <input name="kind" required pattern="[a-z][a-z0-9_\-]{1,39}" placeholder="adr, runbook" title="2 to 40 lowercase letters, digits, - or _, starting with a letter"></label> <button>Open in editor</button></form>
+</section>
+<section class="panel narrow"><h2>Tasks</h2>
+<p><a href="/tasks?spec={{$s.Name}}">All tasks of {{$s.Name}}</a></p>
+<p><a href="/tasks/new?spec={{$s.Name}}">New task</a></p>
+<p><a href="/history?spec={{$s.Name}}">History</a></p>
+</section>
+</div>
+{{template "foot" .}}

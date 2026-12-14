@@ -1,0 +1,26 @@
+{{template "head" .}}
+<div class="crumbs"><a href="/specs">Specs</a> / <a href="{{specURL .Spec}}">{{.Spec}}</a></div>
+<div class="ed-head"><h1>{{.Spec}} {{.Kind}}{{with .Topic}}: {{.}}{{end}}</h1>
+<nav class="seg" aria-label="View"><a href="{{specURL .Spec}}/outline/{{.Kind}}{{with .Topic}}?topic={{urlquery .}}{{end}}">Cards</a><a href="#" class="on" aria-current="page">Document</a></nav></div>
+<p><a href="{{specURL .Spec}}/docs/{{.Kind}}">Latest published version</a></p>
+<div class="page">
+{{range .Cards}}<section>
+{{if eq .Level 1}}<h1>{{.Title}}</h1>{{else if eq .Level 2}}<h2>{{.Title}}</h2>{{else if eq .Level 3}}<h3>{{.Title}}</h3>{{else if eq .Level 4}}<h4>{{.Title}}</h4>{{else if eq .Level 5}}<h5>{{.Title}}</h5>{{else}}<h6>{{.Title}}</h6>{{end}}
+<p class="muted"><small><a href="{{specURL $.Spec}}/outline/{{$.Kind}}?card={{.ID}}{{with $.Topic}}&amp;topic={{urlquery .}}{{end}}">card {{.ID}}</a></small></p>
+{{template "parts" ctx $ .Parts}}
+</section>
+{{else}}<p class="muted">This tree has no cards yet.</p>{{end}}
+</div>
+<h2 id="publish">Publish</h2>
+<form class="panel" method="post" action="{{specURL .Spec}}/outline/{{.Kind}}/publish">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="topic" value="{{.Topic}}">
+{{if eq (printf "%s" .Kind) "impl_plan"}}<p><label>Goal <input type="text" name="goal" value="{{.Plan.Goal}}"></label></p>
+<p><label>Architecture<br><textarea name="architecture" rows="4" cols="80">{{.Plan.Architecture}}</textarea></label></p>
+<p><label>Tech stack <input type="text" name="tech_stack" value="{{.Plan.TechStack}}"></label></p>
+<p><label>Constraints (one per line)<br><textarea name="constraints" rows="4" cols="80">{{.Constraints}}</textarea></label></p>
+<p><label>Review focus (one per line)<br><textarea name="review_focus" rows="4" cols="80">{{.ReviewFocus}}</textarea></label></p>{{end}}
+<p><label>Note <input type="text" name="note"></label></p>
+<p><button type="submit" class="primary">Publish</button></p>
+</form>
+{{template "foot" .}}

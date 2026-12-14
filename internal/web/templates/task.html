@@ -1,0 +1,29 @@
+{{template "head" .}}
+<div class="crumbs"><a href="/tasks">Tasks</a> / <a href="{{specURL .Task.Spec}}">{{.Task.Spec}}</a></div>
+<h1>T-{{.Task.ID}} <span class="badge {{.Task.Kind}}">{{.Task.Kind}}</span> <span class="badge {{.Task.Status}}">{{.Task.Status}}</span>{{if .Task.Blocked}} <span class="badge blocked">blocked</span>{{end}}</h1>
+<p>{{.Task.Title}}</p>
+<p class="muted">Spec <a href="{{specURL .Task.Spec}}">{{.Task.Spec}}</a>, assignee {{if .Task.Assignee}}{{.Task.Assignee}}{{else}}none{{end}}</p>
+<p>{{.Task.Body}}</p>
+<p><a href="/tasks/{{.Task.ID}}/edit">Edit</a> <a href="/history?task={{.Task.ID}}">History</a></p>
+<h2>Status</h2>
+<div>{{range .Next}}<form method="post" action="/tasks/{{$.Task.ID}}/status" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="status" value="{{.}}"><button type="submit">{{.}}</button></form> {{else}}<span class="muted">no moves from {{.Task.Status}}</span>{{end}}</div>
+<h2>Blocked by</h2>
+<ul>{{range .BlockedBy}}<li>{{template "node" .}} {{template "edgeform" (edgeCtx $ .)}}</li>{{else}}<li class="muted">none</li>{{end}}</ul>
+<h2>Depends on (satisfied)</h2>
+<ul>{{range .DependsOn_}}<li>{{template "node" .}} {{template "edgeform" (edgeCtx $ .)}}</li>{{else}}<li class="muted">none</li>{{end}}</ul>
+<h2>Required by</h2>
+<ul>{{range .RequiredBy}}<li>{{template "node" .}} {{template "edgeform" (edgeCtx $ .)}}</li>{{else}}<li class="muted">none</li>{{end}}</ul>
+<h2>Part of</h2>
+<ul>{{range .PartOfEdges}}<li>{{template "node" .}} {{template "edgeform" (edgeCtx $ .)}}</li>{{else}}<li class="muted">none</li>{{end}}</ul>
+<h2>Children</h2>
+<ul>{{range .Children}}<li>{{template "node" .}} {{template "edgeform" (edgeCtx $ .)}}</li>{{else}}<li class="muted">none</li>{{end}}</ul>
+<h2>Add edge</h2>
+<form method="post" action="/edges">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="from" value="T-{{.Task.ID}}">
+<select name="relation"><option value="{{.DependsOn}}">depends_on</option><option value="{{.PartOf}}">part_of</option></select>
+<input type="text" name="to" placeholder="T-12 or S-3" required>
+<button type="submit">Add</button>
+</form>
+{{template "foot" .}}
+{{define "node"}}<a href="{{.Href}}">{{.Other.Ref}}</a> {{.Other.Title}} <span class="muted">{{.Other.Status}}</span>{{end}}
+{{define "edgeform"}}<form method="post" action="/edges/delete" class="inline"><input type="hidden" name="csrf" value="{{.Root.CSRF}}"><input type="hidden" name="back" value="{{.Root.Back}}"><input type="hidden" name="from" value="{{.Link.Edge.From}}"><input type="hidden" name="relation" value="{{.Link.Edge.Relation}}"><input type="hidden" name="to" value="{{.Link.Edge.To}}"><button type="submit">Remove</button></form>{{end}}

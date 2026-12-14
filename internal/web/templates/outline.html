@@ -1,0 +1,67 @@
+{{template "head" .}}
+<div class="crumbs"><a href="/specs">Specs</a> / <a href="{{specURL .Spec}}">{{.Spec}}</a></div>
+<div class="ed-head">
+<h1>{{.Spec}} {{.Kind}}{{with .Topic}}: {{.}}{{end}}</h1>
+<nav class="seg" aria-label="Document">{{range .Kinds}}<a href="{{specURL $.Spec}}/outline/{{.}}"{{if eq . $.Kind}} class="on" aria-current="page"{{end}}>{{.}}</a>{{end}}{{if .Topic}}<a href="{{.Base}}{{.Query}}" class="on" aria-current="page">research</a>{{end}}</nav>
+<nav class="seg" aria-label="View"><a href="{{.Base}}{{.Query}}" class="on" aria-current="page">Cards</a><a href="{{.DocHref}}">Document</a></nav>
+<div class="push">{{if .Zoom}}<a class="btn" href="{{.Base}}{{.Unzoom}}">Show whole tree</a>{{end}}<a class="btn primary" href="{{.DocHref}}#publish">Publish</a></div>
+</div>
+<script src="/static/outline.js" defer></script>
+{{if .Empty}}<form method="post" action="{{.Base}}/card/add-root" id="form-add-root" class="panel">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="topic" value="{{.Topic}}">
+<p><label>Root card title <input type="text" name="title" required maxlength="200"></label> <button type="submit" class="primary">Add root card</button></p>
+</form>
+{{if .HasDoc}}<form method="post" action="{{.Base}}/import" id="form-import-doc" class="panel">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="topic" value="{{.Topic}}"><input type="hidden" name="from_document" value="1">
+<p class="muted">The latest published {{.Kind}} has no cards yet. Its Markdown headings become cards, nested by level.</p>
+<p>{{template "splitlevel"}} <button type="submit" class="primary">Convert latest document into cards</button></p>
+</form>{{end}}
+<form method="post" action="{{.Base}}/import" id="form-import-md" class="panel">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="topic" value="{{.Topic}}">
+<p><label>Or paste Markdown <textarea name="markdown" rows="10" required></textarea></label></p>
+<p><label>Root card title, when there is no single top heading <input type="text" name="title" maxlength="200"></label></p>
+<p>{{template "splitlevel"}} <button type="submit">Import as cards</button></p>
+</form>{{else}}
+<form method="post" action="{{.Base}}/card/move" id="form-move" hidden>
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="topic" value="{{.Topic}}"><input type="hidden" name="zoom" value="{{.Zoom}}">
+<input type="hidden" name="id"><input type="hidden" name="parent"><input type="hidden" name="position">
+</form>
+<div class="tree-wrap"><ul class="tree cols-{{.Cols}}" id="outline" data-active="{{.Active.ID}}">
+{{range .Tree}}{{template "tnode" (ctx $ .)}}{{end}}
+</ul></div>
+<p class="muted ol-keys" id="ol-keys">Keys: arrows move between cards (up and down siblings, left parent, right first child), <kbd>Enter</kbd> edit, <kbd>Ctrl</kbd>+up and down move among siblings, <kbd>Ctrl</kbd>+left or <kbd>Shift</kbd>+<kbd>Tab</kbd> outdent, <kbd>Ctrl</kbd>+right or <kbd>Tab</kbd> indent. Drag a card (with its branch) onto the upper or lower half of another card to place it before or after, or onto its right third to make it the last child.</p>
+{{with .Active}}<details class="ol-more"><summary>More actions on {{.Title}}</summary>
+<div class="ol-ops" id="ol-ops">
+<p class="ol-edit"><a href="{{$.Base}}/cards/{{.ID}}/edit{{$.EditQuery}}" id="link-edit">edit</a></p>
+{{range $.Ops}}{{if or (not $.IsRoot) (eq .Name "add-child") (eq .Name "delete")}}<form method="post" action="{{$.Base}}/card/{{.Name}}" id="form-{{.Name}}" class="ol-op">
+{{template "cardfields" $}}
+{{if eq .Input "title"}}<input type="text" name="title" placeholder="title" required maxlength="200" aria-label="new card title">{{else if eq .Input "at"}}<input type="number" name="at" min="0" value="0" aria-label="split offset"><input type="text" name="title" placeholder="new card title" required maxlength="200" aria-label="new card title">{{end}}
+<button type="submit">{{.Label}}</button>
+</form>{{end}}{{end}}
+</div></details>{{end}}
+{{end}}
+{{template "foot" .}}
+{{define "splitlevel"}}<label>Headings down to <select name="split_level"><option value="0">all</option><option value="1">#</option><option value="2">##</option><option value="3">###</option><option value="4">####</option></select></label>{{end}}
+{{define "cardfields"}}<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="topic" value="{{.Topic}}"><input type="hidden" name="id" value="{{.Active.ID}}"><input type="hidden" name="zoom" value="{{.Zoom}}">{{end}}
+{{define "tnode"}}{{$c := .Link}}{{$r := .Root}}<li class="t-node {{$c.Class}}">
+<article class="ol-card{{with $c.State}} {{.}}{{end}}" id="card-{{$c.ID}}" data-id="{{$c.ID}}" data-parent="{{$c.Parent}}" data-position="{{$c.Position}}" data-children-count="{{len $c.Kids}}"{{if $c.Parent}} draggable="true"{{end}}{{if eq $c.State "active"}} aria-current="true" tabindex="0"{{end}}>
+<h2><a href="{{$r.Base}}{{$c.Href}}">{{$c.Title}}</a></h2>
+<div class="ol-snip">{{range $c.Parts}}{{if .Decision}}{{template "carddecision" .Decision}}{{else}}{{.HTML}}{{end}}{{end}}</div>
+<p class="ol-meta">{{with len $c.Kids}}{{.}} {{if eq . 1}}child{{else}}children{{end}}{{end}}</p>
+{{if eq $c.State "active"}}{{template "icons" $r}}{{end}}
+</article>
+{{if $c.Kids}}<ul class="t-kids">{{range $c.Kids}}{{template "tnode" (ctx $r .)}}{{end}}</ul>{{end}}
+</li>
+{{end}}
+{{define "icons"}}{{$a := .Active}}
+<form method="post" action="{{.Base}}/card/add-child" class="ic add add-child">{{template "cardfields" .}}<input type="hidden" name="title" value="New card"><input type="hidden" name="then" value="edit"><button type="submit" title="Add child (opens the editor)" aria-label="Add child card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></form>
+{{if not .IsRoot}}<form method="post" action="{{.Base}}/card/add-sibling" class="ic add add-sibling">{{template "cardfields" .}}<input type="hidden" name="title" value="New card"><input type="hidden" name="then" value="edit"><button type="submit" title="Add card below (opens the editor)" aria-label="Add card below"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></form>{{end}}
+<div class="ic-row">
+{{if not .IsRoot}}<a class="ic btn" href="{{.Base}}/cards/{{$a.ID}}/edit{{.EditQuery}}" title="Split (in the editor, at the cursor)" aria-label="Split card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg></a>
+<form method="post" action="{{.Base}}/card/join" class="ic">{{template "cardfields" .}}<button type="submit" title="Join into the card above" aria-label="Join into the card above"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M8 14l4-4 4 4M5 5h14"/></svg></button></form>{{end}}
+<a class="ic btn{{if eq .Zoom $a.ID}} on{{end}}" href="{{.Base}}{{if eq .Zoom $a.ID}}{{.Unzoom}}{{else}}{{$a.Zoom}}{{end}}" title="Focus this branch" aria-label="Focus this branch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></a>
+<form method="post" action="{{.Base}}/card/delete" class="ic">{{template "cardfields" .}}<button type="submit" class="danger" title="Delete with its branch" aria-label="Delete card with its branch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></form>
+</div>{{end}}
+{{define "carddecision"}}<div class="ol-dec"><b>Decision {{.ID}}</b> <span class="muted">{{if .Withdrawn}}withdrawn{{else if .Open}}open{{else}}answered{{end}}</span>{{with .Replaces}} <span class="muted">replaces{{range .}} {{.}}{{end}}</span>{{end}}
+<p>{{.Question}}</p>
+<ul>{{range .Choices}}<li{{if .Chosen}} class="chosen"{{end}}>{{.Text}}{{if .Recommended}} <em>(recommended)</em>{{end}}{{if .Chosen}} <b>(chosen)</b>{{end}}</li>{{end}}</ul></div>{{end}}

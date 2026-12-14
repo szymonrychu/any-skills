@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>History</h1>
+<form method="get" action="/history">
+<input type="text" name="spec" placeholder="spec" value="{{.Filter.Spec}}">
+<input type="text" name="task" placeholder="task id" value="{{if .Filter.Task}}{{.Filter.Task}}{{end}}">
+<input type="text" name="after" placeholder="after seq" value="{{if .Filter.After}}{{.Filter.After}}{{end}}">
+<button type="submit">Filter</button>
+</form>
+<table>
+<tr><th>Seq</th><th>Time</th><th>Actor</th><th>Kind</th><th>Entity</th><th>Detail</th></tr>
+{{range .Events}}<tr><td>{{.Seq}}</td><td>{{.At.Format "2006-01-02 15:04:05"}}</td><td>{{.Actor}}</td><td>{{.Kind}}</td><td>{{.Entity}}</td><td>{{range $k, $v := .Detail}}{{$k}}={{$v}} {{end}}</td></tr>
+{{else}}<tr><td colspan="6" class="muted">no events</td></tr>{{end}}
+</table>
+<p>{{if .Filter.After}}<a href="/history?spec={{.Filter.Spec}}&amp;task={{if .Filter.Task}}{{.Filter.Task}}{{end}}">first page</a> {{end}}{{if .Next}}<a href="/history?spec={{.Filter.Spec}}&amp;task={{if .Filter.Task}}{{.Filter.Task}}{{end}}&amp;after={{.Next}}">newer</a>{{end}}</p>
+{{template "foot" .}}

@@ -1,0 +1,32 @@
+{{template "head" .}}
+<div class="ed-head"><h1><a href="{{specURL .Spec}}">{{.Spec}}</a> graph</h1><span class="muted push">Click a card to focus it, double-click to open it. Solid lines: contains / part of. Dashed: depends on (red while the dependency is not done).</span></div>
+<div class="gbar">
+<div class="seg" role="group" aria-label="Direction"><button type="button" class="on" data-dir="LR" aria-pressed="true">Left to right</button><button type="button" data-dir="TB" aria-pressed="false">Top down</button></div>
+<input type="search" id="gfind" placeholder="Find node" aria-label="Find node" autocomplete="off">
+<label class="chk"><input type="checkbox" id="gdone"> hide done and dropped</label>
+<button type="button" id="gfit">Fit</button>
+<span class="muted push" id="gstat" aria-live="polite"></span>
+</div>
+<div class="gstage">
+<div id="graph" data-src="{{specURL .Spec}}/graph/data" aria-label="spec graph"></div>
+<ul class="glegend" aria-label="Status colours">
+<li><span class="sw draft"></span>draft / todo</li><li><span class="sw in_progress"></span>in progress</li><li><span class="sw review"></span>review</li>
+<li><span class="sw approved"></span>approved</li><li><span class="sw done"></span>done</li><li><span class="sw blocked"></span>blocked</li><li><span class="sw blocker"></span>blocker task</li>
+</ul>
+<aside id="ginfo" class="ginfo" hidden aria-live="polite"></aside>
+</div>
+<script src="/static/cytoscape.min.js"></script>
+<script src="/static/cytoscape-dagre.min.js"></script>
+<script src="/static/graph.js"></script>
+<h2>Nodes</h2>
+<table>
+<tr><th>Node</th><th>Title</th><th>Status</th><th>Progress</th></tr>
+{{range .Rows}}<tr><td><a href="{{.URL}}">{{.Ref}}</a></td><td>{{.Title}}{{if .External}} <span class="muted">(other spec)</span>{{end}}</td><td><span class="badge {{.Status}}">{{.Status}}</span>{{if .Blocked}} <span class="badge blocked">blocked</span>{{end}}{{if eq (print .Kind) "blocker"}} <span class="badge blocker">blocker</span>{{end}}</td><td class="mono">{{if .Total}}{{.Done}}/{{.Total}}{{end}}</td></tr>
+{{else}}<tr><td colspan="4" class="muted">no nodes</td></tr>{{end}}
+</table>
+<details class="mermaid-src">
+<summary>Mermaid source</summary>
+<button type="button" id="gcopy" data-for="gmermaid">Copy</button>
+<pre id="gmermaid">{{.Graph.Mermaid}}</pre>
+</details>
+{{template "foot" .}}

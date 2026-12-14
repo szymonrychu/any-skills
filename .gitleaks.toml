@@ -1,0 +1,4 @@
+title = "any-sdd gitleaks config"
+
+[extend]
+useDefault = true

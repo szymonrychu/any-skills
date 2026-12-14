@@ -1,0 +1,22 @@
+{{template "head" .}}
+<h1>Review of <a href="{{specURL .Spec.Name}}">{{.Spec.Name}}</a> <span class="muted">{{.Spec.Status}}</span></h1>
+{{with .Error}}<p class="err">{{.}}</p>{{end}}
+<h2>Documents</h2>
+<ul>{{range .Docs}}<li><a href="{{docURL $.Spec.Name .Kind .Version}}">{{.Kind}}{{with .Topic}}: {{.}}{{end}} v{{.Version}}</a></li>{{else}}<li class="muted">none published yet</li>{{end}}</ul>
+<h2>Decisions</h2>
+<p class="muted">{{len .OpenDecisions}} open decision{{if ne (len .OpenDecisions) 1}}s{{end}}; open decisions do not block approval.</p>
+{{range .OpenDecisions}}{{template "decision" ctx $ .}}{{end}}
+{{range .AnsweredDecisions}}{{template "decision" ctx $ .}}{{end}}
+{{if .RetiredDecisions}}<h3>Replaced and withdrawn</h3>
+<ul>{{range .RetiredDecisions}}<li id="decision-{{.ID}}">Decision {{.ID}}: {{.Question}} <span class="muted">{{if .Withdrawn}}withdrawn{{else}}replaced by decision {{.ReplacedBy}}{{end}}</span></li>{{end}}</ul>{{end}}
+<h2>Approval</h2>
+{{if .CanDecide}}
+<form method="post" action="{{specURL .Spec.Name}}/approvals">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p><label><input type="radio" name="verdict" value="approve" checked> approve</label> <label><input type="radio" name="verdict" value="reject"> reject</label></p>
+<p><label>Note <input type="text" name="note"></label></p>
+<p><button type="submit">Decide</button></p>
+</form>
+{{else}}<p class="muted">decisions are possible while the spec is in review</p>{{end}}
+<ul>{{range .Approvals}}<li>{{.Verdict}} by {{.By}} at {{.At.Format "2006-01-02 15:04"}}{{if .Note}}: {{.Note}}{{end}}</li>{{else}}<li class="muted">none yet</li>{{end}}</ul>
+{{template "foot" .}}

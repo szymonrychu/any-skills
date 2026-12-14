@@ -1,0 +1,20 @@
+{{template "head" .}}
+{{if .Edit}}<h1>Edit {{.Spec.Name}} <span class="muted">{{.Spec.Status}}</span></h1>{{else}}<h1>New spec</h1>{{end}}
+{{with .Error}}<p class="err">{{.}}</p>{{end}}
+<form method="post" action="{{if .Edit}}{{specURL .Spec.Name}}{{else}}/specs{{end}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{if not .Edit}}<p><label>Name <input type="text" name="name" value="{{.Name}}" required></label></p>{{end}}
+<p><label>Title <input type="text" name="title" value="{{.FormTitle}}" required></label></p>
+<p><label>Labels <input type="text" name="labels" value="{{.FormLabels}}"></label> <span class="muted">comma separated</span></p>
+<p><button type="submit">Save</button></p>
+</form>
+{{if .Edit}}
+<h2>Status</h2>
+{{$spec := .Spec}}{{$csrf := .CSRF}}
+{{range .Targets}}<form method="post" action="{{specURL $spec.Name}}/status">
+<input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="status" value="{{.}}">
+<button type="submit">Move to {{.}}</button>
+</form>{{else}}<p class="muted">no manual transitions</p>{{end}}
+<p><a href="{{specURL .Spec.Name}}/approvals">Approvals</a></p>
+{{end}}
+{{template "foot" .}}

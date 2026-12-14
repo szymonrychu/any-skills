@@ -1,0 +1,384 @@
+package web_test
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/szymonrychu/any-sdd/internal/api"
+	"github.com/szymonrychu/any-sdd/internal/auth"
+	"github.com/szymonrychu/any-sdd/internal/auth/authtest"
+	"github.com/szymonrychu/any-sdd/internal/config"
+	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-sdd/internal/web"
+)
+
+// testKey is a placeholder session key, not a secret.
+var testKey = strings.Repeat("k", 32)
+
+// threeTenants grants acme to eng and beta and gamma to ops.
+var threeTenants = config.Tenancy{Tenants: []config.TenantConfig{
+	{Name: "acme", Groups: []string{"eng"}}, {Name: "beta", Groups: []string{"ops"}}, {Name: "gamma", Groups: []string{"ops"}},
+}}
+
+// principalService records the principal of the last ListSpecs call.
+type principalService struct {
+	fakeService
+	mu  sync.Mutex
+	got sdd.Principal
+}
+
+func (s *principalService) ListSpecs(ctx context.Context, p sdd.Principal, f sdd.SpecFilter) ([]sdd.Spec, error) {
+	s.mu.Lock()
+	s.got = p
+	s.mu.Unlock()
+	return s.fakeService.ListSpecs(ctx, p, f)
+}
+
+func (s *principalService) principal() sdd.Principal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.got
+}
+
+type loginOpt struct {
+	now     func() time.Time
+	tenancy config.Tenancy
+	groups  []string // alice's groups; eng when nil
+	https   bool     // the public URL is https (the callback is then called by hand)
+}
+
+type loginEnv struct {
+	base   string
+	client *http.Client
+	issuer *authtest.Issuer
+	svc    *principalService
+}
+
+// startLogin mounts the UI with OIDC login against an in-test issuer; the
+// client plays the browser (cookie jar, no automatic redirects).
+func startLogin(t *testing.T, o loginOpt) *loginEnv {
+	t.Helper()
+	if o.tenancy.Tenants == nil {
+		o.tenancy.DefaultTenant = "default"
+	}
+	if o.groups == nil {
+		o.groups = []string{"eng"}
+	}
+	iss := authtest.New(t)
+	iss.SetLogin(map[string]any{"sub": "alice", "groups": o.groups})
+	ctx := context.Background()
+	id := func(p sdd.Principal) sdd.Principal { return p }
+	v, err := auth.New(ctx, config.Auth{OIDC: config.OIDC{Issuer: iss.URL, Audience: authtest.Audience}, Claims: config.Claims{Groups: "groups"}}, o.tenancy, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewUnstartedServer(nil)
+	scheme := "http://"
+	if o.https {
+		scheme = "https://"
+	}
+	login, err := web.NewOIDC(ctx, web.OIDCConfig{
+		Issuer: iss.URL, ClientID: "any-sdd-ui", RedirectURL: scheme + ts.Listener.Addr().String() + "/auth/callback",
+		SessionKey: testKey, SigningAlgs: auth.SigningAlgs, Map: v.MapClaims, Select: v.Select, Tenants: v.Tenants, Resolve: id, Now: o.now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &principalService{}
+	ts.Config.Handler = api.New(api.Options{UI: web.New(web.Options{Service: svc, Auth: v.Authenticate, OIDC: login})}).Handler()
+	ts.Start()
+	t.Cleanup(ts.Close)
+	jar, _ := cookiejar.New(nil)
+	return &loginEnv{base: ts.URL, issuer: iss, svc: svc,
+		client: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+func (e *loginEnv) do(t *testing.T, req *http.Request) (*http.Response, string) {
+	t.Helper()
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+func (e *loginEnv) get(t *testing.T, u string, hdr ...string) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	return e.do(t, req)
+}
+
+func (e *loginEnv) post(t *testing.T, path string, form url.Values) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, e.base+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, _ := e.do(t, req)
+	return resp
+}
+
+// follow walks redirects until a non-redirect response, like a browser.
+func (e *loginEnv) follow(t *testing.T, u string) (*http.Response, string) {
+	t.Helper()
+	for range 10 {
+		resp, body := e.get(t, u)
+		if resp.StatusCode < 300 || resp.StatusCode > 399 {
+			return resp, body
+		}
+		next, err := resp.Request.URL.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		u = next.String()
+	}
+	t.Fatal("too many redirects")
+	return nil, ""
+}
+
+// walkToCallback starts a login and returns the callback URL the issuer sent
+// the browser to, on this server, without calling it.
+func (e *loginEnv) walkToCallback(t *testing.T) string {
+	t.Helper()
+	u := e.base + "/auth/login"
+	for range 5 {
+		resp, _ := e.get(t, u)
+		next, err := resp.Request.URL.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next.Path == "/auth/callback" {
+			return e.base + next.RequestURI()
+		}
+		u = next.String()
+	}
+	t.Fatal("no callback redirect")
+	return ""
+}
+
+func (e *loginEnv) cookie(name string) string {
+	u, _ := url.Parse(e.base)
+	for _, c := range e.client.Jar.Cookies(u) {
+		if c.Name == name {
+			return c.Value
+		}
+	}
+	return ""
+}
+
+func (e *loginEnv) setCookie(name, value string) {
+	u, _ := url.Parse(e.base)
+	e.client.Jar.SetCookies(u, []*http.Cookie{{Name: name, Value: value, Path: "/"}})
+}
+
+func (e *loginEnv) pick(t *testing.T, tenant string) int {
+	t.Helper()
+	return e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anysdd_csrf")}, "tenant": {tenant}, "next": {"/specs"}}).StatusCode
+}
+
+func wantLoginRedirect(t *testing.T, name string, resp *http.Response) {
+	t.Helper()
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/auth/login") {
+		t.Errorf("%s: %d Location %q, want redirect to login", name, resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestLoginCallbackSetsSessionAndRedirects(t *testing.T) {
+	e := startLogin(t, loginOpt{})
+	resp, _ := e.get(t, e.base+"/specs?label=core")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/auth/login?next=%2Fspecs%3Flabel%3Dcore" {
+		t.Fatalf("unauthenticated GET = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, body := e.follow(t, e.base+"/specs?label=core")
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.RequestURI() != "/specs?label=core" || !strings.Contains(body, "alice") {
+		t.Fatalf("login round trip ended at %s = %d: %s", resp.Request.URL, resp.StatusCode, body)
+	}
+	if p := e.svc.principal(); p.Subject != "alice" || p.TenantID != "default" || len(p.Groups) != 1 || p.Groups[0] != "eng" {
+		t.Errorf("principal = %+v", p)
+	}
+	// An off-site next falls back to /specs.
+	if final, _ := e.follow(t, e.base+"/auth/login?next="+url.QueryEscape("//evil.example.com/x")); final.Request.URL.Host != strings.TrimPrefix(e.base, "http://") {
+		t.Errorf("off-site next ended at %s", final.Request.URL)
+	}
+
+	// Cookie attributes, on an https public URL.
+	s := startLogin(t, loginOpt{https: true})
+	resp, _ = s.get(t, s.walkToCallback(t))
+	var session *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "anysdd_session" {
+			session = c
+		}
+	}
+	if resp.StatusCode != http.StatusSeeOther || session == nil || !session.Secure || !session.HttpOnly || session.SameSite != http.SameSiteLaxMode {
+		t.Errorf("callback = %d, session cookie %+v", resp.StatusCode, session)
+	}
+}
+
+func TestTamperedOrExpiredSessionRedirectsToLogin(t *testing.T) {
+	clock := time.Now()
+	e := startLogin(t, loginOpt{now: func() time.Time { return clock }})
+	e.follow(t, e.base+"/specs")
+	good := e.cookie("anysdd_session")
+	e.get(t, e.base+"/auth/login") // a fresh login cookie, sealed for another purpose
+	b := []byte(good)
+	b[len(b)/2] ^= 1
+	for name, v := range map[string]string{
+		"flipped byte": string(b), "truncated": good[:len(good)/2], "garbage": "not-a-session", "login cookie": e.cookie("anysdd_login"),
+	} {
+		e.setCookie("anysdd_session", v)
+		resp, _ := e.get(t, e.base+"/specs")
+		wantLoginRedirect(t, name, resp)
+	}
+	e.setCookie("anysdd_session", good)
+	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("restored session = %d", resp.StatusCode)
+	}
+	clock = clock.Add(2 * time.Hour) // the ID token lives one hour
+	resp, _ := e.get(t, e.base+"/specs")
+	wantLoginRedirect(t, "expired", resp)
+}
+
+func TestStateOrPKCEMismatchRejected(t *testing.T) {
+	e := startLogin(t, loginOpt{})
+	cb := e.walkToCallback(t)
+	u, _ := url.Parse(cb)
+	q := u.Query()
+	q.Set("state", "nope")
+	u.RawQuery = q.Encode()
+	if r, _ := e.get(t, u.String()); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("wrong state = %d, want 400", r.StatusCode)
+	}
+	if r, _ := e.get(t, cb); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("callback after a failed attempt (no login in progress) = %d, want 400", r.StatusCode)
+	}
+
+	// A code issued to one login, redeemed by another login's state and verifier.
+	victim := e.walkToCallback(t)
+	jar, _ := cookiejar.New(nil)
+	attacker := &loginEnv{base: e.base, client: &http.Client{Jar: jar, CheckRedirect: e.client.CheckRedirect}}
+	mine, _ := url.Parse(attacker.walkToCallback(t))
+	theirs, _ := url.Parse(victim)
+	q = mine.Query()
+	q.Set("code", theirs.Query().Get("code"))
+	mine.RawQuery = q.Encode()
+	if r, _ := attacker.get(t, mine.String()); r.StatusCode != http.StatusBadRequest {
+		t.Errorf("PKCE mismatch = %d, want 400", r.StatusCode)
+	}
+	if !e.issuer.BadChallenge() {
+		t.Error("issuer saw no PKCE mismatch")
+	}
+	resp, _ := attacker.get(t, e.base+"/specs")
+	wantLoginRedirect(t, "after PKCE mismatch", resp)
+}
+
+func TestSessionCookieTooLargeFailsLoudly(t *testing.T) {
+	groups := make([]string, 400)
+	for i := range groups {
+		groups[i] = fmt.Sprintf("group-number-%04d", i)
+	}
+	e := startLogin(t, loginOpt{groups: groups})
+	resp, body := e.get(t, e.walkToCallback(t))
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(body, "too many to fit in a session cookie") {
+		t.Fatalf("oversized session = %d: %s", resp.StatusCode, body)
+	}
+	for _, c := range resp.Cookies() {
+		if c.Name == "anysdd_session" && c.Value != "" {
+			t.Errorf("oversized session cookie was set")
+		}
+	}
+}
+
+func TestTenantPickerWhenSeveralGrants(t *testing.T) {
+	one := startLogin(t, loginOpt{tenancy: threeTenants})
+	if resp, body := one.follow(t, one.base+"/specs"); resp.StatusCode != http.StatusOK || strings.Contains(body, `name="tenant"`) || one.svc.principal().TenantID != "acme" {
+		t.Errorf("one grant = %d tenant %q: %s", resp.StatusCode, one.svc.principal().TenantID, body)
+	}
+
+	e := startLogin(t, loginOpt{tenancy: threeTenants, groups: []string{"ops"}})
+	resp, body := e.follow(t, e.base+"/specs")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("several grants without a choice = %d, want 403", resp.StatusCode)
+	}
+	wantAll(t, body, `name="tenant"`, `value="beta"`, `value="gamma"`)
+	if strings.Contains(body, `value="acme"`) {
+		t.Errorf("picker offers a tenant that is not granted: %s", body)
+	}
+	if code := e.pick(t, "gamma"); code != http.StatusSeeOther {
+		t.Fatalf("pick gamma = %d, want 303", code)
+	}
+	resp, body = e.get(t, e.base+"/specs")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `<option value="gamma" selected>`) || e.svc.principal().TenantID != "gamma" {
+		t.Errorf("after pick = %d tenant %q: %s", resp.StatusCode, e.svc.principal().TenantID, body)
+	}
+	// The selection header wins over the stored choice.
+	e.get(t, e.base+"/specs", sdd.TenantHeader, "beta")
+	if got := e.svc.principal().TenantID; got != "beta" {
+		t.Errorf("tenant with header = %q, want beta", got)
+	}
+}
+
+func TestTenantCookieNotGrantedIsForbidden(t *testing.T) {
+	// alice may use gamma here and picks it ...
+	wide := startLogin(t, loginOpt{tenancy: threeTenants, groups: []string{"eng", "ops"}})
+	wide.follow(t, wide.base+"/specs")
+	if code := wide.pick(t, "gamma"); code != http.StatusSeeOther {
+		t.Fatalf("pick gamma = %d", code)
+	}
+	// ... but where her groups grant only acme, the same sealed choice is refused.
+	e := startLogin(t, loginOpt{tenancy: threeTenants})
+	if resp, _ := e.follow(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", resp.StatusCode)
+	}
+	if code := e.pick(t, "gamma"); code != http.StatusForbidden {
+		t.Errorf("pick of a tenant that is not granted = %d, want 403", code)
+	}
+	e.setCookie("anysdd_tenant", wide.cookie("anysdd_tenant"))
+	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("stored choice that is not granted = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestLogoutClearsCookies(t *testing.T) {
+	e := startLogin(t, loginOpt{})
+	e.follow(t, e.base+"/specs")
+	for name, form := range map[string]url.Values{"no token": {}, "wrong token": {"csrf": {"wrong"}}} {
+		if resp := e.post(t, "/auth/logout", form); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("logout with %s = %d, want 403", name, resp.StatusCode)
+		}
+	}
+	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("session did not survive a rejected logout: %d", resp.StatusCode)
+	}
+	resp := e.post(t, "/auth/logout", url.Values{"csrf": {e.cookie("anysdd_csrf")}})
+	cleared := map[string]bool{}
+	for _, c := range resp.Cookies() {
+		cleared[c.Name] = c.MaxAge < 0
+	}
+	if resp.StatusCode != http.StatusSeeOther || !cleared["anysdd_session"] || !cleared["anysdd_tenant"] {
+		t.Errorf("logout = %d, cleared %v", resp.StatusCode, cleared)
+	}
+	resp, _ = e.get(t, e.base+"/specs")
+	wantLoginRedirect(t, "after logout", resp)
+}
+
+func TestBearerHeaderStillWorks(t *testing.T) {
+	e := startLogin(t, loginOpt{})
+	tok := e.issuer.Token(t, map[string]any{"sub": "bob", "groups": []string{"ops"}})
+	resp, body := e.get(t, e.base+"/specs", "Authorization", "Bearer "+tok)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "bob") || e.svc.principal().Subject != "bob" {
+		t.Fatalf("bearer GET /specs = %d principal %+v: %s", resp.StatusCode, e.svc.principal(), body)
+	}
+}

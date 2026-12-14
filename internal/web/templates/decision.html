@@ -1,0 +1,16 @@
+{{define "parts"}}{{range .Link}}{{if .Decision}}{{template "decision" ctx $.Root .Decision}}{{else}}{{.HTML}}{{end}}{{end}}{{end}}
+{{define "decisionform"}}{{$d := .Link}}<form method="post" action="{{specURL $d.Spec}}/decisions/{{$d.ID}}">
+<input type="hidden" name="csrf" value="{{.Root.CSRF}}">
+<input type="hidden" name="back" value="{{.Root.Back}}">
+{{range $d.Choices}}<p><label><input type="radio" name="chosen" value="{{.Index}}" required{{if .Chosen}} checked{{end}}> {{.Text}}{{if .Recommended}} <em>(recommended)</em>{{end}}</label></p>
+{{end}}<p><label>Note <input type="text" name="note" value="{{$d.Note}}" maxlength="2000"></label> <button type="submit">{{if $d.Open}}Answer{{else}}Change answer{{end}}</button></p>
+</form>{{end}}
+{{define "decision"}}{{$d := .Link}}<section class="panel decision" id="decision-{{$d.ID}}">
+<p><b>Decision {{$d.ID}}</b> <span class="badge {{if $d.Withdrawn}}blocked{{else if $d.Open}}review{{else}}done{{end}}">{{if $d.Withdrawn}}withdrawn{{else if $d.Open}}open{{else}}answered{{end}}</span>{{with $d.Task}} <span class="muted">on {{.}}</span>{{end}}{{with $d.Replaces}} <span class="muted">replaces decision{{if gt (len .) 1}}s{{end}}{{range $i, $id := .}}{{if $i}},{{end}} {{$id}}{{end}}</span>{{end}}</p>
+<p>{{$d.Question}}</p>
+{{if $d.Withdrawn}}<p class="muted">This question was withdrawn.</p>
+{{else if $d.Open}}{{template "decisionform" ctx .Root $d}}
+{{else}}<p>Answer: <b>{{$d.ChosenText}}</b>{{range $d.Choices}}{{if and .Chosen .Recommended}} <em>(recommended)</em>{{end}}{{end}}
+<span class="muted">by {{$d.DecidedBy}}{{with $d.DecidedAt}} on {{.Format "2006-01-02"}}{{end}}</span>{{with $d.Note}}<br>Note: {{.}}{{end}}</p>
+<details><summary>Change answer</summary>{{template "decisionform" ctx .Root $d}}</details>
+{{end}}</section>{{end}}

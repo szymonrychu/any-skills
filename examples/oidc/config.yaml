@@ -1,0 +1,35 @@
+# OIDC, two tenants from groups, the web UI. Secrets come from the environment:
+# ANY_SDD_DATABASE__URL and ANY_SDD_UI_SESSION_KEY.
+database:
+  driver: postgres
+  url: postgres://anysdd:CHANGE_ME@db.example.com:5432/anysdd?sslmode=require
+server:
+  listen: 0.0.0.0:8080
+  roles: [api, mcp, ui]
+  public_url: https://sdd.example.com
+auth:
+  oidc:
+    issuer: https://id.example.com/realms/main
+    audience: any-sdd
+    client_id: any-sdd-ui
+  claims:
+    groups: groups
+    groups_map:
+      eng-leads: sdd-approvers
+tenancy:
+  tenants:
+    - name: platform
+      groups: [platform-team, sdd-approvers]
+      access:
+        readers: [platform-team]
+        writers: [platform-team]
+        approvers: [sdd-approvers]
+        admins: [sdd-admins]
+    - name: data
+      groups: [data-team]
+      access:
+        readers: [data-team]
+        writers: [data-team]
+        approvers: [data-team]
+ui:
+  session_key: ${ANY_SDD_UI_SESSION_KEY}

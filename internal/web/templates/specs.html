@@ -1,0 +1,20 @@
+{{template "head" .}}
+<div class="ed-head"><h1>Specs</h1><div class="push"><a class="btn primary" href="/specs/new">New spec</a></div></div>
+<form method="get" action="/specs" hx-get="/specs" hx-target="#specs" hx-push-url="true" hx-trigger="change, submit">
+<input type="hidden" name="filtered" value="1">
+<fieldset class="chips"><legend>Status</legend>
+{{range .StatusOpts}}<label class="chip"><input type="checkbox" name="status" value="{{.Value}}"{{if .On}} checked{{end}}>{{statusIcon .Value .Value}}{{.Value}}</label>
+{{end}}</fieldset>
+<label>Label <input type="text" name="label" value="{{.Label}}"></label>
+<button type="submit">Filter</button>
+</form>
+{{template "specrows" .}}
+{{template "foot" .}}
+{{define "specrows"}}<div id="specs">
+{{if .Specs}}<table>
+<tr><th>Name</th><th>Title</th><th>Status</th><th>Progress</th></tr>
+{{range .Specs}}<tr><td class="mono"><span class="si-cell">{{specIcon .Spec}}<a href="{{specURL .Spec.Name}}">{{.Spec.Name}}</a></span></td><td>{{.Spec.Title}}</td><td><span class="badge {{.Spec.Status}}">{{.Spec.Status}}</span>{{if .Blocked}} <span class="badge blocked">blocked</span>{{end}}</td><td><progress max="100" value="{{.Progress.Percent}}"></progress> <span class="muted">{{.Progress.Percent}}%</span></td></tr>
+{{end}}</table>
+{{else}}<p class="muted">No specs match.</p>{{end}}
+<p class="muted">{{if .Hidden}}{{.Hidden}} spec{{if ne .Hidden 1}}s{{end}} hidden by the status filter. {{end}}{{if .Default}}Default view: active and blocked specs.{{else}}<a href="/specs{{with .Label}}?label={{urlquery .}}{{end}}">Reset to default</a>{{end}}</p>
+</div>{{end}}

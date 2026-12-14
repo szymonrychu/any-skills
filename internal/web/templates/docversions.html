@@ -1,0 +1,7 @@
+{{template "head" .}}
+<h1>{{.Spec}} {{.Kind}} versions</h1>
+<table>
+<tr><th>Version</th><th>Note</th><th>Author</th><th>Time</th></tr>
+{{$spec := .Spec}}{{range .Versions}}<tr><td><a href="{{docURL $spec .Kind .Version}}">v{{.Version}}</a></td><td>{{.Note}}</td><td>{{.CreatedBy}}</td><td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td></tr>
+{{else}}<tr><td colspan="4" class="muted">no versions</td></tr>{{end}}</table>
+{{template "foot" .}}
