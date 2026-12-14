@@ -1,0 +1,152 @@
+package skillmd
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
+
+	"github.com/szymonrychu/any-skills/internal/skills"
+)
+
+// Ref is one skill reference in card text: [[skill:NAME]] as written, or
+// [[skill:@ID]] as stored. Start and Stop are byte offsets in the text, Stop
+// exclusive. Exactly one of Name and ID is set.
+type Ref struct {
+	Start, Stop int
+	Name        string
+	ID          skills.SkillID
+}
+
+const (
+	refOpen        = "[[skill:"
+	refClose       = "]]"
+	refPriority    = 150 // before links (200), so a reference is not read as a link
+	refNameHelp    = "use lowercase letters, digits and single hyphens"
+	refInvalidName = "%q is not a skill name: " + refNameHelp
+)
+
+// refNode is the AST node of one reference. bad is the text of a reference
+// whose name is not valid.
+type refNode struct {
+	ast.BaseInline
+	ref Ref
+	bad string
+}
+
+var refKind = ast.NewNodeKind("SkillRef")
+
+func (n *refNode) Kind() ast.NodeKind { return refKind }
+func (n *refNode) Dump(source []byte, level int) {
+	ast.DumpHelper(n, source, level, nil, nil)
+}
+
+// refParser is the inline parser on "[" that recognises references.
+type refParser struct{}
+
+func (refParser) Trigger() []byte { return []byte{'['} }
+
+func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
+	line, seg := block.PeekLine()
+	if !strings.HasPrefix(string(line), refOpen) {
+		return nil
+	}
+	rest := string(line[len(refOpen):])
+	end := strings.IndexByte(rest, ']')
+	if end < 0 || !strings.HasPrefix(rest[end:], refClose) {
+		return nil
+	}
+	body := rest[:end]
+	total := len(refOpen) + end + len(refClose)
+	n := &refNode{ref: Ref{Start: seg.Start, Stop: seg.Start + total}}
+	switch {
+	case strings.HasPrefix(body, "@"):
+		id, err := strconv.ParseInt(body[1:], 10, 64)
+		if err != nil || id <= 0 || body[1] == '+' || body[1] == '0' {
+			n.bad = string(line[:total])
+		} else {
+			n.ref.ID = skills.SkillID(id)
+		}
+	case skills.ValidName(body):
+		n.ref.Name = body
+	default:
+		n.bad = string(line[:total])
+	}
+	block.Advance(total)
+	return n
+}
+
+var refMarkdown = goldmark.New(goldmark.WithParserOptions(
+	parser.WithInlineParsers(util.Prioritized(refParser{}, refPriority)),
+))
+
+// refScan finds every reference outside code, in text order, and the first
+// invalid one as an error.
+func refScan(src string) ([]Ref, error) {
+	if !strings.Contains(src, refOpen) {
+		return nil, nil
+	}
+	b := []byte(src)
+	doc := refMarkdown.Parser().Parse(text.NewReader(b))
+	var refs []Ref
+	var err error
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if r, ok := n.(*refNode); ok && entering {
+			if r.bad != "" {
+				err = fmt.Errorf("%w: "+refInvalidName, skills.ErrInvalid, r.bad)
+				return ast.WalkStop, nil
+			}
+			refs = append(refs, r.ref)
+		}
+		return ast.WalkContinue, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return refs, nil
+}
+
+// FindRefs returns the references in card text, in both forms, outside code,
+// raw HTML and autolinks. A reference with an invalid name is ErrInvalid.
+func FindRefs(src string) ([]Ref, error) { return refScan(src) }
+
+// FindUserRefs is FindRefs for text a person or an agent wrote: the stored
+// form [[skill:@ID]] is not a name there and is ErrInvalid.
+func FindUserRefs(src string) ([]Ref, error) {
+	refs, err := refScan(src)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range refs {
+		if r.ID != 0 {
+			return nil, fmt.Errorf("%w: "+refInvalidName, skills.ErrInvalid, src[r.Start:r.Stop])
+		}
+	}
+	return refs, nil
+}
+
+// ReplaceRefs returns src with every reference replaced by f(ref). Text that
+// holds no reference is returned unchanged.
+func ReplaceRefs(src string, f func(Ref) string) (string, error) {
+	refs, err := refScan(src)
+	if err != nil {
+		return "", err
+	}
+	if len(refs) == 0 {
+		return src, nil
+	}
+	var b strings.Builder
+	last := 0
+	for _, r := range refs {
+		b.WriteString(src[last:r.Start])
+		b.WriteString(f(r))
+		last = r.Stop
+	}
+	b.WriteString(src[last:])
+	return b.String(), nil
+}
