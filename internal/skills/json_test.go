@@ -2,6 +2,7 @@ package skills
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -118,9 +119,6 @@ func TestWireTypesSurviveJSON(t *testing.T) {
 			if err := json.Unmarshal(data, out.Interface()); err != nil {
 				t.Fatal(err)
 			}
-			if typ == reflect.TypeFor[SubjectError]() {
-				return // Err is not carried
-			}
 			if !reflect.DeepEqual(in.Interface(), out.Interface()) {
 				t.Errorf("changed by JSON:\n in  %+v\n out %+v\n json %s", in.Elem(), out.Elem(), data)
 			}
@@ -142,7 +140,7 @@ func TestJSONNames(t *testing.T) {
 			}
 		}
 	}
-	check(SkillSummary{}, "name", "description", "trigger", "category", "version", "manual_only", "published_at", "published_by")
+	check(SkillSummary{}, "name", "description", "trigger", "category", "version", "manual_only", "published_by")
 	check(Draft{}, "name", "rev", "draft_rev", "header", "cards", "files", "mentions", "mentioned_by", "trigger")
 	check(SkillDoc{}, "markdown", "files", "mentions", "note", "name")
 	check(File{}, "path", "size", "executable", "content")
@@ -155,5 +153,51 @@ func TestJSONNames(t *testing.T) {
 	data, _ := json.Marshal(Source{Repo: "o/r", SHA: "abc", Path: "p"})
 	if !strings.Contains(string(data), `"url":"https://github.com/o/r/tree/abc/p"`) {
 		t.Errorf("source json: %s", data)
+	}
+}
+
+func TestSubjectErrorKeepsItsKindThroughJSON(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		kind string
+	}{{NotFound("skill x"), "not_found"}, {Exists("skill y"), "exists"}} {
+		data, err := json.Marshal(tc.err)
+		if err != nil || !strings.Contains(string(data), `"kind":"`+tc.kind+`"`) {
+			t.Fatalf("%s (%v)", data, err)
+		}
+		var got SubjectError
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		sentinel := ErrNotFound
+		if tc.kind == "exists" {
+			sentinel = ErrExists
+		}
+		if !errors.Is(&got, sentinel) || got.Error() != tc.err.Error() {
+			t.Errorf("decoded %q, is %v: %v", got.Error(), sentinel, errors.Is(&got, sentinel))
+		}
+	}
+}
+
+func TestSubjectErrorWithoutSentinelIsSafe(t *testing.T) {
+	if got := (&SubjectError{Subject: "skill x"}).Error(); got != "skill x" {
+		t.Errorf("Error() = %q", got)
+	}
+	var e SubjectError
+	if err := json.Unmarshal([]byte(`{"kind":"other","subject":"s"}`), &e); err != nil || e.Error() != "s" || e.Unwrap() != nil {
+		t.Errorf("decoded %v (%v)", e, err)
+	}
+}
+
+func TestSourceURLEscapesSegments(t *testing.T) {
+	got := Source{Repo: "o/r", SHA: "abc", Path: "my skills/a#b?c%d"}.URL()
+	if want := "https://github.com/o/r/tree/abc/my%20skills/a%23b%3Fc%25d"; got != want {
+		t.Errorf("URL() = %q, want %q", got, want)
+	}
+}
+
+func TestZeroPublishedAtIsLeftOut(t *testing.T) {
+	if data, _ := json.Marshal(SkillSummary{}); strings.Contains(string(data), "published_at") {
+		t.Errorf("zero time written: %s", data)
 	}
 }

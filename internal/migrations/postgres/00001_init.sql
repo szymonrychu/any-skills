@@ -35,7 +35,7 @@ CREATE TABLE skills (
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, category_id) REFERENCES categories (tenant_id, id),
     CHECK (deleted_at IS NOT NULL OR category_id IS NOT NULL),
-    CHECK ((source_repo IS NULL) = (source_digest IS NULL))
+    CHECK ((source_repo IS NULL) = (source_path IS NULL) AND (source_repo IS NULL) = (source_digest IS NULL))
 );
 
 -- Names and sources are free again once a skill is soft-deleted.
@@ -164,5 +164,10 @@ CREATE TABLE events (
 );
 
 CREATE INDEX events_tenant_seq ON events (tenant_id, seq);
+CREATE INDEX events_skill_seq ON events (tenant_id, skill_id, seq);
+CREATE INDEX skills_category ON skills (tenant_id, category_id);
+CREATE INDEX draft_mentions_skill ON draft_mentions (tenant_id, skill_id);
+CREATE INDEX draft_files_blob ON draft_files (tenant_id, sha256);
+CREATE INDEX version_files_blob ON version_files (tenant_id, sha256);
 CREATE INDEX draft_mentions_target ON draft_mentions (tenant_id, target_id);
 CREATE INDEX published_mentions_target ON published_mentions (tenant_id, target_id);
