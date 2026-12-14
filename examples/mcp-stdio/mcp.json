@@ -1,0 +1,1 @@
+{"mcpServers": {"any-skills": {"command": "any-skills", "args": ["mcp", "--config", "/absolute/path/to/.any-skills/config.yaml"]}}}

@@ -1,0 +1,4 @@
+{{template "head" .}}
+<h1>any-skills</h1>
+<p>Signed in as <b>{{.Subject}}</b> in tenant <b>{{.Tenant}}</b>{{with .Roles}}, with the roles {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}{{else}}, with no role{{end}}.</p>
+{{template "foot" .}}

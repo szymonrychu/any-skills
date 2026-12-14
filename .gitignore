@@ -1,0 +1,9 @@
+/dist/
+/any-skills
+/any-skills.exe
+*.test
+*.migrate-lock
+*.db
+*.db-wal
+*.db-shm
+/THIRD_PARTY_NOTICES/

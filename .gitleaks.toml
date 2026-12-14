@@ -1,0 +1,4 @@
+title = "any-skills gitleaks config"
+
+[extend]
+useDefault = true
