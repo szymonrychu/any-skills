@@ -10,6 +10,9 @@ import (
 	"testing"
 
 	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/auth"
+	"github.com/szymonrychu/any-skills/internal/auth/authtest"
+	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/skills/skillstest"
 )
@@ -246,5 +249,39 @@ func TestLocalModeAnswersOnlyToLoopbackHosts(t *testing.T) {
 				t.Errorf("%s with Host %q = %d, want 200", path, host, code)
 			}
 		}
+	}
+}
+
+func TestAgentHeaderReachesTheService(t *testing.T) {
+	iss := authtest.New(t)
+	v, err := auth.New(t.Context(), config.Auth{
+		OIDC:         config.OIDC{Issuer: iss.URL, Audience: authtest.Audience},
+		AgentClients: map[string]string{"agent-proxy": "agents"},
+	}, config.Tenancy{DefaultTenant: "t1"}, func(p skills.Principal) skills.Principal { return p })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen skills.Principal
+	f := &skillstest.Fake{RolesFunc: func(_ context.Context, p skills.Principal) ([]skills.Role, error) {
+		seen = p
+		return nil, nil
+	}}
+	ts := httptest.NewServer(api.New(api.Options{Service: f, Auth: v.Authenticate}).Handler())
+	defer ts.Close()
+	whoami := func(token string) skills.Principal {
+		t.Helper()
+		seen = skills.Principal{}
+		code, body := request(t, "GET", ts.URL+"/api/v1/whoami", "", "", map[string]string{
+			"Authorization": "Bearer " + token, skills.AgentHeader: "implementor"})
+		if code != 200 {
+			t.Fatalf("whoami = %d %s", code, body)
+		}
+		return seen
+	}
+	if p := whoami(iss.Token(t, map[string]any{"azp": "agent-proxy", "preferred_username": "someone"})); p.Agent != "implementor" || !p.AgentClient || p.Name != "agents" {
+		t.Errorf("listed client: Agent %q AgentClient %v Name %q, want implementor, true, agents", p.Agent, p.AgentClient, p.Name)
+	}
+	if p := whoami(iss.Token(t, map[string]any{"azp": "reviewer", "preferred_username": "reviewer"})); p.Agent != "" || p.AgentClient || p.Name != "reviewer" {
+		t.Errorf("ordinary login: Agent %q AgentClient %v Name %q, want none and reviewer", p.Agent, p.AgentClient, p.Name)
 	}
 }
