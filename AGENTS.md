@@ -1,30 +1,30 @@
 # any-skills agent instructions
 
-Single Go binary: CLI, MCP server (stdio and streamable HTTP), HTTP API and web UI for spec-driven development (specs, versioned documents, tasks, guarded status transitions, approvals, a deliverable graph).
+Single Go binary: CLI, MCP server (stdio and streamable HTTP), HTTP API and web UI for skills for AI agents. Today it is the service skeleton (principals, roles, tenants, backup); the skills domain is added on top of it.
 Read `MEMORY.md` (decisions, with dates and reasons) before working. `ROADMAP.md` is human-owned: do not edit it.
 
 ## Layout
 
-All packages are under `internal/` except `cmd/`. Packages marked (planned) arrive in later steps of S-296.
+All packages are under `internal/` except `cmd/` and `tools/`.
 
 - `cmd/any-skills`: main; maps errors to exit codes (78 config, 1 runtime, 2 usage)
-- `internal/cli`: cobra commands; data commands call `skills.Service`
+- `internal/cli`: cobra commands (serve, mcp, login, logout, whoami, migrate, config, admin, version); data commands call `skills.Service`
 - `internal/config`: typed config, loaders, validation
-- `internal/skills`: the `Service` interface (the one seam every frontend uses) and domain types
-- `internal/engine`: local `Service` implementation
+- `internal/skills`: the `Service` interface (the one seam every frontend uses), `Principal`, roles and the error sentinels
+- `internal/engine`: local `Service` implementation (access, tenants, admin backup)
 - `internal/migrations`: goose migrations for SQLite and Postgres
-- `internal/backup`: the admin backup archive format (copied from any-rag)
+- `internal/backup`: the admin backup archive format
 - `internal/store`: persistence (SQLite and Postgres)
 - `internal/api`: HTTP API over skills.Service (routes, health, readiness, server lifecycle)
 - `internal/auth`: OIDC bearer verifier and tenants from groups
 - `internal/client`: remote `skills.Service` over the HTTP API
 - `internal/login`: CLI login (browser PKCE, device grant) and the token cache
-- `internal/mcpserver`, `internal/skills`: MCP server and skill installer
-- `internal/ragpush`: render specs to Markdown and push them to any-rag (cursor on the engine)
-- `internal/web`: web UI
+- `internal/mcpserver`: MCP server over skills.Service
+- `internal/web`: web UI (login, tenant switch, layout, home)
 - `internal/version`: build info injected via ldflags
+- `tools/gendocs`: generates `docs/reference`
 
-Dependency direction: `cli`, `api`, `mcpserver` and `web` depend on `skills` (plus `config` and `auth`); `engine` and `client` implement `skills.Service`. Nothing outside `engine` imports `store`, except the `migrate` CLI command, which imports it only to open and migrate. The one other exception is `cli`, which imports `engine` only in data.go's `openService` (local mode), serve.go and admin.go (the admin backup commands, local only, like any-rag's).
+Dependency direction: `cli`, `api`, `mcpserver` and `web` depend on `skills` (plus `config` and `auth`); `engine` and `client` implement `skills.Service`. Nothing outside `engine` imports `store`, except the `migrate` CLI command, which imports it only to open and migrate. The one other exception is `cli`, which imports `engine` only in data.go's `openService` (local mode), serve.go and admin.go (the admin backup commands, local only).
 
 ## Commands
 
@@ -41,7 +41,7 @@ Build with `CGO_ENABLED=0`. No Docker daemon is assumed locally: container-backe
 ## Conventions
 
 - TDD; test observable behaviour only, one test per behaviour, table-driven variants. No config-shape tests.
-- No coupling to any orchestrator, cluster or other any-* internals (any-rag is reached only through its HTTP API); use example.com in examples.
+- No coupling to any orchestrator, cluster or other any-* internals; use example.com in examples.
 - No em dashes, smart quotes, arrows or decorative Unicode. Plain hyphens and straight quotes.
 - Conventional commit titles. Update `CHANGELOG.md` under `## Unreleased` and `MEMORY.md` for non-obvious decisions.
 - Before each commit: `gitleaks git --pre-commit --staged --redact --no-banner`. Never skip hooks.
