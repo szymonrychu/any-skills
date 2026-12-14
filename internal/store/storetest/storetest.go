@@ -162,7 +162,9 @@ func (p *pair) commitWhenBlocked(t *testing.T) error {
 	t.Helper()
 	if err := waitForLockWaiter(t.Context()); err != nil {
 		close(p.release)
-		_ = <-p.done
+		if err := <-p.done; err != nil {
+			t.Log(err)
+		}
 		t.Fatal(err)
 	}
 	close(p.release)
