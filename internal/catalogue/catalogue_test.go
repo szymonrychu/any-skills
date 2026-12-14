@@ -40,14 +40,14 @@ func TestInstructions(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 
-	if got, want := Instructions(nil, 2048), rule+"\nThere are no skills yet."; got != want {
+	if got, want := Instructions(nil, 2048), rule+"\n\nThere are no skills yet."; got != want {
 		t.Errorf("empty: %q", got)
 	}
 	onlyManual := []skills.SkillSummary{{Name: "m", Category: "c", Trigger: "t", ManualOnly: true}}
-	if got, want := Instructions(onlyManual, 2048), rule+"\nThere are no skills yet."; got != want {
+	if got, want := Instructions(onlyManual, 2048), rule+"\n\nThere are no skills yet."; got != want {
 		t.Errorf("only manual: %q", got)
 	}
-	if got, want := Fallback(), rule+"\nUse skill_list to see the skills."; got != want {
+	if got, want := Fallback(), rule+"\n\nUse skill_list to see the skills."; got != want {
 		t.Errorf("fallback: %q", got)
 	}
 }
@@ -67,6 +67,29 @@ func TestInstructionsOverflowBlock(t *testing.T) {
 	all := Instructions(list, 4096)
 	if strings.Contains(all, "more") || !strings.HasSuffix(all, "b3: "+long) {
 		t.Errorf("limit 4096:\n%s", all)
+	}
+}
+
+func TestInstructionsManualOnlyWithOverflow(t *testing.T) {
+	long := strings.Repeat("x", 120)
+	list := []skills.SkillSummary{
+		sk("a", "a1", long), sk("a", "a2", long), sk("a", "a3", long),
+		sk("b", "b1", long), sk("b", "b2", long), sk("b", "b3", long),
+	}
+	for i := 0; i < 5; i++ {
+		m := sk("a", fmt.Sprintf("manual-%d", i), long)
+		m.ManualOnly = true
+		list = append(list, m)
+	}
+	m := sk("b", "manual-b", long)
+	m.ManualOnly = true
+	list = append(list, m)
+	got := Instructions(list, 512)
+	if strings.Contains(got, "manual") {
+		t.Errorf("manual-only skill shown:\n%s", got)
+	}
+	if strings.Count(got, "2 more, use skill_list") != 2 || strings.Contains(got, "7 more") || strings.Contains(got, "3 more") {
+		t.Errorf("manual-only skills were counted:\n%s", got)
 	}
 }
 

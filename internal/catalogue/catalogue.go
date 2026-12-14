@@ -24,7 +24,7 @@ const (
 )
 
 // Fallback is the instructions text when the list of skills cannot be read.
-func Fallback() string { return ruleText + "\n" + unreadable }
+func Fallback() string { return ruleText + "\n\n" + unreadable }
 
 type category struct {
 	name   string
@@ -55,7 +55,7 @@ func Instructions(list []skills.SkillSummary, limit int) string {
 
 	cats := group(list)
 	if len(cats) == 0 {
-		return ruleText + "\n" + noSkills
+		return ruleText + "\n\n" + noSkills
 	}
 
 	// Categories that fit as "name: N more" lines, with the closing line when
