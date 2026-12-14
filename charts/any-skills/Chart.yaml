@@ -1,6 +1,6 @@
 apiVersion: v2
 name: any-skills
-description: "Spec-driven development store, one any-skills service (HTTP API and MCP) on SQLite or an external Postgres"
+description: "Skills for AI agents: one any-skills service (HTTP API, MCP and web UI) on SQLite or an external Postgres"
 type: application
 version: 0.0.0
 appVersion: "0.1.0"
