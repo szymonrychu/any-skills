@@ -1,0 +1,162 @@
+package skills
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// SubjectError is a sentinel (ErrNotFound or ErrExists) naming the entity the
+// caller asked for, such as "skill git-workflow". The subject comes from the
+// caller's own input, so frontends may show it where they hide other wrapped
+// detail.
+type SubjectError struct {
+	Err     error
+	Subject string
+}
+
+func (e *SubjectError) Error() string { return e.Err.Error() + ": " + e.Subject }
+func (e *SubjectError) Unwrap() error { return e.Err }
+
+// NotFound is ErrNotFound naming the missing entity.
+func NotFound(format string, args ...any) error {
+	return &SubjectError{Err: ErrNotFound, Subject: fmt.Sprintf(format, args...)}
+}
+
+// Exists is ErrExists naming the taken entity.
+func Exists(format string, args ...any) error {
+	return &SubjectError{Err: ErrExists, Subject: fmt.Sprintf(format, args...)}
+}
+
+// Sentinel errors; wrap with fmt.Errorf("%w: detail", ErrX) and test with errors.Is.
+var (
+	ErrNotFound        = errors.New("not found")
+	ErrExists          = errors.New("already exists")
+	ErrInvalid         = errors.New("invalid input")
+	ErrForbidden       = errors.New("forbidden")
+	ErrConflict        = errors.New("conflict")
+	ErrUnauthenticated = errors.New("unauthenticated")
+	ErrNotImplemented  = errors.New("not implemented yet")
+)
+
+// Unauthenticated is an ErrUnauthenticated carrying a reason.
+type Unauthenticated struct{ Reason string }
+
+func (u *Unauthenticated) Error() string { return "unauthenticated: " + u.Reason }
+
+// Is reports whether target is ErrUnauthenticated.
+func (u *Unauthenticated) Is(target error) bool { return target == ErrUnauthenticated }
+
+// MentionedError refuses deleting Skill because By still mention it. Its text
+// is fixed (C7) and shown as it is by every frontend. It is an ErrConflict.
+type MentionedError struct {
+	Skill string
+	By    []Mention
+}
+
+func (e *MentionedError) Error() string {
+	return e.Skill + " cannot be deleted: it is mentioned by " + mentionList(e.By)
+}
+
+// Is reports whether target is ErrConflict.
+func (e *MentionedError) Is(target error) bool { return target == ErrConflict }
+
+// mentionList names the mentioning skills by name, each with its places in one
+// bracket, joined by ", " and a last " and ".
+func mentionList(by []Mention) string {
+	places := map[string][]string{}
+	var names []string
+	for _, m := range by {
+		if _, ok := places[m.Skill]; !ok {
+			names = append(names, m.Skill)
+		}
+		place := "card " + m.CardTitle
+		if m.Version > 0 {
+			place = "published version " + strconv.Itoa(m.Version)
+		}
+		if !slices.Contains(places[m.Skill], place) {
+			places[m.Skill] = append(places[m.Skill], place)
+		}
+	}
+	sort.Strings(names)
+	items := make([]string, len(names))
+	for i, n := range names {
+		items[i] = n + " (" + strings.Join(places[n], ", ") + ")"
+	}
+	return joinAnd(items)
+}
+
+// joinAnd joins items with ", " and a last " and ".
+func joinAnd(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// StaleError refuses a change based on an old revision and carries the current
+// text, so the caller can merge and try again. It is an ErrConflict.
+//
+// What is the whole subject of the sentence: "card 41", "the draft of release",
+// or the name of a skill or category. A What that starts with "card " is a
+// card: Title and Text are its current heading and body. One that starts with
+// "the draft of " is a draft: Text is the whole SKILL.md. Any other is a skill
+// or category: Text is what it holds now, after "Now: ".
+type StaleError struct {
+	What        string
+	Got, Now    int
+	Title, Text string
+}
+
+func (e *StaleError) Error() string {
+	head := fmt.Sprintf("%s changed since revision %d (now %d), so nothing was saved.", e.What, e.Got, e.Now)
+	switch {
+	case strings.HasPrefix(e.What, "card "):
+		return head + " Current text:\n\n# " + e.Title + "\n\n" + e.Text
+	case strings.HasPrefix(e.What, "the draft of "):
+		return head + " Current text:\n\n" + e.Text
+	}
+	return head + " Now: " + e.Text
+}
+
+// Is reports whether target is ErrConflict.
+func (e *StaleError) Is(target error) bool { return target == ErrConflict }
+
+// UnknownSkillError is a reference or call naming a skill the caller's tenant
+// does not have. Valid lists the names that exist. It is an ErrNotFound.
+type UnknownSkillError struct {
+	Name  string
+	Valid []string
+}
+
+func (e *UnknownSkillError) Error() string {
+	if len(e.Valid) == 0 {
+		return fmt.Sprintf("no skill is named %q; there are no skills yet", e.Name)
+	}
+	valid := slices.Clone(e.Valid)
+	sort.Strings(valid)
+	return fmt.Sprintf("no skill is named %q; valid names: %s", e.Name, strings.Join(valid, ", "))
+}
+
+// Is reports whether target is ErrNotFound.
+func (e *UnknownSkillError) Is(target error) bool { return target == ErrNotFound }
+
+// CheckError is a refused publish: the check found Findings. It is an ErrInvalid.
+type CheckError struct{ Findings []Finding }
+
+func (e *CheckError) Error() string {
+	parts := make([]string, len(e.Findings))
+	for i, f := range e.Findings {
+		parts[i] = f.File + ": " + f.Kind
+		if f.Line > 0 {
+			parts[i] = f.File + " line " + strconv.Itoa(f.Line) + ": " + f.Kind
+		}
+	}
+	return "not published: " + strings.Join(parts, "; ") + ". Remove it, or ask an admin to publish it in the web UI"
+}
+
+// Is reports whether target is ErrInvalid.
+func (e *CheckError) Is(target error) bool { return target == ErrInvalid }

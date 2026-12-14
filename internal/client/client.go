@@ -33,6 +33,8 @@ const (
 
 // Service is an skills.Service backed by a remote instance.
 type Service struct {
+	skills.Unimplemented // until the client implements every method
+
 	base   string // base URL without a trailing slash
 	token  string
 	hc     *http.Client
