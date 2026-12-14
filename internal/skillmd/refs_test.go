@@ -2,8 +2,10 @@ package skillmd
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -167,5 +169,39 @@ func TestRefsRefuseInvalidName(t *testing.T) {
 		if refs, err := FindRefs(text); err != nil || len(refs) != 0 {
 			t.Errorf("FindRefs(%q) = %+v, %v; want nothing", text, refs, err)
 		}
+	}
+}
+
+func refTime(t *testing.T, text string) time.Duration {
+	t.Helper()
+	best := time.Duration(1 << 62)
+	for i := 0; i < 5; i++ {
+		runtime.GC()
+		start := time.Now()
+		if _, err := FindRefs(text); err != nil {
+			t.Fatal(err)
+		}
+		best = min(best, time.Since(start))
+	}
+	return best
+}
+
+// TestFindRefsLinear compares the time of 128 KiB and 1 MiB on one long line: a
+// quadratic parser takes 64 times longer, a linear one about 8 times.
+func TestFindRefsLinear(t *testing.T) {
+	for name, unit := range map[string]string{
+		"closed":   "[[skill:a]] ",
+		"unclosed": "[[skill:a ",
+		"brackets": "[[skill:",
+		"long":     "[[skill:" + strings.Repeat("a", 300),
+	} {
+		t.Run(name, func(t *testing.T) {
+			small := strings.Repeat(unit, (128<<10)/len(unit))
+			big := strings.Repeat(unit, (1<<20)/len(unit))
+			ts, tb := refTime(t, small), refTime(t, big)
+			if tb > 30*max(ts, time.Millisecond) {
+				t.Errorf("128 KiB took %v, 1 MiB took %v: not linear", ts, tb)
+			}
+		})
 	}
 }

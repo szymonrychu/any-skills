@@ -40,14 +40,14 @@ func TestInstructions(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 
-	if got, want := Instructions(nil, 2048), rule+"\n\nThere are no skills yet."; got != want {
+	if got, want := Instructions(nil, 2048), rule+"\nThere are no skills yet."; got != want {
 		t.Errorf("empty: %q", got)
 	}
 	onlyManual := []skills.SkillSummary{{Name: "m", Category: "c", Trigger: "t", ManualOnly: true}}
-	if got, want := Instructions(onlyManual, 2048), rule+"\n\nThere are no skills yet."; got != want {
+	if got, want := Instructions(onlyManual, 2048), rule+"\nThere are no skills yet."; got != want {
 		t.Errorf("only manual: %q", got)
 	}
-	if got, want := Fallback(), rule+"\n\nUse skill_list to see the skills."; got != want {
+	if got, want := Fallback(), rule+"\nUse skill_list to see the skills."; got != want {
 		t.Errorf("fallback: %q", got)
 	}
 }
@@ -90,6 +90,13 @@ func TestInstructionsManualOnlyWithOverflow(t *testing.T) {
 	}
 	if strings.Count(got, "2 more, use skill_list") != 2 || strings.Contains(got, "7 more") || strings.Contains(got, "3 more") {
 		t.Errorf("manual-only skills were counted:\n%s", got)
+	}
+}
+
+func TestInstructionsSkillWithoutLine(t *testing.T) {
+	got := Instructions([]skills.SkillSummary{{Name: "bare", Category: "c"}}, 2048)
+	if !strings.HasSuffix(got, "c:\nbare") {
+		t.Errorf("got %q", got)
 	}
 }
 

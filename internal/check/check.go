@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -19,6 +20,9 @@ type pattern struct {
 	// group, when above 0, is the capture group whose entropy must reach minBits.
 	group   int
 	minBits float64
+	// keyGroup, when above 0, is the capture group holding the key, which must
+	// pass isSecretKey.
+	keyGroup int
 }
 
 const secretValueMinBits = 3.5
@@ -36,8 +40,8 @@ var patterns = []pattern{
 	{kind: "JWT", re: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
 	{kind: "age key", re: regexp.MustCompile(`\bAGE-SECRET-KEY-1[0-9A-Z]{50,}`)},
 	{kind: "password in URL", re: regexp.MustCompile(`[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]{6,}@`)},
-	{kind: "secret value", group: 2, minBits: secretValueMinBits,
-		re: regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api[_-]?key)\b["']?\s*[:=]\s*["']?([A-Za-z0-9+/_=-]{16,})`)},
+	{kind: "secret value", group: 2, minBits: secretValueMinBits, keyGroup: 1,
+		re: regexp.MustCompile(`([A-Za-z][A-Za-z0-9_-]*)["']?\s*[:=]\s*["']?([A-Za-z0-9+/_=-]{16,})`)},
 }
 
 // Scan checks one file and returns what it found: file, line and kind, never
@@ -56,6 +60,9 @@ func Scan(file string, text []byte) []skills.Finding {
 	for i, line := range strings.Split(string(text), "\n") {
 		for _, p := range patterns {
 			for _, m := range p.re.FindAllStringSubmatch(line, -1) {
+				if p.keyGroup > 0 && !isSecretKey(m[p.keyGroup]) {
+					continue
+				}
 				if p.group > 0 && entropy(m[p.group]) < p.minBits {
 					continue
 				}
@@ -86,6 +93,7 @@ func scanHidden(s string, add func(line int, kind string)) {
 		case !hidden(r):
 		case r == 0xFEFF && i == 0:
 		case r == 0x200D && isEmojiPart(prev) && isEmoji(next):
+		case (r == 0x200C || r == 0x200D) && joinerScript(prev) && joinerScript(next):
 		default:
 			add(line, fmt.Sprintf("hidden character U+%04X", r))
 		}
@@ -115,6 +123,16 @@ func hidden(r rune) bool {
 		(r >= 0xE0100 && r <= 0xE01EF)
 }
 
+// joinerScripts are the scripts that write words with a zero width joiner or
+// non-joiner: Arabic (Persian, Urdu) and the Indic scripts.
+var joinerScripts = []*unicode.RangeTable{
+	unicode.Arabic, unicode.Syriac, unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati,
+	unicode.Oriya, unicode.Tamil, unicode.Telugu, unicode.Kannada, unicode.Malayalam, unicode.Sinhala,
+}
+
+// joinerScript reports whether r is a letter or mark of a joiner script.
+func joinerScript(r rune) bool { return unicode.IsOneOf(joinerScripts, r) }
+
 // isEmoji reports whether r is a pictograph a joiner may connect.
 func isEmoji(r rune) bool {
 	return (r >= 0x1F000 && r <= 0x1FAFF) ||
@@ -128,6 +146,36 @@ func isEmoji(r rune) bool {
 
 // isEmojiPart is isEmoji or the variation selector that follows an emoji.
 func isEmojiPart(r rune) bool { return r == 0xFE0F || isEmoji(r) }
+
+// isSecretKey reports whether the identifier has a password, passwd, secret,
+// token or api key part. Parts are split at _ and -, and at camelCase
+// boundaries, so client_secret, DB_PASSWORD and accessToken are keys while
+// tokenizer, tokens, secretary and max_tokens are not.
+func isSecretKey(id string) bool {
+	var parts []string
+	for _, chunk := range strings.FieldsFunc(id, func(r rune) bool { return r == '_' || r == '-' }) {
+		start := 0
+		rs := []rune(chunk)
+		for i := 1; i < len(rs); i++ {
+			if unicode.IsUpper(rs[i]) && unicode.IsLower(rs[i-1]) {
+				parts = append(parts, strings.ToLower(string(rs[start:i])))
+				start = i
+			}
+		}
+		parts = append(parts, strings.ToLower(string(rs[start:])))
+	}
+	for i, p := range parts {
+		switch p {
+		case "password", "passwd", "secret", "token", "apikey":
+			return true
+		case "api":
+			if i+1 < len(parts) && parts[i+1] == "key" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // entropy is the Shannon entropy of s in bits per character.
 func entropy(s string) float64 {

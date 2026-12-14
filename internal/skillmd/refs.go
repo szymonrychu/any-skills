@@ -1,6 +1,7 @@
 package skillmd
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -24,8 +25,11 @@ type Ref struct {
 }
 
 const (
-	refOpen        = "[[skill:"
-	refClose       = "]]"
+	refOpen  = "[[skill:"
+	refClose = "]]"
+	// refMaxBody bounds the text between the brackets that is still read as a
+	// reference, so a name that is far too long is refused only up to here.
+	refMaxBody     = 128
 	refPriority    = 150 // before links (200), so a reference is not read as a link
 	refNameHelp    = "use lowercase letters, digits and single hyphens"
 	refInvalidName = "%q is not a skill name: " + refNameHelp
@@ -53,16 +57,19 @@ func (refParser) Trigger() []byte { return []byte{'['} }
 
 func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
 	line, seg := block.PeekLine()
-	if !strings.HasPrefix(string(line), refOpen) {
+	if !bytes.HasPrefix(line, refOpenB) {
 		return nil
 	}
-	rest := string(line[len(refOpen):])
-	end := strings.IndexByte(rest, ']')
-	if end < 0 || !strings.HasPrefix(rest[end:], refClose) {
+	// The search for the closing brackets is bounded, so many unclosed
+	// openers stay linear in the length of the line.
+	rest := line[len(refOpenB):]
+	window := rest[:min(len(rest), refMaxBody+1)]
+	end := bytes.IndexByte(window, ']')
+	if end < 0 || !bytes.HasPrefix(rest[end:], refCloseB) {
 		return nil
 	}
-	body := rest[:end]
-	total := len(refOpen) + end + len(refClose)
+	body := string(rest[:end])
+	total := len(refOpenB) + end + len(refCloseB)
 	n := &refNode{ref: Ref{Start: seg.Start, Stop: seg.Start + total}}
 	switch {
 	case strings.HasPrefix(body, "@"):
@@ -80,6 +87,11 @@ func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node
 	block.Advance(total)
 	return n
 }
+
+var (
+	refOpenB  = []byte(refOpen)
+	refCloseB = []byte(refClose)
+)
 
 var refMarkdown = goldmark.New(goldmark.WithParserOptions(
 	parser.WithInlineParsers(util.Prioritized(refParser{}, refPriority)),

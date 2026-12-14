@@ -178,3 +178,43 @@ func TestScanLinesAndOneFindingPerKind(t *testing.T) {
 		t.Error("empty kind")
 	}
 }
+
+func TestScanSecretKeyNames(t *testing.T) {
+	hits := []string{
+		"client_secret", "secret_key", "aws_secret_access_key", "DB_PASSWORD", "accessToken", "apiKey",
+		"api-key", "api_key", "APIKEY", "db-passwd", "auth.token", "github_token", "SECRET", "Password",
+	}
+	misses := []string{"tokenizer", "tokens", "secretary", "max_tokens", "max-tokens", "passwords", "keyboard", "apiary"}
+	for _, key := range hits {
+		for _, sep := range []string{": ", "=", " = "} {
+			if got := Scan("f", []byte(key+sep+randomish)); len(got) != 1 || got[0].Kind != "secret value" {
+				t.Errorf("%s%s: %+v", key, sep, got)
+			}
+		}
+	}
+	for _, key := range misses {
+		if got := Scan("f", []byte(key+": "+randomish)); len(got) != 0 {
+			t.Errorf("%s: %+v", key, got)
+		}
+	}
+}
+
+func TestScanJoinersInScripts(t *testing.T) {
+	ok := []string{
+		"\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", // Persian ZWNJ between Arabic letters
+		"\u0915\u094D\u200D\u0937",                         // Devanagari ZWJ after virama
+		"\u0915\u094D\u200C\u0937",                         // Devanagari ZWNJ
+		"\u0D28\u0D4D\u200D\u0D2E",                         // Malayalam chillu
+	}
+	for _, s := range ok {
+		if got := Scan("f", []byte(s)); len(got) != 0 {
+			t.Errorf("%q: %+v", s, got)
+		}
+	}
+	bad := []string{"a\u200Cb", "a\u200D\u0915", "\u0915\u200Db", "\u0915\u200B\u0937", "\u0645\u200E\u0646"}
+	for _, s := range bad {
+		if got := Scan("f", []byte(s)); len(got) != 1 {
+			t.Errorf("%q: %+v", s, got)
+		}
+	}
+}
