@@ -156,6 +156,10 @@ func statusErr(code int, b errorBody) error {
 			typed = decodeDetail[skills.UnknownSkillError](b.Detail)
 		case "check":
 			typed = decodeDetail[skills.CheckError](b.Detail)
+		case "refused":
+			if e := decodeDetail[skills.Refusal](b.Detail); e != nil && errors.Unwrap(e) != nil {
+				typed = e
+			}
 		case "subject":
 			if e := decodeDetail[skills.SubjectError](b.Detail); e != nil && errors.Unwrap(e) != nil {
 				typed = e

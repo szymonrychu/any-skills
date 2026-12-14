@@ -309,3 +309,39 @@ func TestBadFileHeadersAreRefused(t *testing.T) {
 		ts.Close()
 	}
 }
+
+func TestRefusalsSurviveTheHopWithTheirText(t *testing.T) {
+	for _, tc := range []struct {
+		kind error
+		text string
+	}{
+		{skills.ErrForbidden, "this login may read skills, not change them"},
+		{skills.ErrForbidden, "agents may import only from the repositories listed in import.agent_repos, and none is listed; ask the owner to import it in the web UI or to list it"},
+		{skills.ErrForbidden, "only an admin can bring back a deleted skill"},
+		{skills.ErrExists, `release cannot be brought back: a skill named "release" exists; give another name`},
+		{skills.ErrConflict, "tdd cannot be brought back: its source owner/repo skills/tdd now belongs to the skill tdd-2"},
+		{skills.ErrNotFound, "no such thing"},
+		{skills.ErrInvalid, "only markdown files (.md or .markdown) can be imported, not skill.zip"},
+	} {
+		f := &skillstest.Fake{UndeleteSkillFunc: func(context.Context, skills.Principal, skills.SkillID, skills.UndeleteInput) (skills.Draft, error) {
+			return skills.Draft{}, skills.Refused(tc.kind, tc.text)
+		}}
+		ts := httptest.NewServer(api.New(api.Options{Service: f, Auth: api.Local(princ)}).Handler())
+		c, _ := client.New(ts.URL, "")
+		_, err := c.UndeleteSkill(t.Context(), princ, 4, skills.UndeleteInput{})
+		if !errors.Is(err, tc.kind) || err == nil || err.Error() != tc.text {
+			t.Errorf("%v: came back as %v", tc.kind, err)
+		}
+		ts.Close()
+	}
+	// an untyped error in the old shape shows no text
+	f := &skillstest.Fake{CategoriesFunc: func(context.Context, skills.Principal) ([]skills.Category, error) {
+		return nil, fmt.Errorf("%w: pq: relation skills does not exist", skills.ErrInvalid)
+	}}
+	ts := httptest.NewServer(api.New(api.Options{Service: f, Auth: api.Local(princ)}).Handler())
+	defer ts.Close()
+	c, _ := client.New(ts.URL, "")
+	if _, err := c.Categories(t.Context(), princ); !errors.Is(err, skills.ErrInvalid) || strings.Contains(err.Error(), "pq") {
+		t.Errorf("untyped = %v", err)
+	}
+}

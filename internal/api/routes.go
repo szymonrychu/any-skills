@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/wire"
@@ -151,7 +150,7 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		if in.Name != "" && in.Name != r.PathValue("name") {
-			return nil, badRequest{"the name in the body must be the name in the path"}
+			return nil, badRequest("the name in the body must be the name in the path")
 		}
 		in.Name = r.PathValue("name")
 		if err := in.Validate(); err != nil {
@@ -223,7 +222,7 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		if err := errors.Join(notNegative("version", in.Version), notNegative("draft_rev", in.DraftRev)); err != nil {
-			return nil, badRequest{"version and draft_rev cannot be negative"}
+			return nil, badRequest("version and draft_rev cannot be negative")
 		}
 		return orNil(svc.Restore(r.Context(), p, r.PathValue("name"), in.Version, in.DraftRev))
 	})
@@ -299,7 +298,7 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		if in.Parent < 0 {
-			return nil, badRequest{"parent cannot be negative"}
+			return nil, badRequest("parent cannot be negative")
 		}
 		if err := skills.ValidateTree(in.Nodes); err != nil {
 			return nil, err
@@ -365,7 +364,7 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		if err := errors.Join(notNegative("rev", in.Rev), notNegative("offset", in.Offset)); err != nil {
-			return nil, badRequest{"rev and offset cannot be negative"}
+			return nil, badRequest("rev and offset cannot be negative")
 		}
 		v, err := svc.SplitCard(r.Context(), p, skills.CardID(id), in.Rev, in.Offset, in.Title)
 		return nonNilOr(v, err), err
@@ -479,26 +478,11 @@ type errorBody struct {
 
 // fail maps err to a status and a JSON error body. The text of an answer is
 // shown only when it is authored for the caller: the typed errors StaleError,
-// MentionedError, UnknownSkillError, CheckError and SubjectError (their own
-// text, never that of a wrapper around them), the single-level ErrInvalid
-// wrap of skills.Validate, and the API's own 400s. Every other answer carries a
-// fixed text: errors from the store and drivers wrap ids and SQL text that must
+// MentionedError, UnknownSkillError, CheckError, SubjectError and Refusal
+// (their own text, never that of a wrapper around them). Every other answer
+// carries a fixed text, 400 included: errors from the store and drivers wrap ids and SQL text that must
 // not reach clients, so the detail is only logged.
 func (s *Server) fail(w http.ResponseWriter, err error) { s.failFor(w, err, s.o.Resource) }
-
-// authored reports whether err is a validation message written for the caller:
-// the sentinel itself, one fmt.Errorf("%w: text") wrap of it (skills.invalid),
-// (the text starts with it, so a prefix such as "load: " disqualifies it), or the API's own bad request. Anything wrapped deeper, or joined with
-// another error, is not.
-func authored(err error) bool {
-	if _, ok := err.(badRequest); ok {
-		return true
-	}
-	if err == skills.ErrInvalid {
-		return true
-	}
-	return errors.Unwrap(err) == skills.ErrInvalid && strings.HasPrefix(err.Error(), skills.ErrInvalid.Error()+": ")
-}
 
 // failFor is fail with a 401 naming the metadata of res.
 func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResource) {
@@ -510,7 +494,7 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 		check   *skills.CheckError
 		subject *skills.SubjectError
 		media   unsupportedMedia
-		bad     badRequest
+		refusal *skills.Refusal
 	)
 	body := errorBody{}
 	var code int
@@ -529,6 +513,8 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 		code, body.Error, body.Kind, body.Detail = http.StatusNotFound, unknown.Error(), "unknown_skill", unknown
 	case errors.As(err, &check):
 		code, body.Error, body.Kind, body.Detail = http.StatusBadRequest, check.Error(), "check", check
+	case errors.As(err, &refusal) && refusal.Kind != nil:
+		code, body.Error, body.Kind, body.Detail = refusalStatus(refusal.Kind), refusal.Text, "refused", refusal
 	case errors.As(err, &subject) && (errors.Is(subject, skills.ErrNotFound) || errors.Is(subject, skills.ErrExists)):
 		code, body.Error, body.Kind, body.Detail = http.StatusNotFound, subject.Error(), "subject", subject
 		if errors.Is(subject, skills.ErrExists) {
@@ -542,14 +528,8 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 		code, body.Error, body.Kind = http.StatusConflict, "already exists", "exists"
 	case errors.Is(err, skills.ErrConflict):
 		code, body.Error = http.StatusConflict, "conflict"
-	case errors.As(err, &bad) || errors.Is(err, skills.ErrInvalid):
+	case errors.Is(err, skills.ErrInvalid):
 		code, body.Error = http.StatusBadRequest, "invalid input"
-		if authored(err) {
-			body.Error = err.Error()
-			if errors.As(err, &bad) {
-				body.Error = bad.Error()
-			}
-		}
 	case errors.Is(err, skills.ErrNotImplemented):
 		code, body.Error = http.StatusNotImplemented, "not implemented"
 	default:
@@ -574,6 +554,19 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 		s.o.Log.Info("request rejected", "status", code, "error", err)
 	}
 	writeJSON(w, code, body)
+}
+
+// refusalStatus is the HTTP status of a Refusal's kind.
+func refusalStatus(kind error) int {
+	switch {
+	case errors.Is(kind, skills.ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(kind, skills.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(kind, skills.ErrExists), errors.Is(kind, skills.ErrConflict):
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
 }
 
 // nonNil turns a nil slice into an empty one so it encodes as [] not null.

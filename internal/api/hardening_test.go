@@ -63,9 +63,10 @@ func TestErrorTextsDoNotLeakWrappedDetail(t *testing.T) {
 		code int
 		want string // shown in the body, "" for none
 	}{
-		{"400 wrapped store error", fmt.Errorf("load: %w: %s", skills.ErrInvalid, leak), 400, ""},
+		{"400 wrapped store error", fmt.Errorf("load: %w: %s", skills.ErrInvalid, leak), 400, "invalid input"},
 		{"400 joined with a driver error", fmt.Errorf("%w: %w", skills.ErrInvalid, errors.New(leak)), 400, ""},
-		{"400 authored", fmt.Errorf("%w: title is required", skills.ErrInvalid), 400, "title is required"},
+		{"400 untyped, even in the validation shape", fmt.Errorf("%w: %s", skills.ErrInvalid, leak), 400, "invalid input"},
+		{"400 refusal", skills.Refused(skills.ErrInvalid, "title is required"), 400, "title is required"},
 		{"403", fmt.Errorf("%w: %s", skills.ErrForbidden, leak), 403, ""},
 		{"404", fmt.Errorf("%w: %s", skills.ErrNotFound, leak), 404, ""},
 		{"409 exists", fmt.Errorf("%w: %s", skills.ErrExists, leak), 409, ""},
@@ -187,6 +188,63 @@ func TestFileRoutesCheckThePath(t *testing.T) {
 		}
 		if code, _ := request(t, "PUT", ts.URL+"/api/v1/skills/tdd/draft/files/"+p+"?draft_rev=1", "application/octet-stream", "x", nil); code != 400 {
 			t.Errorf("PUT %s = %d, want 400", p, code)
+		}
+	}
+}
+
+func TestRefusalsKeepTheirTextKindAndStatus(t *testing.T) {
+	for _, tc := range []struct {
+		kind error
+		code int
+		text string
+	}{
+		{skills.ErrForbidden, 403, "this login may read skills, not change them"},
+		{skills.ErrForbidden, 403, "agents may import only from the repositories listed in import.agent_repos, and evil/repo is not one of them; ask the owner to import it in the web UI or to add it to the list"},
+		{skills.ErrForbidden, 403, "only an admin can bring back a deleted skill"},
+		{skills.ErrExists, 409, `release cannot be brought back: a skill named "release" exists; give another name`},
+		{skills.ErrConflict, 409, "tdd cannot be brought back: its source owner/repo skills/tdd now belongs to the skill tdd-2"},
+		{skills.ErrNotFound, 404, "no such thing here"},
+		{skills.ErrInvalid, 400, "only markdown files (.md or .markdown) can be imported, not skill.zip"},
+	} {
+		want := skills.Refused(tc.kind, tc.text)
+		f := &skillstest.Fake{UndeleteSkillFunc: func(context.Context, skills.Principal, skills.SkillID, skills.UndeleteInput) (skills.Draft, error) {
+			return skills.Draft{}, fmt.Errorf("engine: %w", want)
+		}}
+		ts := fakeServer(t, f)
+		code, body := request(t, "POST", ts.URL+"/api/v1/deleted/4/restore", "", "", nil)
+		if code != tc.code || !strings.Contains(body, `"kind":"refused"`) || !strings.Contains(body, strings.ReplaceAll(strings.ReplaceAll(tc.text, `"`, `\"`), "&", `\u0026`)) {
+			t.Errorf("%v = %d %s, want %d with the exact text", tc.kind, code, body, tc.code)
+		}
+	}
+}
+
+func TestLocalModeAnswersOnlyToLoopbackHosts(t *testing.T) {
+	ts := httptest.NewServer(api.New(api.Options{
+		Service: &skillstest.Fake{RolesFunc: func(context.Context, skills.Principal) ([]skills.Role, error) { return nil, nil }},
+		Auth:    api.Local(local),
+		MCP:     http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "mcp") }),
+	}).Handler())
+	defer ts.Close()
+	get := func(path, host string) int {
+		req, _ := http.NewRequest("GET", ts.URL+path, nil)
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, path := range []string{"/api/v1/whoami", "/mcp"} {
+		for _, host := range []string{"evil.example", "evil.example:8080", "127.0.0.1.evil.example", "10.0.0.1:80", "localhost.evil.example"} {
+			if code := get(path, host); code != 403 {
+				t.Errorf("%s with Host %q = %d, want 403", path, host, code)
+			}
+		}
+		for _, host := range []string{"localhost", "localhost:7878", "127.0.0.1:7878", "127.9.9.9", "[::1]:7878", "[::1]"} {
+			if code := get(path, host); code != 200 {
+				t.Errorf("%s with Host %q = %d, want 200", path, host, code)
+			}
 		}
 	}
 }

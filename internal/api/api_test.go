@@ -101,7 +101,7 @@ func TestErrorStatusMapping(t *testing.T) {
 }
 
 func TestInvalidInputBodyCarriesMessage(t *testing.T) {
-	f := &fake{err: fmt.Errorf("%w: title is required", skills.ErrInvalid)}
+	f := &fake{err: skills.Refused(skills.ErrInvalid, "title is required")}
 	code, body, _ := do(t, "GET", newServer(t, f, nil).URL+"/api/v1/whoami", "")
 	if code != 400 || !strings.Contains(body, "title is required") {
 		t.Errorf("= %d %s, want 400 naming the message", code, body)

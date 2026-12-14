@@ -34,16 +34,13 @@ func CheckBind(listen string, authConfigured, insecure bool) error {
 }
 
 // badRequest is a 400 whose text is shown to the caller.
-type badRequest struct{ msg string }
-
-func (e badRequest) Error() string        { return e.msg }
-func (e badRequest) Is(target error) bool { return target == skills.ErrInvalid }
+func badRequest(msg string) error { return skills.Refused(skills.ErrInvalid, msg) }
 
 // cop refuses cross-origin writes (Sec-Fetch-Site, else Origin against Host);
 // requests with neither header, such as the client's or curl's, pass.
 var cop = http.NewCrossOriginProtection()
 
-var errCrossOrigin = fmt.Errorf("%w: cross-origin request", skills.ErrForbidden)
+var errCrossOrigin = skills.Refused(skills.ErrForbidden, "cross-origin request refused")
 
 // unsupportedMedia is a 415.
 type unsupportedMedia struct{}
@@ -74,7 +71,7 @@ func decodeBody(r *http.Request, v any, required, check bool) error {
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
 		if required {
-			return badRequest{"the request needs a JSON body"}
+			return badRequest("the request needs a JSON body")
 		}
 		return nil
 	}
@@ -85,10 +82,10 @@ func decodeBody(r *http.Request, v any, required, check bool) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return badRequest{"invalid JSON body: " + err.Error()}
+		return badRequest("invalid JSON body: " + err.Error())
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return badRequest{"invalid JSON body: unexpected data after the JSON value"}
+		return badRequest("invalid JSON body: unexpected data after the JSON value")
 	}
 	if vv, ok := v.(validator); ok && check {
 		return vv.Validate()
@@ -99,7 +96,7 @@ func decodeBody(r *http.Request, v any, required, check bool) error {
 // notNegative refuses a negative number in a JSON body.
 func notNegative(what string, n int) error {
 	if n < 0 {
-		return badRequest{what + " cannot be negative"}
+		return badRequest(what + " cannot be negative")
 	}
 	return nil
 }
@@ -107,7 +104,7 @@ func notNegative(what string, n int) error {
 // validFile refuses a file path the rules of C5 forbid.
 func validFile(p string) error {
 	if !skills.ValidFilePath(p) {
-		return badRequest{"not a valid file path"}
+		return badRequest("not a valid file path")
 	}
 	return nil
 }
@@ -120,7 +117,7 @@ func intQuery(r *http.Request, key string) (int, error) {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
-		return 0, badRequest{key + " must be a non-negative number"}
+		return 0, badRequest(key + " must be a non-negative number")
 	}
 	return n, nil
 }
@@ -133,14 +130,14 @@ func boolQuery(r *http.Request, key string) (bool, error) {
 	case "1", "true":
 		return true, nil
 	}
-	return false, badRequest{key + " must be 1, true, 0 or false"}
+	return false, badRequest(key + " must be 1, true, 0 or false")
 }
 
 // idPath reads the numeric path value key.
 func idPath(r *http.Request, key string) (int64, error) {
 	n, err := strconv.ParseInt(r.PathValue(key), 10, 64)
 	if err != nil || n <= 0 {
-		return 0, badRequest{"bad " + key}
+		return 0, badRequest("bad " + key)
 	}
 	return n, nil
 }
