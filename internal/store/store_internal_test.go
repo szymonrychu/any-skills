@@ -109,7 +109,7 @@ func fill(t *testing.T, s *Store) {
 			"INSERT INTO draft_files (tenant_id, skill_id, path, sha256, executable) VALUES ('a', 1, 'scripts/run.sh', 'aa11', true)",
 			"INSERT INTO version_files (tenant_id, skill_id, version, path, sha256, executable) VALUES ('a', 1, 1, 'scripts/run.sh', 'aa11', false)",
 			"INSERT INTO events (tenant_id, skill_id, action, actor, data) VALUES ('a', 1, 'skill_created', 'alice', '{\"name\":\"release\"}')",
-			"INSERT INTO events (tenant_id, skill_id, action, actor, actor_name, agent) VALUES ('a', NULL, 'category_created', 'agent-1', 'kagent-agents', 'implementor')",
+			"INSERT INTO events (tenant_id, skill_id, action, actor, actor_name, agent) VALUES ('a', NULL, 'category_created', 'agent-1', 'agents', 'implementor')",
 			"INSERT INTO events (tenant_id, skill_id, action, actor) VALUES ('b', 3, 'skill_created', 'bob')",
 		} {
 			if _, err := tx.exec(t.Context(), q); err != nil {
