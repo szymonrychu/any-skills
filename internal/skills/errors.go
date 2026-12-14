@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,14 +13,55 @@ import (
 // SubjectError is a sentinel (ErrNotFound or ErrExists) naming the entity the
 // caller asked for, such as "skill git-workflow". The subject comes from the
 // caller's own input, so frontends may show it where they hide other wrapped
-// detail.
+// detail. Through JSON it keeps its kind, so errors.Is still holds on a decoded
+// one; any other Err is not carried and decodes to nil.
 type SubjectError struct {
 	Err     error  `json:"-"`
 	Subject string `json:"subject"`
 }
 
-func (e *SubjectError) Error() string { return e.Err.Error() + ": " + e.Subject }
+func (e *SubjectError) Error() string {
+	if e.Err == nil {
+		return e.Subject
+	}
+	return e.Err.Error() + ": " + e.Subject
+}
+
+// Unwrap returns the sentinel.
 func (e *SubjectError) Unwrap() error { return e.Err }
+
+type subjectJSON struct {
+	Kind    string `json:"kind"`
+	Subject string `json:"subject"`
+}
+
+// MarshalJSON writes the kind (not_found, exists, or empty) and the subject.
+func (e *SubjectError) MarshalJSON() ([]byte, error) {
+	kind := ""
+	switch {
+	case errors.Is(e.Err, ErrNotFound):
+		kind = "not_found"
+	case errors.Is(e.Err, ErrExists):
+		kind = "exists"
+	}
+	return json.Marshal(subjectJSON{kind, e.Subject})
+}
+
+// UnmarshalJSON restores the sentinel from the kind.
+func (e *SubjectError) UnmarshalJSON(data []byte) error {
+	var j subjectJSON
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	e.Subject, e.Err = j.Subject, nil
+	switch j.Kind {
+	case "not_found":
+		e.Err = ErrNotFound
+	case "exists":
+		e.Err = ErrExists
+	}
+	return nil
+}
 
 // NotFound is ErrNotFound naming the missing entity.
 func NotFound(format string, args ...any) error {

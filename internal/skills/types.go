@@ -4,6 +4,7 @@ package skills
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -82,6 +83,15 @@ type Source struct {
 	Modified bool   `json:"modified"`
 }
 
+// escapePath escapes each segment of a "/" separated path.
+func escapePath(p string) string {
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
 // MarshalJSON adds url to the fields.
 func (s Source) MarshalJSON() ([]byte, error) {
 	type plain Source
@@ -93,9 +103,9 @@ func (s Source) MarshalJSON() ([]byte, error) {
 
 // URL is the GitHub page of the imported folder at the imported commit.
 func (s Source) URL() string {
-	u := "https://github.com/" + s.Repo + "/tree/" + s.SHA
+	u := "https://github.com/" + escapePath(s.Repo) + "/tree/" + url.PathEscape(s.SHA)
 	if s.Path != "" && s.Path != "." {
-		u += "/" + s.Path
+		u += "/" + escapePath(s.Path)
 	}
 	return u
 }
@@ -109,7 +119,7 @@ type SkillSummary struct {
 	Version     int       `json:"version"`     // published version, 0 when none
 	Changed     bool      `json:"changed"`     // the draft differs from the published version
 	ManualOnly  bool      `json:"manual_only"` // header key disable-model-invocation: true
-	PublishedAt time.Time `json:"published_at"`
+	PublishedAt time.Time `json:"published_at,omitzero"`
 	PublishedBy string    `json:"published_by"`
 	Source      *Source   `json:"source,omitempty"`
 }
@@ -381,10 +391,10 @@ type RepoScan struct {
 
 // RepoSkill is one skill found in a repository.
 type RepoSkill struct {
-	Path            string     `json:"path"`        // Category as proposed
-	Name            string     `json:"name"`        // Category as proposed
-	Description     string     `json:"description"` // Category as proposed
-	Category        string     `json:"category"`    // Category as proposed
+	Path            string     `json:"path"`
+	Name            string     `json:"name"`
+	Description     string     `json:"description"`
+	Category        string     `json:"category"` // as proposed
 	ManualOnly      bool       `json:"manual_only"`
 	Files           []FileInfo `json:"files"`
 	Problems        []string   `json:"problems"`         // files left out, or the reason it cannot be imported
@@ -419,10 +429,10 @@ type RepoImport struct {
 
 // RepoResult is the outcome for one picked skill.
 type RepoResult struct {
-	Path     string   `json:"path"`   // Result: imported, updated, unchanged, refused
-	Skill    string   `json:"skill"`  // Result: imported, updated, unchanged, refused
-	Result   string   `json:"result"` // Result: imported, updated, unchanged, refused
-	Reason   string   `json:"reason"` // Result: imported, updated, unchanged, refused
+	Path     string   `json:"path"`
+	Skill    string   `json:"skill"`
+	Result   string   `json:"result"` // imported, updated, unchanged, refused
+	Reason   string   `json:"reason"`
 	Version  int      `json:"version"`
 	Problems []string `json:"problems"`
 }
