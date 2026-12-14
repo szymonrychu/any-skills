@@ -12,6 +12,8 @@ import (
 
 // Engine implements skills.Service on one store.
 type Engine struct {
+	skills.Unimplemented // until Task 19 of the plan implements every method
+
 	cfg    *config.Config
 	st     *store.Store
 	tenant skills.TenantID // the local tenant, "" when opened for every tenant

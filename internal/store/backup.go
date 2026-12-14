@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,13 +19,18 @@ import (
 // both dialects, so they are Text here.
 type Kind int
 
-// Column kinds. In a row, Text is a string, Int a number and Time a UTC
-// string in BackupTimeLayout; NullTime is a Time or nil.
+// Column kinds. In a row, Text is a string, Int a number, Bool a bool and Time
+// a UTC string in BackupTimeLayout; Bytes is a base64 string; NullTime, NullText
+// and NullInt are the same or nil. SQLite keeps a Bool as 0 or 1.
 const (
 	Text Kind = iota
 	Int
 	Time
 	NullTime
+	Bytes
+	NullText
+	Bool
+	NullInt
 )
 
 // BackupTimeLayout is the portable timestamp: microseconds (Postgres
@@ -67,7 +73,29 @@ func join(parts ...[]Column) []Column {
 
 // BackupTables are every table, in restore (foreign key) order. Goose's own
 // version table is not part of a backup.
-var BackupTables = []BackupTable{}
+var BackupTables = []BackupTable{
+	{Name: "categories", OrderBy: "id", Identity: "id", Columns: join(cols(Int, "id"), cols(Text, "tenant_id", "name"), cols(Int, "rev"), cols(Time, "created_at"))},
+	{Name: "skills", OrderBy: "id", Identity: "id", Columns: join(cols(Int, "id"), cols(Text, "tenant_id"), cols(NullInt, "category_id"),
+		cols(Text, "name", "description", "trigger_line", "header"), cols(Bool, "manual_only"), cols(Int, "rev", "draft_rev"), cols(Bool, "changed"),
+		cols(NullInt, "published_version"), cols(Text, "created_by"), cols(Time, "created_at", "updated_at"), cols(NullTime, "deleted_at"),
+		cols(NullText, "source_repo", "source_path", "source_version", "source_sha", "source_digest"))},
+	{Name: "cards", OrderBy: "id", Identity: "id", Columns: join(cols(Int, "id"), cols(Text, "tenant_id"), cols(Int, "skill_id"), cols(NullInt, "parent_id"),
+		cols(Int, "position"), cols(Text, "title", "body"), cols(NullText, "heading", "lead", "tail"), cols(Bool, "no_heading"), cols(Int, "rev"),
+		cols(Time, "created_at", "updated_at"))},
+	{Name: "blobs", OrderBy: "tenant_id, sha256", Columns: join(cols(Text, "tenant_id", "sha256"), cols(Int, "size"), cols(Bytes, "content"), cols(Time, "created_at"))},
+	{Name: "draft_files", OrderBy: "tenant_id, skill_id, path", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id"), cols(Text, "path", "sha256"),
+		cols(Bool, "executable"), cols(Time, "created_at"))},
+	{Name: "skill_versions", OrderBy: "tenant_id, skill_id, version", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "version"),
+		cols(Text, "name", "category", "description", "trigger_line", "header", "body"), cols(Bool, "manual_only"), cols(Text, "note"), cols(Bool, "override"),
+		cols(NullText, "source_repo", "source_path", "source_version", "source_sha", "source_digest"), cols(Bool, "source_modified"),
+		cols(Text, "actor", "actor_name", "agent"), cols(Time, "created_at"))},
+	{Name: "version_files", OrderBy: "tenant_id, skill_id, version, path", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "version"),
+		cols(Text, "path", "sha256"), cols(Bool, "executable"), cols(Time, "created_at"))},
+	{Name: "draft_mentions", OrderBy: "tenant_id, card_id, target_id", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "card_id", "target_id"), cols(Time, "created_at"))},
+	{Name: "published_mentions", OrderBy: "tenant_id, skill_id, target_id", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "target_id"), cols(Time, "created_at"))},
+	{Name: "events", OrderBy: "seq", Identity: "seq", Columns: join(cols(Int, "seq"), cols(Text, "tenant_id"), cols(NullInt, "skill_id"),
+		cols(Text, "action", "actor", "actor_name", "agent", "data"), cols(Time, "created_at"))},
+}
 
 // BackupTableNames lists BackupTables in restore order.
 func BackupTableNames() []string {
@@ -145,18 +173,45 @@ func exportRows(ctx context.Context, rows *sql.Rows, t BackupTable, emit func(st
 
 // portable turns a scanned value into its row form.
 func portable(k Kind, v any) (any, error) {
+	if v == nil {
+		switch k {
+		case NullTime, NullText, NullInt:
+			return nil, nil
+		}
+		return nil, fmt.Errorf("unexpected NULL")
+	}
+	if k == Bytes {
+		switch x := v.(type) {
+		case []byte:
+			return base64.StdEncoding.EncodeToString(x), nil
+		case string:
+			return base64.StdEncoding.EncodeToString([]byte(x)), nil
+		}
+		return nil, fmt.Errorf("unexpected %T", v)
+	}
 	if b, ok := v.([]byte); ok {
 		v = string(b)
 	}
-	if k == NullTime {
-		if v == nil {
-			return nil, nil
-		}
+	switch k {
+	case NullTime:
 		k = Time
+	case NullText:
+		k = Text
+	case NullInt:
+		k = Int
 	}
 	switch x := v.(type) {
 	case int64:
-		if k == Int {
+		switch k {
+		case Int:
+			return x, nil
+		case Bool:
+			if x == 0 || x == 1 {
+				return x == 1, nil
+			}
+		}
+	case bool:
+		if k == Bool {
 			return x, nil
 		}
 	case time.Time:
@@ -189,6 +244,15 @@ func (s *Store) ImportBackup(ctx context.Context, replace bool, next func() (str
 			if _, err := tx.exec(ctx, "LOCK TABLE "+names+" IN ACCESS EXCLUSIVE MODE"); err != nil {
 				return err
 			}
+		}
+		// Rows come in id order, and a card may sit under a parent with a higher
+		// id, so foreign keys are checked at commit.
+		deferFKs := "PRAGMA defer_foreign_keys = ON"
+		if tx.pg {
+			deferFKs = "SET CONSTRAINTS ALL DEFERRED"
+		}
+		if _, err := tx.exec(ctx, deferFKs); err != nil {
+			return err
 		}
 		if !replace {
 			for _, t := range BackupTables {
@@ -316,13 +380,21 @@ func (tx *Tx) insertArgs(t BackupTable, row map[string]any) ([]any, error) {
 	return args, nil
 }
 
-// native turns a row value into an insert argument. Only NullTime takes nil.
+// native turns a row value into an insert argument. Only the Null kinds take nil.
 func (tx *Tx) native(k Kind, v any) (any, error) {
-	if k == NullTime {
+	switch k {
+	case NullTime, NullText, NullInt:
 		if v == nil {
 			return nil, nil
 		}
+	}
+	switch k {
+	case NullTime:
 		k = Time
+	case NullText:
+		k = Text
+	case NullInt:
+		k = Int
 	}
 	switch x := v.(type) {
 	case json.Number:
@@ -333,10 +405,22 @@ func (tx *Tx) native(k Kind, v any) (any, error) {
 		if k == Int {
 			return x, nil
 		}
+	case bool:
+		if k == Bool {
+			if tx.pg {
+				return x, nil
+			}
+			if x {
+				return int64(1), nil
+			}
+			return int64(0), nil
+		}
 	case string:
 		switch k {
 		case Text:
 			return x, nil
+		case Bytes:
+			return base64.StdEncoding.DecodeString(x)
 		case Time:
 			at, err := time.Parse(time.RFC3339Nano, x)
 			if err != nil || tx.pg {
