@@ -28,6 +28,10 @@ description = "Run the Postgres-backed tests (needs ANY_SKILLS_TEST_POSTGRES_URL
 # -p 1: the packages share one database and the first two drop the public schema per test
 run = "go test -p 1 -count=1 -v ./internal/migrations/... ./internal/store/... ./internal/engine/..."
 
+[tasks."test:fuzz"]
+description = "Fuzz the SKILL.md round trip for 30 seconds: parse and compile give the same bytes for any text"
+run = "go test -run '^$' -fuzz '^FuzzRoundTrip$' -fuzztime 30s ./internal/skillmd/"
+
 [tasks."test:critical"]
 description = "Run the tests tagged critical"
 run = "go test -run Critical ./..."
