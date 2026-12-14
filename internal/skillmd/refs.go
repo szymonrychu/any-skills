@@ -25,11 +25,9 @@ type Ref struct {
 }
 
 const (
-	refOpen  = "[[skill:"
-	refClose = "]]"
-	// refMaxBody bounds the text between the brackets that is still read as a
-	// reference, so a name that is far too long is refused only up to here.
-	refMaxBody     = 128
+	refOpen        = "[[skill:"
+	refClose       = "]]"
+	refShownMax    = 64  // characters of a refused name shown in the error
 	refPriority    = 150 // before links (200), so a reference is not read as a link
 	refNameHelp    = "use lowercase letters, digits and single hyphens"
 	refInvalidName = "%q is not a skill name: " + refNameHelp
@@ -60,12 +58,15 @@ func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node
 	if !bytes.HasPrefix(line, refOpenB) {
 		return nil
 	}
-	// The search for the closing brackets is bounded, so many unclosed
-	// openers stay linear in the length of the line.
+	// The closing brackets are searched only up to the next opener, so every
+	// byte of a line is searched once however many openers are unclosed.
 	rest := line[len(refOpenB):]
-	window := rest[:min(len(rest), refMaxBody+1)]
-	end := bytes.IndexByte(window, ']')
-	if end < 0 || !bytes.HasPrefix(rest[end:], refCloseB) {
+	window := rest
+	if next := bytes.Index(rest, refOpenB); next >= 0 {
+		window = rest[:next]
+	}
+	end := bytes.Index(window, refCloseB)
+	if end < 0 {
 		return nil
 	}
 	body := string(rest[:end])
@@ -75,14 +76,14 @@ func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node
 	case strings.HasPrefix(body, "@"):
 		id, err := strconv.ParseInt(body[1:], 10, 64)
 		if err != nil || id <= 0 || body[1] == '+' || body[1] == '0' {
-			n.bad = string(line[:total])
+			n.bad = refShown(body)
 		} else {
 			n.ref.ID = skills.SkillID(id)
 		}
 	case skills.ValidName(body):
 		n.ref.Name = body
 	default:
-		n.bad = string(line[:total])
+		n.bad = refShown(body)
 	}
 	block.Advance(total)
 	return n
@@ -96,6 +97,15 @@ var (
 var refMarkdown = goldmark.New(goldmark.WithParserOptions(
 	parser.WithInlineParsers(util.Prioritized(refParser{}, refPriority)),
 ))
+
+// refShown is the reference as shown in an error: the name is cut to refShownMax
+// characters, on a character boundary, and "..." marks the cut.
+func refShown(body string) string {
+	if r := []rune(body); len(r) > refShownMax {
+		body = string(r[:refShownMax]) + "..."
+	}
+	return refOpen + body + refClose
+}
 
 // refScan finds every reference outside code, in text order, and the first
 // invalid one as an error.

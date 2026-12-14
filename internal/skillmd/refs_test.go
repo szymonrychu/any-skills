@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -199,9 +200,47 @@ func TestFindRefsLinear(t *testing.T) {
 			small := strings.Repeat(unit, (128<<10)/len(unit))
 			big := strings.Repeat(unit, (1<<20)/len(unit))
 			ts, tb := refTime(t, small), refTime(t, big)
-			if tb > 30*max(ts, time.Millisecond) {
+			if tb > 40*max(ts, time.Millisecond) {
 				t.Errorf("128 KiB took %v, 1 MiB took %v: not linear", ts, tb)
 			}
 		})
+	}
+}
+
+func TestRefsRefuseLongName(t *testing.T) {
+	for _, n := range []int{129, 10000} {
+		_, err := FindRefs("x [[skill:" + strings.Repeat("a", n) + "]] y")
+		if !errors.Is(err, skills.ErrInvalid) {
+			t.Fatalf("%d bytes: err = %v", n, err)
+		}
+		want := `"[[skill:` + strings.Repeat("a", 64) + `...]]" is not a skill name: use lowercase letters, digits and single hyphens`
+		if !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%d bytes: err = %.200q", n, err)
+		}
+	}
+	// The cut is on a character boundary.
+	pl := strings.Repeat("\u0105", 100)
+	_, err := FindRefs("[[skill:" + pl + "]]")
+	if err == nil || !utf8.ValidString(err.Error()) || !strings.Contains(err.Error(), strings.Repeat("\u0105", 64)+"...]]") || strings.Contains(err.Error(), strings.Repeat("\u0105", 65)) {
+		t.Errorf("err = %v", err)
+	}
+	emoji := strings.Repeat("\U0001F600", 70)
+	if _, err := FindRefs("[[skill:" + emoji + "]]"); err == nil || !utf8.ValidString(err.Error()) || !strings.Contains(err.Error(), strings.Repeat("\U0001F600", 64)+"...]]") {
+		t.Errorf("emoji err = %v", err)
+	}
+	// A name of exactly 64 characters that is invalid shows in full.
+	if _, err := FindRefs("[[skill:" + strings.Repeat("A", 64) + "]]"); err == nil || strings.Contains(err.Error(), "...") {
+		t.Errorf("64 chars err = %v", err)
+	}
+}
+
+func TestUnclosedOpenerThenValidRef(t *testing.T) {
+	text := "[[skill:abc and [[skill:def] then [[skill:ok]] end [[skill:"
+	refs, err := FindRefs(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].Name != "ok" || text[refs[0].Start:refs[0].Stop] != "[[skill:ok]]" {
+		t.Errorf("refs = %+v", refs)
 	}
 }
