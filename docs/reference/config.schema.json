@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/szymonrychu/any-sdd/internal/config/config",
+  "$id": "https://github.com/szymonrychu/any-skills/internal/config/config",
   "$ref": "#/$defs/Config",
   "$defs": {
     "Access": {
@@ -212,7 +212,7 @@
         },
         "token": {
           "type": "string",
-          "description": "Bearer token sent to any-rag; normally set through ANY_SDD_RAG__TOKEN. Refused with an http rag.url other than loopback."
+          "description": "Bearer token sent to any-rag; normally set through ANY_SKILLS_RAG__TOKEN. Refused with an http rag.url other than loopback."
         },
         "token_url": {
           "type": "string",
@@ -224,7 +224,7 @@
         },
         "client_secret": {
           "type": "string",
-          "description": "OAuth client secret; normally set through ANY_SDD_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback."
+          "description": "OAuth client secret; normally set through ANY_SKILLS_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback."
         },
         "collection": {
           "type": "string",
@@ -251,11 +251,11 @@
       "properties": {
         "url": {
           "type": "string",
-          "description": "Base URL of a remote any-sdd instance; when set, commands run against it."
+          "description": "Base URL of a remote any-skills instance; when set, commands run against it."
         },
         "token": {
           "type": "string",
-          "description": "Bearer token sent to the remote; normally set through ANY_SDD_REMOTE__TOKEN."
+          "description": "Bearer token sent to the remote; normally set through ANY_SKILLS_REMOTE__TOKEN."
         }
       },
       "additionalProperties": false,
@@ -328,7 +328,7 @@
       "properties": {
         "session_key": {
           "type": "string",
-          "description": "Secret that signs UI session cookies, at least 32 characters; normally ANY_SDD_UI_SESSION_KEY."
+          "description": "Secret that signs UI session cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY."
         }
       },
       "additionalProperties": false,

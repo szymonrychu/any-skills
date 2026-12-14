@@ -1,4 +1,4 @@
-module github.com/szymonrychu/any-sdd
+module github.com/szymonrychu/any-skills
 
 go 1.27.0
 

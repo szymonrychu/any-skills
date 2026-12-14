@@ -1,6 +1,6 @@
-// Package web is the browser front end of sdd.Service: server-rendered pages
+// Package web is the browser front end of skills.Service: server-rendered pages
 // (html/template, vendored htmx, one stylesheet, all embedded). It talks only
-// to sdd.Service, behind the same api.Authenticator as the JSON API.
+// to skills.Service, behind the same api.Authenticator as the JSON API.
 //
 // Each page area lives in its own file with a register<Area> function that New
 // calls once; a new area adds its file, its templates and one line to New.
@@ -19,8 +19,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 //go:embed templates/*.html
@@ -33,11 +33,11 @@ var staticFS embed.FS
 // vendored htmx is served from /static and no page carries an inline script or style.
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
-const csrfCookie = "anysdd_csrf"
+const csrfCookie = "anyskills_csrf"
 
 // Options configure New.
 type Options struct {
-	Service sdd.Service
+	Service skills.Service
 	// Auth is the same Authenticator the JSON API uses; every page needs it.
 	Auth api.Authenticator
 	// Resource, when set (token authentication), is named in the
@@ -56,7 +56,7 @@ type handler struct {
 
 // pageFunc renders one page for the authenticated principal; a returned error
 // becomes the error page (see fail).
-type pageFunc func(*handler, sdd.Principal, http.ResponseWriter, *http.Request) error
+type pageFunc func(*handler, skills.Principal, http.ResponseWriter, *http.Request) error
 
 // pageRegistrar mounts a pageFunc behind guard.
 type pageRegistrar func(pattern string, f pageFunc)
@@ -177,19 +177,19 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var code int
 	var msg string
 	switch {
-	case errors.Is(err, sdd.ErrUnauthenticated):
+	case errors.Is(err, skills.ErrUnauthenticated):
 		code, msg = http.StatusUnauthorized, "unauthenticated"
 	case errors.Is(err, errCSRF):
 		code, msg = http.StatusForbidden, "request rejected: missing or wrong CSRF token"
-	case errors.Is(err, sdd.ErrForbidden):
+	case errors.Is(err, skills.ErrForbidden):
 		code, msg = http.StatusForbidden, "forbidden"
-	case errors.Is(err, sdd.ErrNotFound):
+	case errors.Is(err, skills.ErrNotFound):
 		code, msg = http.StatusNotFound, "not found"
-	case errors.Is(err, sdd.ErrExists), errors.Is(err, sdd.ErrConflict):
+	case errors.Is(err, skills.ErrExists), errors.Is(err, skills.ErrConflict):
 		code, msg = http.StatusConflict, "conflict"
-	case errors.Is(err, sdd.ErrInvalid):
+	case errors.Is(err, skills.ErrInvalid):
 		code, msg = http.StatusBadRequest, "invalid input"
-	case errors.Is(err, sdd.ErrNotImplemented):
+	case errors.Is(err, skills.ErrNotImplemented):
 		code, msg = http.StatusNotImplemented, "not implemented"
 	default:
 		code, msg = http.StatusInternalServerError, "internal error"

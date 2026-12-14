@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // call runs one service call for the authenticated principal and writes its
 // result (status code) as JSON; a nil result writes 204.
-type call func(p sdd.Principal, r *http.Request) (any, error)
+type call func(p skills.Principal, r *http.Request) (any, error)
 
 func (s *Server) routes() {
 	h := func(pattern string, code int, c call) {
@@ -36,77 +36,77 @@ func (s *Server) routes() {
 		})
 	}
 	svc := s.o.Service
-	h("GET /api/v1/whoami", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/whoami", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		return svc.Whoami(r.Context(), p)
 	})
-	h("GET /api/v1/specs", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/specs", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		v, err := svc.ListSpecs(r.Context(), p, sdd.SpecFilter{Status: sdd.SpecStatus(q.Get("status")), Label: q.Get("label"), ExternalRef: q.Get("external_ref")})
+		v, err := svc.ListSpecs(r.Context(), p, skills.SpecFilter{Status: skills.SpecStatus(q.Get("status")), Label: q.Get("label"), ExternalRef: q.Get("external_ref")})
 		return nonNil(v), err
 	})
-	h("POST /api/v1/specs", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.SpecInput
+	h("POST /api/v1/specs", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.SpecInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.CreateSpec(r.Context(), p, in)
 	})
-	h("GET /api/v1/specs/{spec}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/specs/{spec}", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		return svc.GetSpec(r.Context(), p, r.PathValue("spec"))
 	})
-	h("PATCH /api/v1/specs/{spec}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.SpecPatch
+	h("PATCH /api/v1/specs/{spec}", 200, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.SpecPatch
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.UpdateSpec(r.Context(), p, r.PathValue("spec"), in)
 	})
-	h("GET /api/v1/specs/{spec}/docs/{kind}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/specs/{spec}/docs/{kind}", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		v, err := intParam(r, "version")
 		if err != nil {
 			return nil, err
 		}
-		return svc.GetDoc(r.Context(), p, r.PathValue("spec"), sdd.DocKind(r.PathValue("kind")), v)
+		return svc.GetDoc(r.Context(), p, r.PathValue("spec"), skills.DocKind(r.PathValue("kind")), v)
 	})
-	h("GET /api/v1/specs/{spec}/docs/{kind}/versions", 200, func(p sdd.Principal, r *http.Request) (any, error) {
-		v, err := svc.ListDocs(r.Context(), p, r.PathValue("spec"), sdd.DocKind(r.PathValue("kind")))
+	h("GET /api/v1/specs/{spec}/docs/{kind}/versions", 200, func(p skills.Principal, r *http.Request) (any, error) {
+		v, err := svc.ListDocs(r.Context(), p, r.PathValue("spec"), skills.DocKind(r.PathValue("kind")))
 		return nonNil(v), err
 	})
-	h("POST /api/v1/specs/{spec}/docs/{kind}", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.DocInput
+	h("POST /api/v1/specs/{spec}/docs/{kind}", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.DocInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		in.Kind = sdd.DocKind(r.PathValue("kind"))
+		in.Kind = skills.DocKind(r.PathValue("kind"))
 		return svc.PutDoc(r.Context(), p, r.PathValue("spec"), in)
 	})
-	h("GET /api/v1/specs/{spec}/approvals", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/specs/{spec}/approvals", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		v, err := svc.ListApprovals(r.Context(), p, r.PathValue("spec"))
 		return nonNil(v), err
 	})
-	h("POST /api/v1/specs/{spec}/approvals", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.ApprovalInput
+	h("POST /api/v1/specs/{spec}/approvals", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.ApprovalInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.Approve(r.Context(), p, r.PathValue("spec"), in)
 	})
-	h("GET /api/v1/specs/{spec}/graph", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/specs/{spec}/graph", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		return svc.Graph(r.Context(), p, r.PathValue("spec"))
 	})
-	h("POST /api/v1/specs/{spec}/cards", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.CardInput
+	h("POST /api/v1/specs/{spec}/cards", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.CardInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.AddCard(r.Context(), p, r.PathValue("spec"), in)
 	})
-	h("POST /api/v1/specs/{spec}/cards/tree", 201, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/cards/tree", 201, func(p skills.Principal, r *http.Request) (any, error) {
 		var in struct {
-			sdd.CardKey
+			skills.CardKey
 			Parent   int            `json:"parent"`
 			Position int            `json:"position"`
-			Nodes    []sdd.CardNode `json:"nodes"`
+			Nodes    []skills.CardNode `json:"nodes"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -114,18 +114,18 @@ func (s *Server) routes() {
 		v, err := svc.AddCardTree(r.Context(), p, r.PathValue("spec"), in.CardKey, in.Parent, in.Position, in.Nodes)
 		return nonNil(v), err
 	})
-	h("PATCH /api/v1/specs/{spec}/cards/{id}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("PATCH /api/v1/specs/{spec}/cards/{id}", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := cardID(r)
 		if err != nil {
 			return nil, err
 		}
-		var in sdd.CardPatch
+		var in skills.CardPatch
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.UpdateCard(r.Context(), p, r.PathValue("spec"), id, in)
 	})
-	h("POST /api/v1/specs/{spec}/cards/{id}/move", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/cards/{id}/move", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := cardID(r)
 		if err != nil {
 			return nil, err
@@ -139,14 +139,14 @@ func (s *Server) routes() {
 		}
 		return svc.MoveCard(r.Context(), p, r.PathValue("spec"), id, in.Parent, in.Position)
 	})
-	h("DELETE /api/v1/specs/{spec}/cards/{id}", 0, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("DELETE /api/v1/specs/{spec}/cards/{id}", 0, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := cardID(r)
 		if err != nil {
 			return nil, err
 		}
 		return nil, svc.DeleteCard(r.Context(), p, r.PathValue("spec"), id)
 	})
-	h("POST /api/v1/specs/{spec}/cards/{id}/split", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/cards/{id}/split", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := cardID(r)
 		if err != nil {
 			return nil, err
@@ -160,14 +160,14 @@ func (s *Server) routes() {
 		}
 		return svc.SplitCard(r.Context(), p, r.PathValue("spec"), id, in.At, in.Title)
 	})
-	h("POST /api/v1/specs/{spec}/cards/{id}/join", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/cards/{id}/join", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := cardID(r)
 		if err != nil {
 			return nil, err
 		}
 		return svc.JoinCard(r.Context(), p, r.PathValue("spec"), id)
 	})
-	h("POST /api/v1/specs/{spec}/cards/{id}/explode", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/cards/{id}/explode", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := cardID(r)
 		if err != nil {
 			return nil, err
@@ -181,33 +181,33 @@ func (s *Server) routes() {
 		v, err := svc.ExplodeCard(r.Context(), p, r.PathValue("spec"), id, in.SplitLevel)
 		return nonNil(v), err
 	})
-	h("GET /api/v1/specs/{spec}/outline/{kind}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
-		v, err := svc.Outline(r.Context(), p, r.PathValue("spec"), sdd.CardKey{Kind: sdd.DocKind(r.PathValue("kind")), Topic: r.URL.Query().Get("topic")})
+	h("GET /api/v1/specs/{spec}/outline/{kind}", 200, func(p skills.Principal, r *http.Request) (any, error) {
+		v, err := svc.Outline(r.Context(), p, r.PathValue("spec"), skills.CardKey{Kind: skills.DocKind(r.PathValue("kind")), Topic: r.URL.Query().Get("topic")})
 		return nonNil(v), err
 	})
-	h("POST /api/v1/specs/{spec}/outline/{kind}/import", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.OutlineImport
+	h("POST /api/v1/specs/{spec}/outline/{kind}/import", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.OutlineImport
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		in.Kind = sdd.DocKind(r.PathValue("kind"))
+		in.Kind = skills.DocKind(r.PathValue("kind"))
 		v, err := svc.ImportOutline(r.Context(), p, r.PathValue("spec"), in)
 		return nonNil(v), err
 	})
-	h("POST /api/v1/specs/{spec}/outline/{kind}/publish", 201, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/outline/{kind}/publish", 201, func(p skills.Principal, r *http.Request) (any, error) {
 		var in struct {
 			Topic    string        `json:"topic"`
-			ImplPlan *sdd.ImplPlan `json:"impl_plan"`
+			ImplPlan *skills.ImplPlan `json:"impl_plan"`
 			Note     string        `json:"note"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return svc.PublishOutline(r.Context(), p, r.PathValue("spec"), sdd.CardKey{Kind: sdd.DocKind(r.PathValue("kind")), Topic: in.Topic}, in.ImplPlan, in.Note)
+		return svc.PublishOutline(r.Context(), p, r.PathValue("spec"), skills.CardKey{Kind: skills.DocKind(r.PathValue("kind")), Topic: in.Topic}, in.ImplPlan, in.Note)
 	})
-	h("GET /api/v1/tasks", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/tasks", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		f := sdd.TaskFilter{Spec: q.Get("spec"), Status: sdd.TaskStatus(q.Get("status")), Assignee: q.Get("assignee"), Label: q.Get("label")}
+		f := skills.TaskFilter{Spec: q.Get("spec"), Status: skills.TaskStatus(q.Get("status")), Assignee: q.Get("assignee"), Label: q.Get("label")}
 		if v := q.Get("blocked"); v != "" {
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -218,17 +218,17 @@ func (s *Server) routes() {
 		v, err := svc.ListTasks(r.Context(), p, f)
 		return nonNil(v), err
 	})
-	h("POST /api/v1/tasks", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.TaskInput
+	h("POST /api/v1/tasks", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.TaskInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.CreateTask(r.Context(), p, in)
 	})
-	h("POST /api/v1/specs/{spec}/tasks/tree", 201, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/specs/{spec}/tasks/tree", 201, func(p skills.Principal, r *http.Request) (any, error) {
 		var in struct {
-			PartOf sdd.TaskID     `json:"part_of"`
-			Nodes  []sdd.TaskNode `json:"nodes"`
+			PartOf skills.TaskID     `json:"part_of"`
+			Nodes  []skills.TaskNode `json:"nodes"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -236,43 +236,43 @@ func (s *Server) routes() {
 		v, err := svc.CreateTaskTree(r.Context(), p, r.PathValue("spec"), in.PartOf, in.Nodes)
 		return nonNil(v), err
 	})
-	h("GET /api/v1/tasks/{id}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/tasks/{id}", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := taskID(r.PathValue("id"))
 		if err != nil {
 			return nil, err
 		}
 		return svc.GetTask(r.Context(), p, id)
 	})
-	h("PATCH /api/v1/tasks/{id}", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("PATCH /api/v1/tasks/{id}", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := taskID(r.PathValue("id"))
 		if err != nil {
 			return nil, err
 		}
-		var in sdd.TaskPatch
+		var in skills.TaskPatch
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.UpdateTask(r.Context(), p, id, in)
 	})
-	h("POST /api/v1/edges", 201, func(p sdd.Principal, r *http.Request) (any, error) {
-		var in sdd.Edge
+	h("POST /api/v1/edges", 201, func(p skills.Principal, r *http.Request) (any, error) {
+		var in skills.Edge
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.AddEdge(r.Context(), p, in)
 	})
-	h("DELETE /api/v1/edges", 0, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("DELETE /api/v1/edges", 0, func(p skills.Principal, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		e := sdd.Edge{Relation: sdd.Relation(q.Get("relation"))}
+		e := skills.Edge{Relation: skills.Relation(q.Get("relation"))}
 		var err1, err2 error
-		e.From, err1 = sdd.ParseRef(q.Get("from"))
-		e.To, err2 = sdd.ParseRef(q.Get("to"))
+		e.From, err1 = skills.ParseRef(q.Get("from"))
+		e.To, err2 = skills.ParseRef(q.Get("to"))
 		if err := errors.Join(err1, err2); err != nil {
 			return nil, err
 		}
 		return nil, svc.RemoveEdge(r.Context(), p, e)
 	})
-	h("POST /api/v1/comments", 201, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/comments", 201, func(p skills.Principal, r *http.Request) (any, error) {
 		var in struct {
 			Target string `json:"target"`
 			Body   string `json:"body"`
@@ -282,34 +282,34 @@ func (s *Server) routes() {
 		}
 		return svc.AddComment(r.Context(), p, in.Target, in.Body)
 	})
-	h("GET /api/v1/comments", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/comments", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		v, err := svc.ListComments(r.Context(), p, r.URL.Query().Get("target"))
 		return nonNil(v), err
 	})
-	h("POST /api/v1/decisions", 201, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/decisions", 201, func(p skills.Principal, r *http.Request) (any, error) {
 		in := struct {
 			Target string `json:"target"`
-			sdd.DecisionInput
-		}{DecisionInput: sdd.DecisionInput{Recommended: -1, Chosen: -1}}
+			skills.DecisionInput
+		}{DecisionInput: skills.DecisionInput{Recommended: -1, Chosen: -1}}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.AddDecision(r.Context(), p, in.Target, in.DecisionInput)
 	})
-	h("POST /api/v1/decisions/{id}/decide", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("POST /api/v1/decisions/{id}/decide", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
 			return nil, badRequest{"decision id must be a number"}
 		}
-		var in sdd.DecideInput
+		var in skills.DecideInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		return svc.Decide(r.Context(), p, id, in)
 	})
-	h("GET /api/v1/decisions", 200, func(p sdd.Principal, r *http.Request) (any, error) {
+	h("GET /api/v1/decisions", 200, func(p skills.Principal, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		f := sdd.DecisionFilter{Spec: q.Get("spec")}
+		f := skills.DecisionFilter{Spec: q.Get("spec")}
 		if v := q.Get("open"); v != "" {
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -320,8 +320,8 @@ func (s *Server) routes() {
 		v, err := svc.ListDecisions(r.Context(), p, f)
 		return nonNil(v), err
 	})
-	h("GET /api/v1/history", 200, func(p sdd.Principal, r *http.Request) (any, error) {
-		f := sdd.HistoryFilter{Spec: r.URL.Query().Get("spec")}
+	h("GET /api/v1/history", 200, func(p skills.Principal, r *http.Request) (any, error) {
+		f := skills.HistoryFilter{Spec: r.URL.Query().Get("spec")}
 		after, err1 := intParam(r, "after")
 		limit, err2 := intParam(r, "limit")
 		var err3 error
@@ -351,15 +351,15 @@ type badRequest struct{ msg string }
 func (e badRequest) Error() string { return e.msg }
 
 // taskID reads "T-34" or "34".
-func taskID(s string) (sdd.TaskID, error) {
+func taskID(s string) (skills.TaskID, error) {
 	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
-		return sdd.TaskID(n), nil
+		return skills.TaskID(n), nil
 	}
-	ref, err := sdd.ParseRef(s)
-	if err != nil || ref.Type != sdd.NodeTask {
+	ref, err := skills.ParseRef(s)
+	if err != nil || ref.Type != skills.NodeTask {
 		return 0, badRequest{fmt.Sprintf("bad task id %q", s)}
 	}
-	return sdd.TaskID(ref.ID), nil
+	return skills.TaskID(ref.ID), nil
 }
 
 // intParam reads an optional non-negative integer query parameter (0 when absent).
@@ -376,7 +376,7 @@ func intParam(r *http.Request, name string) (int, error) {
 }
 
 // fail maps err to a status and a JSON error body. Only 400s carry the error
-// text (sdd and request-validation messages are authored by the engine); other
+// text (skills and request-validation messages are authored by the engine); other
 // statuses carry a fixed message: store errors wrap ids and SQL text that must
 // not reach clients, so the detail is only logged. The 409 bodies stay
 // distinct, the remote client tells them apart.
@@ -389,19 +389,19 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 	var code int
 	var msg string
 	switch {
-	case errors.Is(err, sdd.ErrUnauthenticated):
+	case errors.Is(err, skills.ErrUnauthenticated):
 		code, msg = http.StatusUnauthorized, "unauthenticated"
-	case errors.Is(err, sdd.ErrForbidden):
+	case errors.Is(err, skills.ErrForbidden):
 		code, msg = http.StatusForbidden, "forbidden"
-	case errors.Is(err, sdd.ErrNotFound):
+	case errors.Is(err, skills.ErrNotFound):
 		code, msg = http.StatusNotFound, "not found"
-	case errors.Is(err, sdd.ErrExists):
+	case errors.Is(err, skills.ErrExists):
 		code, msg = http.StatusConflict, "already exists"
-	case errors.Is(err, sdd.ErrConflict):
+	case errors.Is(err, skills.ErrConflict):
 		code, msg = http.StatusConflict, "conflict"
-	case errors.Is(err, sdd.ErrInvalid):
+	case errors.Is(err, skills.ErrInvalid):
 		code, msg = http.StatusBadRequest, err.Error()
-	case errors.Is(err, sdd.ErrNotImplemented):
+	case errors.Is(err, skills.ErrNotImplemented):
 		code, msg = http.StatusNotImplemented, "not implemented"
 	case errors.As(err, &tooBig):
 		code, msg = http.StatusRequestEntityTooLarge, "request body too large"
@@ -418,7 +418,7 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 		// Routine (every expired token) and the error text may carry token
 		// or claim values: Debug, and only the fixed reason category.
 		reason := "unauthenticated"
-		var ue *sdd.Unauthenticated
+		var ue *skills.Unauthenticated
 		if errors.As(err, &ue) {
 			reason = ue.Reason
 		}

@@ -5,20 +5,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/engine"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/engine"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
-var planKey = sdd.CardKey{Kind: sdd.DocPlan}
+var planKey = skills.CardKey{Kind: skills.DocPlan}
 
 // cardTree creates spec s with the plan tree root(a(a1), b, c) and returns
 // the card ids by title.
 func cardTree(t *testing.T, e *engine.Engine) map[string]int {
 	t.Helper()
-	must(e.CreateSpec(t.Context(), writer, sdd.SpecInput{Name: "s", Title: "T"}))
+	must(e.CreateSpec(t.Context(), writer, skills.SpecInput{Name: "s", Title: "T"}))
 	ids := map[string]int{}
 	for _, c := range []struct{ title, parent string }{{"root", ""}, {"a", "root"}, {"b", "root"}, {"c", "root"}, {"a1", "a"}} {
-		in := sdd.CardInput{Kind: sdd.DocPlan, Parent: ids[c.parent], Position: 99, Title: c.title}
+		in := skills.CardInput{Kind: skills.DocPlan, Parent: ids[c.parent], Position: 99, Title: c.title}
 		ids[c.title] = must(e.AddCard(t.Context(), writer, "s", in)).ID
 	}
 	return ids
@@ -26,10 +26,10 @@ func cardTree(t *testing.T, e *engine.Engine) map[string]int {
 
 // shape renders the outline as title(children...) and fails on positions
 // that are not 0..n-1 within each sibling list.
-func shape(t *testing.T, e *engine.Engine, key sdd.CardKey) string {
+func shape(t *testing.T, e *engine.Engine, key skills.CardKey) string {
 	t.Helper()
-	var walk func([]sdd.OutlineNode) string
-	walk = func(ns []sdd.OutlineNode) string {
+	var walk func([]skills.OutlineNode) string
+	walk = func(ns []skills.OutlineNode) string {
 		var parts []string
 		for i, n := range ns {
 			if n.Position != i {
@@ -50,13 +50,13 @@ func TestCardTreeHasOneRoot(t *testing.T) {
 	e, _ := newEngine(t)
 	ids := cardTree(t, e)
 	ctx := t.Context()
-	_, err := e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocPlan, Title: "second root"})
-	wantErr(t, err, sdd.ErrInvalid)
+	_, err := e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocPlan, Title: "second root"})
+	wantErr(t, err, skills.ErrInvalid)
 	_, err = e.MoveCard(ctx, writer, "s", ids["root"], ids["b"], 0)
-	wantErr(t, err, sdd.ErrInvalid)
+	wantErr(t, err, skills.ErrInvalid)
 	_, err = e.MoveCard(ctx, writer, "s", ids["b"], 0, 0)
-	wantErr(t, err, sdd.ErrInvalid)
-	must(e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocResearch, Topic: "x", Title: "other tree root"}))
+	wantErr(t, err, skills.ErrInvalid)
+	must(e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocResearch, Topic: "x", Title: "other tree root"}))
 	if got := shape(t, e, planKey); got != "root(a(a1) b c)" {
 		t.Fatalf("outline = %s", got)
 	}
@@ -65,7 +65,7 @@ func TestCardTreeHasOneRoot(t *testing.T) {
 func TestAddCardInsertsAtPosition(t *testing.T) {
 	e, _ := newEngine(t)
 	ids := cardTree(t, e)
-	must(e.AddCard(t.Context(), writer, "s", sdd.CardInput{Kind: sdd.DocPlan, Parent: ids["root"], Position: 1, Title: "new"}))
+	must(e.AddCard(t.Context(), writer, "s", skills.CardInput{Kind: skills.DocPlan, Parent: ids["root"], Position: 1, Title: "new"}))
 	if got := shape(t, e, planKey); got != "root(a(a1) new b c)" {
 		t.Fatalf("outline = %s", got)
 	}
@@ -98,19 +98,19 @@ func TestMoveCardRefusals(t *testing.T) {
 	e, _ := newEngine(t)
 	ids := cardTree(t, e)
 	ctx := t.Context()
-	other := must(e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocRetro, Title: "retro root"}))
-	must(e.CreateSpec(ctx, writer, sdd.SpecInput{Name: "s2", Title: "T"}))
-	foreign := must(e.AddCard(ctx, writer, "s2", sdd.CardInput{Kind: sdd.DocPlan, Title: "s2 root"}))
+	other := must(e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocRetro, Title: "retro root"}))
+	must(e.CreateSpec(ctx, writer, skills.SpecInput{Name: "s2", Title: "T"}))
+	foreign := must(e.AddCard(ctx, writer, "s2", skills.CardInput{Kind: skills.DocPlan, Title: "s2 root"}))
 	cases := []struct {
 		name         string
 		card, parent int
 		want         error
 	}{
-		{"under itself", ids["a"], ids["a"], sdd.ErrConflict},
-		{"under its own child", ids["a"], ids["a1"], sdd.ErrConflict},
-		{"into another kind's tree", ids["b"], other.ID, sdd.ErrInvalid},
-		{"into another spec's tree", ids["b"], foreign.ID, sdd.ErrInvalid},
-		{"a card of another spec", foreign.ID, ids["b"], sdd.ErrNotFound},
+		{"under itself", ids["a"], ids["a"], skills.ErrConflict},
+		{"under its own child", ids["a"], ids["a1"], skills.ErrConflict},
+		{"into another kind's tree", ids["b"], other.ID, skills.ErrInvalid},
+		{"into another spec's tree", ids["b"], foreign.ID, skills.ErrInvalid},
+		{"a card of another spec", foreign.ID, ids["b"], skills.ErrNotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -133,21 +133,21 @@ func TestDeleteCardRemovesBranch(t *testing.T) {
 		t.Fatalf("outline = %s", got)
 	}
 	title := "x"
-	_, err := e.UpdateCard(t.Context(), writer, "s", ids["a1"], sdd.CardPatch{Title: &title})
-	wantErr(t, err, sdd.ErrNotFound)
+	_, err := e.UpdateCard(t.Context(), writer, "s", ids["a1"], skills.CardPatch{Title: &title})
+	wantErr(t, err, skills.ErrNotFound)
 }
 
 func TestCardWritesOnArchivedSpecConflict(t *testing.T) {
 	e, _ := newEngine(t)
 	ids := cardTree(t, e)
 	ctx := t.Context()
-	must(e.UpdateSpec(ctx, writer, "s", status(sdd.SpecArchived)))
+	must(e.UpdateSpec(ctx, writer, "s", status(skills.SpecArchived)))
 	title := "x"
-	_, addErr := e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocPlan, Parent: ids["root"], Title: "x"})
-	_, updErr := e.UpdateCard(ctx, writer, "s", ids["a"], sdd.CardPatch{Title: &title})
+	_, addErr := e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocPlan, Parent: ids["root"], Title: "x"})
+	_, updErr := e.UpdateCard(ctx, writer, "s", ids["a"], skills.CardPatch{Title: &title})
 	_, movErr := e.MoveCard(ctx, writer, "s", ids["a"], ids["b"], 0)
 	for _, err := range []error{addErr, updErr, movErr, e.DeleteCard(ctx, writer, "s", ids["a"])} {
-		wantErr(t, err, sdd.ErrConflict)
+		wantErr(t, err, skills.ErrConflict)
 	}
 }
 
@@ -156,14 +156,14 @@ func TestCardWritesRecordEvents(t *testing.T) {
 	ids := cardTree(t, e)
 	ctx := t.Context()
 	body := "b"
-	must(e.UpdateCard(ctx, writer, "s", ids["b"], sdd.CardPatch{Body: &body}))
+	must(e.UpdateCard(ctx, writer, "s", ids["b"], skills.CardPatch{Body: &body}))
 	must(e.MoveCard(ctx, writer, "s", ids["b"], ids["a"], 0))
 	if err := e.DeleteCard(ctx, writer, "s", ids["c"]); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, ev := range must(e.History(ctx, writer, sdd.HistoryFilter{Spec: "s"})) {
-		if ev.Kind == sdd.EvCardChanged {
+	for _, ev := range must(e.History(ctx, writer, skills.HistoryFilter{Spec: "s"})) {
+		if ev.Kind == skills.EvCardChanged {
 			got = append(got, ev.Detail["op"]+" "+ev.Detail["card"]+" "+ev.Detail["kind"])
 		}
 	}
@@ -174,11 +174,11 @@ func TestCardWritesRecordEvents(t *testing.T) {
 }
 
 func TestCompile(t *testing.T) {
-	node := func(title, body string, children ...sdd.OutlineNode) sdd.OutlineNode {
-		return sdd.OutlineNode{Card: sdd.Card{Title: title, Body: body}, Children: children}
+	node := func(title, body string, children ...skills.OutlineNode) skills.OutlineNode {
+		return skills.OutlineNode{Card: skills.Card{Title: title, Body: body}, Children: children}
 	}
 	deep := node("h6", "six", node("h7", "capped"))
-	tree := []sdd.OutlineNode{node("Root", "Idea.\n", node("A", "", node("A1", "line 1\nline 2", node("h4", "", node("h5", "", deep)))), node("B", "b body"))}
+	tree := []skills.OutlineNode{node("Root", "Idea.\n", node("A", "", node("A1", "line 1\nline 2", node("h4", "", node("h5", "", deep)))), node("B", "b body"))}
 	want := "# Root\n\nIdea.\n\n## A\n\n### A1\n\nline 1\nline 2\n\n#### h4\n\n##### h5\n\n###### h6\n\nsix\n\n###### h7\n\ncapped\n\n## B\n\nb body\n"
 	if got := engine.Compile(tree); got != want {
 		t.Fatalf("Compile =\n%s\nwant\n%s", got, want)
@@ -190,7 +190,7 @@ func TestCompile(t *testing.T) {
 
 func setBody(t *testing.T, e *engine.Engine, id int, body string) {
 	t.Helper()
-	must(e.UpdateCard(t.Context(), writer, "s", id, sdd.CardPatch{Body: &body}))
+	must(e.UpdateCard(t.Context(), writer, "s", id, skills.CardPatch{Body: &body}))
 }
 
 // firstChildBody returns the body of the root's first child.
@@ -210,10 +210,10 @@ func TestSplitCard(t *testing.T) {
 		{"in the middle, by runes", "a", 6, "new", nil, "héllo ", "world"},
 		{"at the start", "a", 0, "new", nil, "", "héllo world"},
 		{"at the end", "a", 11, "new", nil, "héllo world", ""},
-		{"negative offset", "a", -1, "new", sdd.ErrInvalid, "", ""},
-		{"offset past the end", "a", 12, "new", sdd.ErrInvalid, "", ""},
-		{"the root", "root", 0, "new", sdd.ErrInvalid, "", ""},
-		{"empty title", "a", 0, "", sdd.ErrInvalid, "", ""},
+		{"negative offset", "a", -1, "new", skills.ErrInvalid, "", ""},
+		{"offset past the end", "a", 12, "new", skills.ErrInvalid, "", ""},
+		{"the root", "root", 0, "new", skills.ErrInvalid, "", ""},
+		{"empty title", "a", 0, "", skills.ErrInvalid, "", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -248,14 +248,14 @@ func TestJoinCard(t *testing.T) {
 		outline    string
 	}{
 		{"into the previous sibling, children appended", "b", nil, "root(a(a1 b1 b2) c)"},
-		{"first child has no previous sibling", "a", sdd.ErrInvalid, ""},
+		{"first child has no previous sibling", "a", skills.ErrInvalid, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e, _ := newEngine(t)
 			ids := cardTree(t, e)
 			for _, title := range []string{"b1", "b2"} {
-				must(e.AddCard(t.Context(), writer, "s", sdd.CardInput{Kind: sdd.DocPlan, Parent: ids["b"], Position: 9, Title: title}))
+				must(e.AddCard(t.Context(), writer, "s", skills.CardInput{Kind: skills.DocPlan, Parent: ids["b"], Position: 9, Title: title}))
 			}
 			setBody(t, e, ids["a"], "a body")
 			setBody(t, e, ids["b"], "b body")
@@ -281,10 +281,10 @@ func TestJoinCard(t *testing.T) {
 }
 
 func TestAddCardTree(t *testing.T) {
-	node := func(title string, children ...sdd.CardNode) sdd.CardNode {
-		return sdd.CardNode{Title: title, Children: children}
+	node := func(title string, children ...skills.CardNode) skills.CardNode {
+		return skills.CardNode{Title: title, Children: children}
 	}
-	many := make([]sdd.CardNode, sdd.MaxCardTreeNodes+1)
+	many := make([]skills.CardNode, skills.MaxCardTreeNodes+1)
 	for i := range many {
 		many[i] = node("n")
 	}
@@ -292,14 +292,14 @@ func TestAddCardTree(t *testing.T) {
 		name     string
 		parent   string
 		position int
-		nodes    []sdd.CardNode
+		nodes    []skills.CardNode
 		want     error
 		outline  string
 	}{
-		{"nested at a position", "root", 1, []sdd.CardNode{node("x", node("x1"), node("x2")), node("y")}, nil, "root(a(a1) x(x1 x2) y b c)"},
-		{"second root", "", 0, []sdd.CardNode{node("x")}, sdd.ErrInvalid, ""},
-		{"invalid nested node", "root", 0, []sdd.CardNode{node("x", node(""))}, sdd.ErrInvalid, ""},
-		{"too many nodes", "root", 0, many, sdd.ErrInvalid, ""},
+		{"nested at a position", "root", 1, []skills.CardNode{node("x", node("x1"), node("x2")), node("y")}, nil, "root(a(a1) x(x1 x2) y b c)"},
+		{"second root", "", 0, []skills.CardNode{node("x")}, skills.ErrInvalid, ""},
+		{"invalid nested node", "root", 0, []skills.CardNode{node("x", node(""))}, skills.ErrInvalid, ""},
+		{"too many nodes", "root", 0, many, skills.ErrInvalid, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -319,8 +319,8 @@ func TestAddCardTree(t *testing.T) {
 		})
 	}
 	e, _ := newEngine(t)
-	must(e.CreateSpec(t.Context(), writer, sdd.SpecInput{Name: "s", Title: "T"}))
-	must(e.AddCardTree(t.Context(), writer, "s", planKey, 0, 0, []sdd.CardNode{node("root", node("a"))}))
+	must(e.CreateSpec(t.Context(), writer, skills.SpecInput{Name: "s", Title: "T"}))
+	must(e.AddCardTree(t.Context(), writer, "s", planKey, 0, 0, []skills.CardNode{node("root", node("a"))}))
 	if got := shape(t, e, planKey); got != "root(a)" {
 		t.Fatalf("root tree = %s", got)
 	}
@@ -330,28 +330,28 @@ func TestPublishOutline(t *testing.T) {
 	e, _ := newEngine(t)
 	ids := cardTree(t, e)
 	ctx := t.Context()
-	must(e.PutDoc(ctx, writer, "s", sdd.DocInput{Kind: sdd.DocResearch, Body: "v1"}))
+	must(e.PutDoc(ctx, writer, "s", skills.DocInput{Kind: skills.DocResearch, Body: "v1"}))
 	d := must(e.PublishOutline(ctx, writer, "s", planKey, nil, "n"))
 	want := engine.Compile(must(e.Outline(ctx, writer, "s", planKey)))
 	if d.Version != 1 || d.Body != want || d.Note != "n" {
 		t.Fatalf("published = v%d %q %q, want v1 %q", d.Version, d.Body, d.Note, want)
 	}
-	_, err := e.PublishOutline(ctx, writer, "s", sdd.CardKey{Kind: sdd.DocRetro}, nil, "")
-	wantErr(t, err, sdd.ErrInvalid)
-	setBody(t, e, ids["a"], strings.Repeat("x", sdd.MaxBody))
+	_, err := e.PublishOutline(ctx, writer, "s", skills.CardKey{Kind: skills.DocRetro}, nil, "")
+	wantErr(t, err, skills.ErrInvalid)
+	setBody(t, e, ids["a"], strings.Repeat("x", skills.MaxBody))
 	_, err = e.PublishOutline(ctx, writer, "s", planKey, nil, "")
-	wantErr(t, err, sdd.ErrInvalid)
+	wantErr(t, err, skills.ErrInvalid)
 }
 
 func TestPublishImplPlanHeader(t *testing.T) {
 	e, _ := newEngine(t)
 	ctx := t.Context()
-	must(e.CreateSpec(ctx, writer, sdd.SpecInput{Name: "s", Title: "T"}))
-	key := sdd.CardKey{Kind: sdd.DocImplPlan}
-	must(e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocImplPlan, Title: "steps"}))
+	must(e.CreateSpec(ctx, writer, skills.SpecInput{Name: "s", Title: "T"}))
+	key := skills.CardKey{Kind: skills.DocImplPlan}
+	must(e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocImplPlan, Title: "steps"}))
 	_, err := e.PublishOutline(ctx, writer, "s", key, nil, "")
-	wantErr(t, err, sdd.ErrInvalid)
-	header := &sdd.ImplPlan{Goal: "g"}
+	wantErr(t, err, skills.ErrInvalid)
+	header := &skills.ImplPlan{Goal: "g"}
 	must(e.PublishOutline(ctx, writer, "s", key, header, ""))
 	if d := must(e.PublishOutline(ctx, writer, "s", key, nil, "")); d.Version != 2 || d.ImplPlan.Goal != "g" {
 		t.Fatalf("second publish = v%d %+v, want v2 reusing the header", d.Version, d.ImplPlan)
@@ -363,24 +363,24 @@ func TestReviewAutoPublishesChangedTrees(t *testing.T) {
 	ids := cardTree(t, e)
 	ctx := t.Context()
 	for _, topic := range []string{"x", "y"} {
-		key := sdd.CardKey{Kind: sdd.DocResearch, Topic: topic}
-		must(e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocResearch, Topic: topic, Title: topic}))
+		key := skills.CardKey{Kind: skills.DocResearch, Topic: topic}
+		must(e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocResearch, Topic: topic, Title: topic}))
 		must(e.PublishOutline(ctx, writer, "s", key, nil, ""))
 	}
 	must(e.PublishOutline(ctx, writer, "s", planKey, nil, ""))
 	setBody(t, e, ids["a"], "changed")
-	must(e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocRetro, Title: "retro"}))
-	must(e.UpdateSpec(ctx, writer, "s", status(sdd.SpecReview)))
-	versions := map[sdd.DocKind]string{}
-	for _, k := range sdd.DocKinds {
+	must(e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocRetro, Title: "retro"}))
+	must(e.UpdateSpec(ctx, writer, "s", status(skills.SpecReview)))
+	versions := map[skills.DocKind]string{}
+	for _, k := range skills.DocKinds {
 		for _, m := range must(e.ListDocs(ctx, writer, "s", k)) {
 			versions[k] += fmt.Sprintf("v%d:%s ", m.Version, m.Note)
 		}
 	}
-	want := map[sdd.DocKind]string{
-		sdd.DocPlan:     "v2:auto publish on review v1: ",
-		sdd.DocResearch: "v2: v1: ",
-		sdd.DocRetro:    "v1:auto publish on review ",
+	want := map[skills.DocKind]string{
+		skills.DocPlan:     "v2:auto publish on review v1: ",
+		skills.DocResearch: "v2: v1: ",
+		skills.DocRetro:    "v1:auto publish on review ",
 	}
 	if fmt.Sprint(versions) != fmt.Sprint(want) {
 		t.Fatalf("versions = %q, want %q", versions, want)
@@ -391,14 +391,14 @@ func TestReviewRefusedWithoutImplPlanHeader(t *testing.T) {
 	e, _ := newEngine(t)
 	cardTree(t, e)
 	ctx := t.Context()
-	must(e.AddCard(ctx, writer, "s", sdd.CardInput{Kind: sdd.DocImplPlan, Title: "steps"}))
-	_, err := e.UpdateSpec(ctx, writer, "s", status(sdd.SpecReview))
-	wantErr(t, err, sdd.ErrInvalid)
+	must(e.AddCard(ctx, writer, "s", skills.CardInput{Kind: skills.DocImplPlan, Title: "steps"}))
+	_, err := e.UpdateSpec(ctx, writer, "s", status(skills.SpecReview))
+	wantErr(t, err, skills.ErrInvalid)
 	if !strings.Contains(err.Error(), "impl_plan tree") {
 		t.Fatalf("error %q does not name the tree", err)
 	}
 	v := must(e.GetSpec(ctx, writer, "s"))
-	if v.Spec.Status != sdd.SpecDraft || len(v.Docs) != 0 {
+	if v.Spec.Status != skills.SpecDraft || len(v.Docs) != 0 {
 		t.Fatalf("after refusal: status %s, docs %v, want draft and none", v.Spec.Status, v.Docs)
 	}
 }
@@ -409,7 +409,7 @@ func TestExplodeCardSplitsBodyAtHeadings(t *testing.T) {
 	ctx := t.Context()
 	ids := cardTree(t, e)
 	body := "Research first.\n\n## Goal\n\nShip.\n\n## Phases\n\n```mermaid\n# not a heading\n```\n\n### Phase 1\n\nVAP.\n\n#### 1a\n\nWarn then Deny.\n"
-	must(e.UpdateCard(ctx, writer, "s", ids["b"], sdd.CardPatch{Body: &body}))
+	must(e.UpdateCard(ctx, writer, "s", ids["b"], skills.CardPatch{Body: &body}))
 	added := must(e.ExplodeCard(ctx, writer, "s", ids["b"], 3))
 	if len(added) != 3 {
 		t.Fatalf("added = %+v", added)
@@ -422,7 +422,7 @@ func TestExplodeCardSplitsBodyAtHeadings(t *testing.T) {
 		t.Errorf("bodies: b %q phase 1 %q", b.Body, b.Children[1].Children[0].Body)
 	}
 	_, err := e.ExplodeCard(ctx, writer, "s", ids["c"], 0)
-	wantErr(t, err, sdd.ErrInvalid)
+	wantErr(t, err, skills.ErrInvalid)
 }
 
 // Exploding a card that already has children appends the new cards after them.
@@ -439,8 +439,8 @@ func TestExplodeCardAppendsAfterChildrenAndRecordsEvent(t *testing.T) {
 		t.Errorf("shape = %s, want %s", got, want)
 	}
 	var ops []string
-	for _, ev := range must(e.History(ctx, writer, sdd.HistoryFilter{Spec: "s"})) {
-		if ev.Kind == sdd.EvCardChanged && ev.Detail["op"] == "explode" {
+	for _, ev := range must(e.History(ctx, writer, skills.HistoryFilter{Spec: "s"})) {
+		if ev.Kind == skills.EvCardChanged && ev.Detail["op"] == "explode" {
 			ops = append(ops, ev.Detail["card"]+" "+ev.Detail["kind"])
 		}
 	}

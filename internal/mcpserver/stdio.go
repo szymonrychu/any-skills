@@ -10,11 +10,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// StdioTransport is the stdio transport of `any-sdd mcp`. The SDK's
+// StdioTransport is the stdio transport of `any-skills mcp`. The SDK's
 // IOTransport closes the connection as soon as the reader reports EOF, so the
 // replies to requests still running are lost when a client pipes its requests
 // and closes stdin. This transport holds EOF back until every request read so
-// far has its response written (or was cancelled), so `printf ... | any-sdd
+// far has its response written (or was cancelled), so `printf ... | any-skills
 // mcp` answers everything it read.
 func StdioTransport(in io.Reader, out io.Writer) mcp.Transport {
 	p := &pending{ids: map[jsonrpc.ID]bool{}}

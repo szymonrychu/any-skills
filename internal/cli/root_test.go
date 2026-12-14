@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/cli"
 )
 
 func TestCriticalExitCodeMapsErrorKinds(t *testing.T) {

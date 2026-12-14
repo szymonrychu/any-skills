@@ -10,46 +10,46 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 type docService struct {
-	sdd.Service
-	put     sdd.DocInput
+	skills.Service
+	put     skills.DocInput
 	putCall int
 	putErr  error
 	asked   int
 	body    string // replaces the default document body when set
 }
 
-func (f *docService) GetDoc(_ context.Context, _ sdd.Principal, spec string, kind sdd.DocKind, version int) (sdd.Document, error) {
+func (f *docService) GetDoc(_ context.Context, _ skills.Principal, spec string, kind skills.DocKind, version int) (skills.Document, error) {
 	if spec != "alpha" {
-		return sdd.Document{}, sdd.ErrNotFound
+		return skills.Document{}, skills.ErrNotFound
 	}
 	f.asked = version
 	if version == 0 {
 		version = 3
 	}
-	d := sdd.Document{DocMeta: sdd.DocMeta{Spec: spec, Kind: kind, Version: version, CreatedBy: "ann", CreatedAt: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}, Body: "body v" + string(rune('0'+version)) + " <script>x</script> [x](javascript:alert(1))"}
+	d := skills.Document{DocMeta: skills.DocMeta{Spec: spec, Kind: kind, Version: version, CreatedBy: "ann", CreatedAt: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}, Body: "body v" + string(rune('0'+version)) + " <script>x</script> [x](javascript:alert(1))"}
 	if f.body != "" {
 		d.Body = f.body
 	}
 	switch kind {
-	case sdd.DocResearch:
+	case skills.DocResearch:
 		d.Topic = "cache <i>design</i>"
-	case sdd.DocImplPlan:
-		d.ImplPlan = &sdd.ImplPlan{Goal: "ship it", Architecture: "arch", TechStack: "go", Constraints: []string{"c1", "c2"}, ReviewFocus: []string{"r1"}}
+	case skills.DocImplPlan:
+		d.ImplPlan = &skills.ImplPlan{Goal: "ship it", Architecture: "arch", TechStack: "go", Constraints: []string{"c1", "c2"}, ReviewFocus: []string{"r1"}}
 	}
 	return d, nil
 }
 
-func (f *docService) ListDocs(context.Context, sdd.Principal, string, sdd.DocKind) ([]sdd.DocMeta, error) {
-	return []sdd.DocMeta{{Version: 2, Kind: sdd.DocPlan, Note: "second", CreatedBy: "bob", CreatedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)}, {Version: 1, Kind: sdd.DocPlan, Note: "first", CreatedBy: "ann"}}, nil
+func (f *docService) ListDocs(context.Context, skills.Principal, string, skills.DocKind) ([]skills.DocMeta, error) {
+	return []skills.DocMeta{{Version: 2, Kind: skills.DocPlan, Note: "second", CreatedBy: "bob", CreatedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)}, {Version: 1, Kind: skills.DocPlan, Note: "first", CreatedBy: "ann"}}, nil
 }
 
-func (f *docService) PutDoc(_ context.Context, _ sdd.Principal, _ string, in sdd.DocInput) (sdd.Document, error) {
+func (f *docService) PutDoc(_ context.Context, _ skills.Principal, _ string, in skills.DocInput) (skills.Document, error) {
 	f.put, f.putCall = in, f.putCall+1
-	return sdd.Document{}, f.putErr
+	return skills.Document{}, f.putErr
 }
 
 // postDoc sends a form with the CSRF cookie set to token (none when empty).
@@ -58,7 +58,7 @@ func postDoc(t *testing.T, u string, form url.Values, token string) *http.Respon
 	req, _ := http.NewRequest(http.MethodPost, u, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if token != "" {
-		req.AddCookie(&http.Cookie{Name: "anysdd_csrf", Value: token})
+		req.AddCookie(&http.Cookie{Name: "anyskills_csrf", Value: token})
 	}
 	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
@@ -103,7 +103,7 @@ func TestImplPlanFormSplitsLines(t *testing.T) {
 		t.Fatalf("post = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	ip := f.put.ImplPlan
-	if f.put.Kind != sdd.DocImplPlan || ip == nil || ip.Goal != "g" || strings.Join(ip.Constraints, "|") != "one|two" || strings.Join(ip.ReviewFocus, "|") != "x|y" || f.put.Body != "b" || f.put.Note != "n" {
+	if f.put.Kind != skills.DocImplPlan || ip == nil || ip.Goal != "g" || strings.Join(ip.Constraints, "|") != "one|two" || strings.Join(ip.ReviewFocus, "|") != "x|y" || f.put.Body != "b" || f.put.Note != "n" {
 		t.Errorf("put %+v plan %+v", f.put, ip)
 	}
 }
@@ -190,13 +190,13 @@ func TestPlanPageHasNoWriteLink(t *testing.T) {
 }
 
 func TestInvalidPostRerendersForm(t *testing.T) {
-	f := &docService{putErr: fmt.Errorf("body is required: %w", sdd.ErrInvalid)}
+	f := &docService{putErr: fmt.Errorf("body is required: %w", skills.ErrInvalid)}
 	base := start(t, f, local())
 	req, _ := http.NewRequest(http.MethodPost, base+"/specs/alpha/docs/research", strings.NewReader(url.Values{
 		"csrf": {"t"}, "topic": {"my <topic>"}, "body": {"draft text"},
 	}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: "anysdd_csrf", Value: "t"})
+	req.AddCookie(&http.Cookie{Name: "anyskills_csrf", Value: "t"})
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -235,12 +235,12 @@ func TestTablesRenderOnEveryPage(t *testing.T) {
 		check(t, page, `class="doc-body"`)
 	})
 	t.Run("card tree document", func(t *testing.T) {
-		f := &outlineService{tree: []sdd.OutlineNode{node(1, "Root", table)}}
+		f := &outlineService{tree: []skills.OutlineNode{node(1, "Root", table)}}
 		_, page := get(t, start(t, f, local())+"/specs/alpha/outline/plan/doc")
 		check(t, page, `class="page"`)
 	})
 	t.Run("cards view", func(t *testing.T) {
-		f := &outlineService{tree: []sdd.OutlineNode{node(1, "Root", table)}}
+		f := &outlineService{tree: []skills.OutlineNode{node(1, "Root", table)}}
 		_, page := get(t, start(t, f, local())+"/specs/alpha/outline/plan")
 		check(t, page, `class="ol-snip"`)
 	})

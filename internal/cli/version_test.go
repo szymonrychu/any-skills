@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
-	"github.com/szymonrychu/any-sdd/internal/version"
+	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/version"
 )
 
 func TestVersionPrintsBuildInfo(t *testing.T) {
@@ -21,7 +21,7 @@ func TestVersionPrintsBuildInfo(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	for _, want := range []string{"any-sdd 1.2.3", "abc1234", "2026-01-02T03:04:05Z"} {
+	for _, want := range []string{"any-skills 1.2.3", "abc1234", "2026-01-02T03:04:05Z"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output %q missing %q", out.String(), want)
 		}

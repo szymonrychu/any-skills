@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
+	"github.com/szymonrychu/any-skills/internal/config"
 )
 
 func errorsIs(err, target error) bool { return errors.Is(err, target) }
@@ -28,8 +28,8 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
-	t.Setenv("ANY_SDD_CONFIG", "")
-	t.Setenv("ANY_SDD_DIR", "")
+	t.Setenv("ANY_SKILLS_CONFIG", "")
+	t.Setenv("ANY_SKILLS_DIR", "")
 	setHome(t, root)
 	return root
 }
@@ -57,19 +57,19 @@ func TestLayersMergeInOrder(t *testing.T) {
 		want  string
 	}{
 		{"user file loses to home dir", map[string]string{
-			filepath.Join(root, "xdg", "any-sdd", "any-sdd.yaml"): "log: {level: error}\n",
-			filepath.Join(home, ".any-sdd", "config.yaml"):        "log: {level: warn}\n",
+			filepath.Join(root, "xdg", "any-skills", "any-skills.yaml"): "log: {level: error}\n",
+			filepath.Join(home, ".any-skills", "config.yaml"):        "log: {level: warn}\n",
 		}, false, false, "warn"},
 		{"project dir beats parent and home", map[string]string{
-			filepath.Join(home, ".any-sdd", "config.yaml"):           "log: {level: warn}\n",
-			filepath.Join(home, "parent", ".any-sdd", "config.yaml"): "log: {level: error}\n",
-			filepath.Join(project, ".any-sdd", "config.yaml"):        "log: {level: info}\n",
+			filepath.Join(home, ".any-skills", "config.yaml"):           "log: {level: warn}\n",
+			filepath.Join(home, "parent", ".any-skills", "config.yaml"): "log: {level: error}\n",
+			filepath.Join(project, ".any-skills", "config.yaml"):        "log: {level: info}\n",
 		}, false, false, "info"},
-		{"ANY_SDD_DIR beats project dir", map[string]string{
-			filepath.Join(project, ".any-sdd", "config.yaml"): "log: {level: info}\n",
+		{"ANY_SKILLS_DIR beats project dir", map[string]string{
+			filepath.Join(project, ".any-skills", "config.yaml"): "log: {level: info}\n",
 			filepath.Join(extra, "config.yaml"):               "log: {level: warn}\n",
 		}, true, false, "warn"},
-		{"explicit file beats ANY_SDD_DIR", map[string]string{
+		{"explicit file beats ANY_SKILLS_DIR", map[string]string{
 			filepath.Join(extra, "config.yaml"): "log: {level: warn}\n",
 			explicit:                            "log: {level: debug}\n",
 		}, true, true, "debug"},
@@ -82,7 +82,7 @@ func TestLayersMergeInOrder(t *testing.T) {
 			}
 			setHome(t, home)
 			if tt.dir {
-				t.Setenv("ANY_SDD_DIR", extra)
+				t.Setenv("ANY_SKILLS_DIR", extra)
 			}
 			opts := config.Options{Dir: project}
 			if tt.path {
@@ -97,7 +97,7 @@ func TestLayersMergeInOrder(t *testing.T) {
 
 func TestLayersDirReadsDotConfigFilesAlphabetically(t *testing.T) {
 	root := isolate(t)
-	dir := filepath.Join(root, ".any-sdd")
+	dir := filepath.Join(root, ".any-skills")
 	put(t, filepath.Join(dir, "config.yaml"), "log: {level: error}\n")
 	put(t, filepath.Join(dir, "z.config.yaml"), "log: {level: debug}\n")
 	put(t, filepath.Join(dir, "a.config.yaml"), "log: {level: warn}\n")
@@ -108,13 +108,13 @@ func TestLayersDirReadsDotConfigFilesAlphabetically(t *testing.T) {
 
 func TestLayersTenantsMergeByNameAndDropDisabled(t *testing.T) {
 	root := isolate(t)
-	put(t, filepath.Join(root, ".any-sdd", "config.yaml"), `
+	put(t, filepath.Join(root, ".any-skills", "config.yaml"), `
 tenancy:
   tenants:
     - {name: a, groups: [ga]}
     - {name: b, groups: [gb], access: {readers: [r1]}}
 `)
-	put(t, filepath.Join(root, "work", ".any-sdd", "config.yaml"), `
+	put(t, filepath.Join(root, "work", ".any-skills", "config.yaml"), `
 tenancy:
   tenants:
     - {name: a, enabled: false}
@@ -133,8 +133,8 @@ tenancy:
 
 func TestLayersDiscoveryOutsideHomeReadsOnlyStartDir(t *testing.T) {
 	root := isolate(t)
-	put(t, filepath.Join(root, "work", ".any-sdd", "config.yaml"), "log: {level: warn}\n")
-	put(t, filepath.Join(root, ".any-sdd", "config.yaml"), "log: {level: error}\n")
+	put(t, filepath.Join(root, "work", ".any-skills", "config.yaml"), "log: {level: warn}\n")
+	put(t, filepath.Join(root, ".any-skills", "config.yaml"), "log: {level: error}\n")
 	setHome(t, filepath.Join(root, "elsewhere"))
 	cfg := loadOK(t, config.Options{Dir: filepath.Join(root, "work")})
 	if cfg.Log.Level != "warn" {
@@ -144,20 +144,20 @@ func TestLayersDiscoveryOutsideHomeReadsOnlyStartDir(t *testing.T) {
 
 func TestLayersEmptyDirEnvWarnsAndContinues(t *testing.T) {
 	root := isolate(t)
-	t.Setenv("ANY_SDD_DIR", filepath.Join(root, "nothing"))
+	t.Setenv("ANY_SKILLS_DIR", filepath.Join(root, "nothing"))
 	var warned []string
 	_, _, err := config.Load(config.Options{Dir: root, Warn: func(m string) { warned = append(warned, m) }})
 	if err != nil {
-		t.Fatalf("an empty ANY_SDD_DIR must not fail: %v", err)
+		t.Fatalf("an empty ANY_SKILLS_DIR must not fail: %v", err)
 	}
-	if len(warned) != 1 || !strings.Contains(warned[0], "ANY_SDD_DIR") {
-		t.Errorf("want one ANY_SDD_DIR warning, got %v", warned)
+	if len(warned) != 1 || !strings.Contains(warned[0], "ANY_SKILLS_DIR") {
+		t.Errorf("want one ANY_SKILLS_DIR warning, got %v", warned)
 	}
 }
 
 func TestLayersDecodeErrorNamesMergedFiles(t *testing.T) {
 	root := isolate(t)
-	put(t, filepath.Join(root, ".any-sdd", "config.yaml"), "log: {level: warn}\n")
+	put(t, filepath.Join(root, ".any-skills", "config.yaml"), "log: {level: warn}\n")
 	put(t, filepath.Join(root, "bad.yaml"), "bogus: 1\n")
 	_, _, err := config.Load(config.Options{Dir: root, Path: filepath.Join(root, "bad.yaml")})
 	if err == nil || !strings.Contains(err.Error(), "bad.yaml") || !strings.Contains(err.Error(), "bogus") {

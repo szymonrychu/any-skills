@@ -9,53 +9,53 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/web"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/web"
 )
 
 type taskService struct {
 	fakeService
-	filter  sdd.TaskFilter
-	created sdd.TaskInput
-	patch   sdd.TaskPatch
-	edge    sdd.Edge
+	filter  skills.TaskFilter
+	created skills.TaskInput
+	patch   skills.TaskPatch
+	edge    skills.Edge
 	removed bool
 	err     error
 }
 
-func (f *taskService) ListTasks(_ context.Context, _ sdd.Principal, flt sdd.TaskFilter) ([]sdd.Task, error) {
+func (f *taskService) ListTasks(_ context.Context, _ skills.Principal, flt skills.TaskFilter) ([]skills.Task, error) {
 	f.filter = flt
-	return []sdd.Task{{ID: 7, Spec: "alpha", Title: "Do <i>it</i>", Status: sdd.TaskTodo, Assignee: "ann", Blocked: true}}, nil
+	return []skills.Task{{ID: 7, Spec: "alpha", Title: "Do <i>it</i>", Status: skills.TaskTodo, Assignee: "ann", Blocked: true}}, nil
 }
 
-func (f *taskService) CreateTask(_ context.Context, _ sdd.Principal, in sdd.TaskInput) (sdd.Task, error) {
+func (f *taskService) CreateTask(_ context.Context, _ skills.Principal, in skills.TaskInput) (skills.Task, error) {
 	f.created = in
-	return sdd.Task{ID: 8}, f.err
+	return skills.Task{ID: 8}, f.err
 }
 
-func (f *taskService) GetTask(_ context.Context, _ sdd.Principal, id sdd.TaskID) (sdd.Task, error) {
-	return sdd.Task{ID: id, Spec: "alpha", Title: "Do it", Kind: sdd.KindTask, Status: sdd.TaskInProgress}, nil
+func (f *taskService) GetTask(_ context.Context, _ skills.Principal, id skills.TaskID) (skills.Task, error) {
+	return skills.Task{ID: id, Spec: "alpha", Title: "Do it", Kind: skills.KindTask, Status: skills.TaskInProgress}, nil
 }
 
-func (f *taskService) UpdateTask(_ context.Context, _ sdd.Principal, id sdd.TaskID, p sdd.TaskPatch) (sdd.Task, error) {
+func (f *taskService) UpdateTask(_ context.Context, _ skills.Principal, id skills.TaskID, p skills.TaskPatch) (skills.Task, error) {
 	f.patch = p
-	return sdd.Task{ID: id}, f.err
+	return skills.Task{ID: id}, f.err
 }
 
-func (f *taskService) Graph(context.Context, sdd.Principal, string) (sdd.Graph, error) {
-	t7, t9 := sdd.Ref{Type: sdd.NodeTask, ID: 7}, sdd.Ref{Type: sdd.NodeTask, ID: 9}
-	return sdd.Graph{
-		Nodes: []sdd.Node{{Ref: t7, Title: "Do it"}, {Ref: t9, Title: "Other", Status: "todo"}},
-		Edges: []sdd.Edge{{From: t7, Relation: sdd.RelDependsOn, To: t9}, {From: t9, Relation: sdd.RelPartOf, To: t7}},
+func (f *taskService) Graph(context.Context, skills.Principal, string) (skills.Graph, error) {
+	t7, t9 := skills.Ref{Type: skills.NodeTask, ID: 7}, skills.Ref{Type: skills.NodeTask, ID: 9}
+	return skills.Graph{
+		Nodes: []skills.Node{{Ref: t7, Title: "Do it"}, {Ref: t9, Title: "Other", Status: "todo"}},
+		Edges: []skills.Edge{{From: t7, Relation: skills.RelDependsOn, To: t9}, {From: t9, Relation: skills.RelPartOf, To: t7}},
 	}, nil
 }
 
-func (f *taskService) AddEdge(_ context.Context, _ sdd.Principal, e sdd.Edge) (sdd.Edge, error) {
+func (f *taskService) AddEdge(_ context.Context, _ skills.Principal, e skills.Edge) (skills.Edge, error) {
 	f.edge = e
 	return e, f.err
 }
 
-func (f *taskService) RemoveEdge(_ context.Context, _ sdd.Principal, e sdd.Edge) error {
+func (f *taskService) RemoveEdge(_ context.Context, _ skills.Principal, e skills.Edge) error {
 	f.edge, f.removed = e, true
 	return nil
 }
@@ -69,7 +69,7 @@ func postTask(t *testing.T, base, path, csrf string, form url.Values) (*http.Res
 	req, _ := http.NewRequest(http.MethodPost, base+path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if csrf != "" {
-		req.AddCookie(&http.Cookie{Name: "anysdd_csrf", Value: "tok"})
+		req.AddCookie(&http.Cookie{Name: "anyskills_csrf", Value: "tok"})
 	}
 	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
@@ -85,7 +85,7 @@ func TestTaskListFilters(t *testing.T) {
 	f := &taskService{}
 	base := start(t, f, local())
 	_, body := get(t, base+"/tasks?spec=alpha&status=todo&assignee=ann&blocked=yes")
-	if f.filter.Spec != "alpha" || f.filter.Status != sdd.TaskTodo || f.filter.Assignee != "ann" || f.filter.Blocked == nil || !*f.filter.Blocked {
+	if f.filter.Spec != "alpha" || f.filter.Status != skills.TaskTodo || f.filter.Assignee != "ann" || f.filter.Blocked == nil || !*f.filter.Blocked {
 		t.Errorf("filter %+v", f.filter)
 	}
 	wantAll(t, body, `<a href="/tasks/7">T-7</a>`, "Do &lt;i&gt;it&lt;/i&gt;", "blocked")
@@ -108,7 +108,7 @@ func TestCreateTaskWithPartOf(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/tasks/8" {
 		t.Fatalf("create = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if f.created.PartOf != 5 || f.created.Spec != "alpha" || f.created.Kind != sdd.KindBlocker {
+	if f.created.PartOf != 5 || f.created.Spec != "alpha" || f.created.Kind != skills.KindBlocker {
 		t.Errorf("input %+v", f.created)
 	}
 	if resp, _ := postTask(t, base, "/tasks", "tok", url.Values{"spec": {"alpha"}, "title": {"x"}, "part_of": {"nope"}}); resp.StatusCode != http.StatusBadRequest {
@@ -132,17 +132,17 @@ func TestTaskStatusButtonsOnlyAllowedTargets(t *testing.T) {
 	f := &taskService{}
 	base := start(t, f, local())
 	_, body := get(t, base+"/tasks/7")
-	for _, to := range []sdd.TaskStatus{sdd.TaskTodo, sdd.TaskInProgress, sdd.TaskReview, sdd.TaskDone, sdd.TaskDropped} {
+	for _, to := range []skills.TaskStatus{skills.TaskTodo, skills.TaskInProgress, skills.TaskReview, skills.TaskDone, skills.TaskDropped} {
 		has := strings.Contains(body, `name="status" value="`+string(to)+`"`)
-		if want := sdd.TaskTransition(sdd.TaskInProgress, to) == nil; has != want {
+		if want := skills.TaskTransition(skills.TaskInProgress, to) == nil; has != want {
 			t.Errorf("button %s present=%v, want %v", to, has, want)
 		}
 	}
 	postTask(t, base, "/tasks/7/status", "tok", url.Values{"status": {"review"}})
-	if f.patch.Status == nil || *f.patch.Status != sdd.TaskReview {
+	if f.patch.Status == nil || *f.patch.Status != skills.TaskReview {
 		t.Errorf("patch %+v", f.patch)
 	}
-	f.err = sdd.ErrConflict
+	f.err = skills.ErrConflict
 	if resp, body := postTask(t, base, "/tasks/7/status", "tok", url.Values{"status": {"todo"}}); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "conflict") {
 		t.Errorf("refused move = %d %q", resp.StatusCode, body)
 	}
@@ -179,7 +179,7 @@ func TestTaskPostsWithoutCSRFRejected(t *testing.T) {
 		form.Set("csrf", "other")
 		req, _ := http.NewRequest(http.MethodPost, base+path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(&http.Cookie{Name: "anysdd_csrf", Value: "tok"})
+		req.AddCookie(&http.Cookie{Name: "anyskills_csrf", Value: "tok"})
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

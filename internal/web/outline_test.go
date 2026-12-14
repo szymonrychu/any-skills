@@ -8,34 +8,34 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 type outlineService struct {
 	docService
-	tree      []sdd.OutlineNode
-	key       sdd.CardKey
-	header    *sdd.ImplPlan
+	tree      []skills.OutlineNode
+	key       skills.CardKey
+	header    *skills.ImplPlan
 	note      string
 	published int
 }
 
-func (f *outlineService) Outline(_ context.Context, _ sdd.Principal, _ string, key sdd.CardKey) ([]sdd.OutlineNode, error) {
+func (f *outlineService) Outline(_ context.Context, _ skills.Principal, _ string, key skills.CardKey) ([]skills.OutlineNode, error) {
 	f.key = key
 	return f.tree, nil
 }
 
-func (f *outlineService) PublishOutline(_ context.Context, _ sdd.Principal, _ string, key sdd.CardKey, header *sdd.ImplPlan, note string) (sdd.Document, error) {
+func (f *outlineService) PublishOutline(_ context.Context, _ skills.Principal, _ string, key skills.CardKey, header *skills.ImplPlan, note string) (skills.Document, error) {
 	f.key, f.header, f.note, f.published = key, header, note, f.published+1
-	return sdd.Document{DocMeta: sdd.DocMeta{Version: 4}}, nil
+	return skills.Document{DocMeta: skills.DocMeta{Version: 4}}, nil
 }
 
-func node(id int, title, body string, kids ...sdd.OutlineNode) sdd.OutlineNode {
-	return sdd.OutlineNode{Card: sdd.Card{ID: id, Title: title, Body: body}, Children: kids}
+func node(id int, title, body string, kids ...skills.OutlineNode) skills.OutlineNode {
+	return skills.OutlineNode{Card: skills.Card{ID: id, Title: title, Body: body}, Children: kids}
 }
 
 func TestOutlineDocRendersEachCardWithLink(t *testing.T) {
-	f := &outlineService{tree: []sdd.OutlineNode{
+	f := &outlineService{tree: []skills.OutlineNode{
 		node(1, "Root <b>idea</b>", "## sub heading\n\n<script>alert(1)</script>\n\n**bold** text",
 			node(2, "Child", "child body")),
 	}}
@@ -49,7 +49,7 @@ func TestOutlineDocRendersEachCardWithLink(t *testing.T) {
 	if strings.Contains(body, "<script>alert") {
 		t.Errorf("raw script not dropped:\n%s", body)
 	}
-	if f.key != (sdd.CardKey{Kind: sdd.DocResearch, Topic: "a b"}) {
+	if f.key != (skills.CardKey{Kind: skills.DocResearch, Topic: "a b"}) {
 		t.Errorf("key %+v", f.key)
 	}
 }
@@ -59,11 +59,11 @@ func TestOutlinePublishPostsAndRedirects(t *testing.T) {
 		name   string
 		kind   string
 		form   url.Values
-		header *sdd.ImplPlan
+		header *skills.ImplPlan
 	}{
 		{"plan has no header", "plan", url.Values{"note": {"n1"}, "goal": {"ignored"}}, nil},
 		{"impl_plan header", "impl_plan", url.Values{"note": {"n1"}, "goal": {"g"}, "tech_stack": {"go"}, "constraints": {"c1\n\nc2"}},
-			&sdd.ImplPlan{Goal: "g", TechStack: "go", Constraints: []string{"c1", "c2"}}},
+			&skills.ImplPlan{Goal: "g", TechStack: "go", Constraints: []string{"c1", "c2"}}},
 		{"impl_plan empty header reuses latest", "impl_plan", url.Values{"note": {"n1"}}, nil},
 	}
 	for _, tc := range tests {
@@ -75,7 +75,7 @@ func TestOutlinePublishPostsAndRedirects(t *testing.T) {
 			if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/specs/alpha/docs/"+tc.kind+"?version=4" {
 				t.Fatalf("status %d location %q", resp.StatusCode, resp.Header.Get("Location"))
 			}
-			if f.published != 1 || f.note != "n1" || f.key.Kind != sdd.DocKind(tc.kind) {
+			if f.published != 1 || f.note != "n1" || f.key.Kind != skills.DocKind(tc.kind) {
 				t.Errorf("publish %d note %q key %+v", f.published, f.note, f.key)
 			}
 			if (f.header == nil) != (tc.header == nil) || (tc.header != nil && (f.header.Goal != tc.header.Goal || f.header.TechStack != tc.header.TechStack || strings.Join(f.header.Constraints, ",") != strings.Join(tc.header.Constraints, ","))) {
@@ -109,50 +109,50 @@ func (f *cardOpService) rec(format string, a ...any) {
 	f.calls = append(f.calls, fmt.Sprintf(format, a...))
 }
 
-func (f *cardOpService) AddCard(_ context.Context, _ sdd.Principal, _ string, in sdd.CardInput) (sdd.Card, error) {
-	f.key = sdd.CardKey{Kind: in.Kind, Topic: in.Topic}
+func (f *cardOpService) AddCard(_ context.Context, _ skills.Principal, _ string, in skills.CardInput) (skills.Card, error) {
+	f.key = skills.CardKey{Kind: in.Kind, Topic: in.Topic}
 	f.rec("add %d@%d %s", in.Parent, in.Position, in.Title)
-	return sdd.Card{ID: 99}, nil
+	return skills.Card{ID: 99}, nil
 }
 
-func (f *cardOpService) MoveCard(_ context.Context, _ sdd.Principal, _ string, id, parent, position int) (sdd.Card, error) {
+func (f *cardOpService) MoveCard(_ context.Context, _ skills.Principal, _ string, id, parent, position int) (skills.Card, error) {
 	f.rec("move %d to %d@%d", id, parent, position)
-	return sdd.Card{ID: id}, f.moveErr
+	return skills.Card{ID: id}, f.moveErr
 }
 
-func (f *cardOpService) DeleteCard(_ context.Context, _ sdd.Principal, _ string, id int) error {
+func (f *cardOpService) DeleteCard(_ context.Context, _ skills.Principal, _ string, id int) error {
 	f.rec("delete %d", id)
 	return nil
 }
 
-func (f *cardOpService) SplitCard(_ context.Context, _ sdd.Principal, _ string, id, at int, title string) (sdd.Card, error) {
+func (f *cardOpService) SplitCard(_ context.Context, _ skills.Principal, _ string, id, at int, title string) (skills.Card, error) {
 	f.rec("split %d at %d %s", id, at, title)
-	return sdd.Card{ID: 98}, nil
+	return skills.Card{ID: 98}, nil
 }
 
-func (f *cardOpService) ExplodeCard(_ context.Context, _ sdd.Principal, _ string, id, level int) ([]sdd.Card, error) {
+func (f *cardOpService) ExplodeCard(_ context.Context, _ skills.Principal, _ string, id, level int) ([]skills.Card, error) {
 	f.rec("explode %d level %d", id, level)
-	return []sdd.Card{{ID: 97}}, nil
+	return []skills.Card{{ID: 97}}, nil
 }
 
-func (f *cardOpService) JoinCard(_ context.Context, _ sdd.Principal, _ string, id int) (sdd.Card, error) {
+func (f *cardOpService) JoinCard(_ context.Context, _ skills.Principal, _ string, id int) (skills.Card, error) {
 	f.rec("join %d", id)
-	return sdd.Card{ID: 7}, nil
+	return skills.Card{ID: 7}, nil
 }
 
-func (f *cardOpService) UpdateCard(_ context.Context, _ sdd.Principal, _ string, id int, patch sdd.CardPatch) (sdd.Card, error) {
+func (f *cardOpService) UpdateCard(_ context.Context, _ skills.Principal, _ string, id int, patch skills.CardPatch) (skills.Card, error) {
 	f.rec("update %d %s/%s", id, *patch.Title, *patch.Body)
-	return sdd.Card{ID: id}, nil
+	return skills.Card{ID: id}, nil
 }
 
 // tree: 1 root; children 2 (child 5, 6), 3, 4.
-func opTree() []sdd.OutlineNode {
-	n := func(id int, kids ...sdd.OutlineNode) sdd.OutlineNode {
+func opTree() []skills.OutlineNode {
+	n := func(id int, kids ...skills.OutlineNode) skills.OutlineNode {
 		return node(id, fmt.Sprintf("T%d", id), "", kids...)
 	}
-	tree := []sdd.OutlineNode{n(1, n(2, n(5), n(6)), n(3), n(4))}
-	var fix func(ns []sdd.OutlineNode, parent int)
-	fix = func(ns []sdd.OutlineNode, parent int) {
+	tree := []skills.OutlineNode{n(1, n(2, n(5), n(6)), n(3), n(4))}
+	var fix func(ns []skills.OutlineNode, parent int)
+	fix = func(ns []skills.OutlineNode, parent int) {
 		for i := range ns {
 			ns[i].Parent, ns[i].Position = parent, i
 			fix(ns[i].Children, ns[i].ID)
@@ -247,7 +247,7 @@ func TestCardOpTakesTopicFromPostBody(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "topic=a+b") && !strings.Contains(resp.Header.Get("Location"), "topic=a%20b") {
 		t.Fatalf("status %d location %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if want := (sdd.CardKey{Kind: sdd.DocResearch, Topic: "a b"}); f.key != want {
+	if want := (skills.CardKey{Kind: skills.DocResearch, Topic: "a b"}); f.key != want {
 		t.Errorf("key %+v, want %+v", f.key, want)
 	}
 }
@@ -299,7 +299,7 @@ func TestOutlineKeyboardHooks(t *testing.T) {
 
 func TestCardMoveIntoOwnBranchShowsConflict(t *testing.T) {
 	f := &cardOpService{outlineService: outlineService{tree: opTree()},
-		moveErr: fmt.Errorf("%w: card 2 cannot move under its own branch", sdd.ErrConflict)}
+		moveErr: fmt.Errorf("%w: card 2 cannot move under its own branch", skills.ErrConflict)}
 	resp, body := post(t, start(t, f, local())+"/specs/alpha/outline/plan/card/move", url.Values{"id": {"2"}, "parent": {"5"}, "position": {"0"}}, "t")
 	if resp.StatusCode != http.StatusConflict {
 		t.Errorf("status %d, want 409", resp.StatusCode)
@@ -324,7 +324,7 @@ func TestOutlineCardsShowTheWholeBody(t *testing.T) {
 	url := "https://example.com/" + strings.Repeat("unbroken", 40)
 	bodyText := strings.Join(paras, "\n\n") + "\n\n- item one\n- item two\n\n```\ncode line\n```\n\n" + url + "\n\nLast paragraph.\n\n[[decision:1]]"
 	f := newDecisionService()
-	f.tree = []sdd.OutlineNode{node(1, long, bodyText)}
+	f.tree = []skills.OutlineNode{node(1, long, bodyText)}
 	_, page := get(t, start(t, f, local())+"/specs/alpha/outline/plan")
 	for i := 1; i <= 12; i++ {
 		wantAll(t, page, fmt.Sprintf("end%d.", i))

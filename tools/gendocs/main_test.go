@@ -45,10 +45,10 @@ func TestConfigReferenceShowsEnvTypeAndDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"| `log.level` | `ANY_SDD_LOG__LEVEL` | string | `info` |",
-		"| `rag.interval` | `ANY_SDD_RAG__INTERVAL` | duration | `30s` |",
+		"| `log.level` | `ANY_SKILLS_LOG__LEVEL` | string | `info` |",
+		"| `rag.interval` | `ANY_SKILLS_RAG__INTERVAL` | duration | `30s` |",
 		"| `tenancy.tenants[].name` | YAML only | string |  |",
-		"| `auth.claims.groups_map.<name>` | `ANY_SDD_AUTH__CLAIMS__GROUPS_MAP__<NAME>` | string |  |",
+		"| `auth.claims.groups_map.<name>` | `ANY_SKILLS_AUTH__CLAIMS__GROUPS_MAP__<NAME>` | string |  |",
 	} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("config.md lacks %q", want)

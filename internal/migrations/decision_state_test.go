@@ -29,9 +29,9 @@ func TestDecisionStateKeepsExistingRows(t *testing.T) {
 			return db
 		}, `INSERT INTO decisions (tenant_id, spec_id, question, created_by) VALUES ('t', 1, 'q', 'u')`},
 		{"postgres", goose.DialectPostgres, Postgres, func(t *testing.T) *sql.DB {
-			url := os.Getenv("ANY_SDD_TEST_POSTGRES_URL")
+			url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
 			if url == "" {
-				t.Skip("ANY_SDD_TEST_POSTGRES_URL not set; Postgres migrations are proven in CI")
+				t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; Postgres migrations are proven in CI")
 			}
 			db, err := sql.Open("pgx", url)
 			if err != nil {

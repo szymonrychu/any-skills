@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func seeded(t *testing.T) *session {
@@ -39,7 +39,7 @@ func TestAdminImportNeedsReplaceIntoNonEmptyDatabase(t *testing.T) {
 	s := seeded(t)
 	archive := filepath.Join(t.TempDir(), "b.tar.gz")
 	s.mustRun("admin", "export", "--out", archive)
-	if _, err := s.run("admin", "import", archive); !errors.Is(err, sdd.ErrExists) || !strings.Contains(err.Error(), "--replace") {
+	if _, err := s.run("admin", "import", archive); !errors.Is(err, skills.ErrExists) || !strings.Contains(err.Error(), "--replace") {
 		t.Fatalf("err %v", err)
 	}
 	s.mustRun("admin", "import", "--replace", archive)
@@ -49,7 +49,7 @@ func TestAdminRefusesNonAdminWithoutTouchingTheDatabase(t *testing.T) {
 	dir := t.TempDir()
 	s := newSession(t, "database: {url: 'file:"+filepath.Join(dir, "x.db")+"'}\nlocal: {principal: {subject: dev, groups: [dev]}}\naccess: {writers: [dev], admins: [ops]}\n")
 	out := filepath.Join(dir, "b.tar.gz")
-	if _, err := s.run("admin", "export", "--out", out); !errors.Is(err, sdd.ErrForbidden) {
+	if _, err := s.run("admin", "export", "--out", out); !errors.Is(err, skills.ErrForbidden) {
 		t.Fatalf("err %v", err)
 	}
 	for _, f := range []string{"x.db", "b.tar.gz"} {
@@ -60,7 +60,7 @@ func TestAdminRefusesNonAdminWithoutTouchingTheDatabase(t *testing.T) {
 }
 
 func TestAdminRefusesRemote(t *testing.T) {
-	_, _, err := run(t, "remote: {url: 'https://sdd.example.com'}\n", "admin", "import", "x.tar.gz")
+	_, _, err := run(t, "remote: {url: 'https://skills.example.com'}\n", "admin", "import", "x.tar.gz")
 	if cli.ExitCode(err) != cli.ExitConfig {
 		t.Fatalf("err %v", err)
 	}
@@ -72,7 +72,7 @@ func TestAdminImportRejectsGarbage(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("not an archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.run("admin", "import", bad); !errors.Is(err, sdd.ErrInvalid) {
+	if _, err := s.run("admin", "import", bad); !errors.Is(err, skills.ErrInvalid) {
 		t.Fatalf("err %v", err)
 	}
 }

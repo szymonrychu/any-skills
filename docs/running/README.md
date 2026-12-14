@@ -1,4 +1,4 @@
-# Running any-sdd
+# Running any-skills
 
 One binary, several ways to run it. Pick a mode; each page has the commands.
 

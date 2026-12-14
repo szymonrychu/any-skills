@@ -6,13 +6,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
-func addCard(t *testing.T, s *store.Store, tenant sdd.TenantID, spec sdd.SpecID, in sdd.CardInput) sdd.Card {
+func addCard(t *testing.T, s *store.Store, tenant skills.TenantID, spec skills.SpecID, in skills.CardInput) skills.Card {
 	t.Helper()
-	var c sdd.Card
+	var c skills.Card
 	write(t, s, func(tx *store.Tx) (err error) {
 		c, err = tx.InsertCard(t.Context(), tenant, spec, in, "alice")
 		return err
@@ -20,7 +20,7 @@ func addCard(t *testing.T, s *store.Store, tenant sdd.TenantID, spec sdd.SpecID,
 	return c
 }
 
-func titles(cs []sdd.Card) []string {
+func titles(cs []skills.Card) []string {
 	var out []string
 	for _, c := range cs {
 		out = append(out, c.Title)
@@ -31,13 +31,13 @@ func titles(cs []sdd.Card) []string {
 func cardRoundTrip(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "cards")
-	root := addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocResearch, Topic: "x", Title: "root", Body: "b"})
-	if root.Spec != "cards" || root.Kind != sdd.DocResearch || root.Topic != "x" || root.Parent != 0 || root.Body != "b" || root.CreatedBy != "alice" || root.CreatedAt.IsZero() {
+	root := addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocResearch, Topic: "x", Title: "root", Body: "b"})
+	if root.Spec != "cards" || root.Kind != skills.DocResearch || root.Topic != "x" || root.Parent != 0 || root.Body != "b" || root.CreatedBy != "alice" || root.CreatedAt.IsZero() {
 		t.Errorf("inserted card = %+v", root)
 	}
 	title := "renamed"
 	write(t, s, func(tx *store.Tx) error {
-		return tx.UpdateCardFields(ctx, tenantA, root.ID, sdd.CardPatch{Title: &title})
+		return tx.UpdateCardFields(ctx, tenantA, root.ID, skills.CardPatch{Title: &title})
 	})
 	read(t, s, func(tx *store.Tx) error {
 		got, err := tx.GetCard(ctx, tenantA, root.ID)
@@ -49,19 +49,19 @@ func cardRoundTrip(t *testing.T, s *store.Store) {
 	for name, call := range map[string]func(tx *store.Tx) error{
 		"get": func(tx *store.Tx) error { _, err := tx.GetCard(ctx, tenantB, root.ID); return err },
 		"update": func(tx *store.Tx) error {
-			return tx.UpdateCardFields(ctx, tenantB, root.ID, sdd.CardPatch{Title: &title})
+			return tx.UpdateCardFields(ctx, tenantB, root.ID, skills.CardPatch{Title: &title})
 		},
 		"place": func(tx *store.Tx) error { return tx.SetCardPlace(ctx, tenantB, root.ID, 0, 1) },
 	} {
-		if err := s.Tx(ctx, call); !errors.Is(err, sdd.ErrNotFound) {
+		if err := s.Tx(ctx, call); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("%s from another tenant: %v, want ErrNotFound", name, err)
 		}
 	}
 	err := s.Tx(ctx, func(tx *store.Tx) error {
-		_, err := tx.InsertCard(ctx, tenantA, 9999, sdd.CardInput{Kind: sdd.DocPlan, Title: "t"}, "alice")
+		_, err := tx.InsertCard(ctx, tenantA, 9999, skills.CardInput{Kind: skills.DocPlan, Title: "t"}, "alice")
 		return err
 	})
-	if !errors.Is(err, sdd.ErrNotFound) {
+	if !errors.Is(err, skills.ErrNotFound) {
 		t.Errorf("insert under missing spec: %v, want ErrNotFound", err)
 	}
 }
@@ -70,32 +70,32 @@ func cardListOrdered(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "tree")
 	other := mkSpec(t, s, tenantA, "other")
-	in := func(parent, pos int, title string) sdd.CardInput {
-		return sdd.CardInput{Kind: sdd.DocPlan, Parent: parent, Position: pos, Title: title}
+	in := func(parent, pos int, title string) skills.CardInput {
+		return skills.CardInput{Kind: skills.DocPlan, Parent: parent, Position: pos, Title: title}
 	}
 	root := addCard(t, s, tenantA, sp.ID, in(0, 0, "root"))
 	addCard(t, s, tenantA, sp.ID, in(root.ID, 1, "b"))
 	a := addCard(t, s, tenantA, sp.ID, in(root.ID, 0, "a"))
 	addCard(t, s, tenantA, sp.ID, in(a.ID, 0, "a1"))
-	addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocRetro, Title: "retro root"})
-	addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocResearch, Topic: "t", Title: "research root"})
+	addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocRetro, Title: "retro root"})
+	addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocResearch, Topic: "t", Title: "research root"})
 	addCard(t, s, tenantA, other.ID, in(0, 0, "other root"))
 	addCard(t, s, tenantB, mkSpec(t, s, tenantB, "tree").ID, in(0, 0, "tenant b root"))
 	read(t, s, func(tx *store.Tx) error {
-		cs, err := tx.ListCards(ctx, tenantA, sp.ID, sdd.CardKey{Kind: sdd.DocPlan})
+		cs, err := tx.ListCards(ctx, tenantA, sp.ID, skills.CardKey{Kind: skills.DocPlan})
 		if want := []string{"root", "a", "b", "a1"}; err != nil || !slices.Equal(titles(cs), want) {
 			t.Errorf("plan tree = %v %v, want %v", titles(cs), err, want)
 		}
-		cs, err = tx.ListCards(ctx, tenantA, sp.ID, sdd.CardKey{Kind: sdd.DocResearch, Topic: "t"})
+		cs, err = tx.ListCards(ctx, tenantA, sp.ID, skills.CardKey{Kind: skills.DocResearch, Topic: "t"})
 		if want := []string{"research root"}; err != nil || !slices.Equal(titles(cs), want) {
 			t.Errorf("research tree = %v %v, want %v", titles(cs), err, want)
 		}
-		cs, err = tx.ListCards(ctx, tenantA, sp.ID, sdd.CardKey{Kind: sdd.DocResearch})
+		cs, err = tx.ListCards(ctx, tenantA, sp.ID, skills.CardKey{Kind: skills.DocResearch})
 		if err != nil || len(cs) != 0 {
 			t.Errorf("research tree without topic = %v %v, want empty", titles(cs), err)
 		}
 		keys, err := tx.CardKeys(ctx, tenantA, sp.ID)
-		want := []sdd.CardKey{{Kind: sdd.DocPlan}, {Kind: sdd.DocResearch, Topic: "t"}, {Kind: sdd.DocRetro}}
+		want := []skills.CardKey{{Kind: skills.DocPlan}, {Kind: skills.DocResearch, Topic: "t"}, {Kind: skills.DocRetro}}
 		if err != nil || !slices.Equal(keys, want) {
 			t.Errorf("card keys = %v %v, want %v", keys, err, want)
 		}
@@ -106,9 +106,9 @@ func cardListOrdered(t *testing.T, s *store.Store) {
 func cardReposition(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "move")
-	key := sdd.CardKey{Kind: sdd.DocPlan}
-	in := func(parent, pos int, title string) sdd.CardInput {
-		return sdd.CardInput{Kind: sdd.DocPlan, Parent: parent, Position: pos, Title: title}
+	key := skills.CardKey{Kind: skills.DocPlan}
+	in := func(parent, pos int, title string) skills.CardInput {
+		return skills.CardInput{Kind: skills.DocPlan, Parent: parent, Position: pos, Title: title}
 	}
 	root := addCard(t, s, tenantA, sp.ID, in(0, 0, "root"))
 	a := addCard(t, s, tenantA, sp.ID, in(root.ID, 0, "a"))
@@ -142,10 +142,10 @@ func cardReposition(t *testing.T, s *store.Store) {
 func cardDelete(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "del")
-	key := sdd.CardKey{Kind: sdd.DocPlan}
-	root := addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocPlan, Title: "root"})
-	a := addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocPlan, Parent: root.ID, Title: "a"})
-	addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocPlan, Parent: root.ID, Position: 1, Title: "b"})
+	key := skills.CardKey{Kind: skills.DocPlan}
+	root := addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocPlan, Title: "root"})
+	a := addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocPlan, Parent: root.ID, Title: "a"})
+	addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocPlan, Parent: root.ID, Position: 1, Title: "b"})
 	write(t, s, func(tx *store.Tx) error {
 		if n, err := tx.DeleteCards(ctx, tenantB, []int{a.ID}); n != 0 || err != nil {
 			t.Errorf("delete from other tenant: %d %v, want 0", n, err)
@@ -167,9 +167,9 @@ func cardDelete(t *testing.T, s *store.Store) {
 func cardDeleteMany(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "delmany")
-	key := sdd.CardKey{Kind: sdd.DocPlan}
-	root := addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocPlan, Title: "root"})
-	a := addCard(t, s, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocPlan, Parent: root.ID, Title: "a"})
+	key := skills.CardKey{Kind: skills.DocPlan}
+	root := addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocPlan, Title: "root"})
+	a := addCard(t, s, tenantA, sp.ID, skills.CardInput{Kind: skills.DocPlan, Parent: root.ID, Title: "a"})
 	// Padding sits between the real ids so the second one lands in a later chunk.
 	ids := []int{a.ID}
 	for i := 0; i < 2500; i++ {
@@ -195,7 +195,7 @@ func cardDeleteMany(t *testing.T, s *store.Store) {
 func lockSpecSerializesCardWrites(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "lock")
-	key := sdd.CardKey{Kind: sdd.DocPlan}
+	key := skills.CardKey{Kind: skills.DocPlan}
 	addRoot := func(tx *store.Tx) error {
 		if err := tx.LockSpec(ctx, tenantA, sp.ID); err != nil {
 			return err
@@ -204,7 +204,7 @@ func lockSpecSerializesCardWrites(t *testing.T, s *store.Store) {
 		if err != nil || len(cards) > 0 {
 			return err
 		}
-		_, err = tx.InsertCard(ctx, tenantA, sp.ID, sdd.CardInput{Kind: sdd.DocPlan, Title: "root"}, "a")
+		_, err = tx.InsertCard(ctx, tenantA, sp.ID, skills.CardInput{Kind: skills.DocPlan, Title: "root"}, "a")
 		return err
 	}
 	locked, done := make(chan struct{}), make(chan error, 1)

@@ -11,15 +11,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/auth"
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/engine"
-	"github.com/szymonrychu/any-sdd/internal/mcpserver"
-	"github.com/szymonrychu/any-sdd/internal/ragpush"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/skills"
-	"github.com/szymonrychu/any-sdd/internal/web"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/auth"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/engine"
+	"github.com/szymonrychu/any-skills/internal/mcpserver"
+	"github.com/szymonrychu/any-skills/internal/ragpush"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/web"
 )
 
 // WithOnListen registers a callback that serve calls with the bound address
@@ -37,7 +37,7 @@ func newServeCmd(deps *rootDeps) *cobra.Command {
 		Long: "Serve the HTTP API, the MCP endpoint and the web UI, as selected by server.roles.\n\n" +
 			"With auth.oidc.issuer set every request needs a bearer token from that issuer. Without it every client acts as the local principal, " +
 			"so a listen address that is not loopback is refused unless --insecure is given.\n\n" +
-			"A local tenant (--tenant or ANY_SDD_TENANT) applies only without an issuer.",
+			"A local tenant (--tenant or ANY_SKILLS_TENANT) applies only without an issuer.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadConfig(cmd)
@@ -107,19 +107,19 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 		if cfg.Server.Has(config.RoleUI) {
 			reviewURL = cfg.Server.PublicURL
 		}
-		o.MCP = mcpserver.Handler(e, func(ctx context.Context) (sdd.Principal, error) {
+		o.MCP = mcpserver.Handler(e, func(ctx context.Context) (skills.Principal, error) {
 			if p, ok := api.PrincipalFrom(ctx); ok {
 				return p, nil
 			}
-			return sdd.Principal{}, &sdd.Unauthenticated{Reason: "no principal"}
+			return skills.Principal{}, &skills.Unauthenticated{Reason: "no principal"}
 		}, log, mcpserver.Options{Instructions: skills.Instructions(reviewURL)})
 	}
 	if cfg.Server.Has(config.RoleWorker) {
 		p := &ragpush.Pusher{Svc: e, Src: e, HTTP: ragpush.HTTPClient(ctx, cfg.RAG),
 			URL: cfg.RAG.URL, Token: cfg.RAG.Token, Collection: cfg.RAG.Collection, Log: log}
-		var principals []sdd.Principal
+		var principals []skills.Principal
 		for _, t := range e.Tenants() {
-			principals = append(principals, sdd.Principal{Subject: "any-sdd-worker", TenantID: t, AllGroups: true})
+			principals = append(principals, skills.Principal{Subject: "any-skills-worker", TenantID: t, AllGroups: true})
 		}
 		wctx, stopWorker := context.WithCancel(ctx)
 		done := make(chan error, 1)

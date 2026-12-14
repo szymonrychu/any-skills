@@ -6,15 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/migrations"
 )
 
 func TestDatabaseForLocalTenantUsesTenantFile(t *testing.T) {
 	dir := t.TempDir()
 	c := config.Default()
 	c.DataDir = dir
-	c.Database.URL = "file:" + filepath.Join(dir, "any-sdd.db")
+	c.Database.URL = "file:" + filepath.Join(dir, "any-skills.db")
 
 	if got := c.DatabaseFor(""); got != c.Database {
 		t.Errorf("no tenant keeps the configured database: %+v", got)
@@ -33,7 +33,7 @@ func TestDatabaseForLocalTenantUsesTenantFile(t *testing.T) {
 func TestRedactedMasksSecrets(t *testing.T) {
 	cfg := config.Default()
 	cfg.Database.Driver = "postgres"
-	cfg.Database.URL = "postgres://user:dbpass@db.example.com/sdd?sslmode=hunter3"
+	cfg.Database.URL = "postgres://user:dbpass@db.example.com/skills?sslmode=hunter3"
 	cfg.UI.SessionKey = "session-secret"
 	cfg.Remote.URL = "https://u:rempass@r.example.com/x"
 	cfg.Remote.Token = "remote-bearer"

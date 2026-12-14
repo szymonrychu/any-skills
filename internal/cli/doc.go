@@ -10,13 +10,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // kindArg parses a document kind argument.
-func kindArg(s string) (sdd.DocKind, error) {
-	k := sdd.DocKind(s)
-	if err := sdd.ValidDocKind(k); err != nil {
+func kindArg(s string) (skills.DocKind, error) {
+	k := skills.DocKind(s)
+	if err := skills.ValidDocKind(k); err != nil {
 		return "", usagef("%v", err)
 	}
 	return k, nil
@@ -43,13 +43,13 @@ func newDocCmd() *cobra.Command {
 			}
 			file, _ := cmd.Flags().GetString("file")
 			header, _ := cmd.Flags().GetString("header")
-			in := sdd.DocInput{Kind: kind}
+			in := skills.DocInput{Kind: kind}
 			in.Note, _ = cmd.Flags().GetString("note")
 			in.Topic, _ = cmd.Flags().GetString("topic")
 			if file == "" {
 				return usagef("--file is required (use - for stdin)")
 			}
-			if kind == sdd.DocImplPlan {
+			if kind == skills.DocImplPlan {
 				if header == "" {
 					return usagef("an impl_plan needs --header FILE (JSON with goal, architecture, tech_stack, constraints, review_focus)")
 				}
@@ -57,7 +57,7 @@ func newDocCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				in.ImplPlan = &sdd.ImplPlan{}
+				in.ImplPlan = &skills.ImplPlan{}
 				if err := json.Unmarshal(raw, in.ImplPlan); err != nil {
 					return usagef("--header: %v", err)
 				}
@@ -67,7 +67,7 @@ func newDocCmd() *cobra.Command {
 				return err
 			}
 			in.Body = string(body)
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				d, err := svc.PutDoc(ctx, p, args[0], in)
 				if err != nil {
 					return result{}, err
@@ -91,7 +91,7 @@ func newDocCmd() *cobra.Command {
 				return err
 			}
 			version, _ := cmd.Flags().GetInt("version")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				d, err := svc.GetDoc(ctx, p, args[0], kind, version)
 				if err != nil {
 					return result{}, err
@@ -111,12 +111,12 @@ func newDocCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				ms, err := svc.ListDocs(ctx, p, args[0], kind)
 				if err != nil {
 					return result{}, err
 				}
-				return rows(ms, func(m sdd.DocMeta) []any {
+				return rows(ms, func(m skills.DocMeta) []any {
 					return []any{fmt.Sprintf("v%d", m.Version), m.CreatedBy, m.CreatedAt.Format(time.RFC3339), m.Note}
 				}), nil
 			})

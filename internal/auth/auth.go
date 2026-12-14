@@ -1,5 +1,5 @@
 // Package auth is the OIDC resource server: it verifies bearer tokens against
-// the configured issuer and maps their claims to a sdd.Principal.
+// the configured issuer and maps their claims to a skills.Principal.
 package auth
 
 import (
@@ -18,8 +18,8 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // ClockSkew is how far exp may lie in the past and nbf in the future for a
@@ -58,7 +58,7 @@ type Verifier struct {
 	audience string
 	claims   config.Claims
 	tenancy  config.Tenancy
-	resolve  func(sdd.Principal) sdd.Principal
+	resolve  func(skills.Principal) skills.Principal
 	now      func() time.Time
 }
 
@@ -80,7 +80,7 @@ func WithTransport(rt http.RoundTripper) Option { return func(o *options) { o.tr
 // issuer) and builds a verifier that requires a.OIDC.Audience in aud.
 // resolve sets the Admin flag from access.admins. Every request to the issuer
 // is bounded by HTTPTimeout; ctx bounds discovery.
-func New(ctx context.Context, a config.Auth, t config.Tenancy, resolve func(sdd.Principal) sdd.Principal, opts ...Option) (*Verifier, error) {
+func New(ctx context.Context, a config.Auth, t config.Tenancy, resolve func(skills.Principal) skills.Principal, opts ...Option) (*Verifier, error) {
 	o := options{now: time.Now, transport: http.DefaultTransport}
 	for _, opt := range opts {
 		opt(&o)
@@ -107,47 +107,47 @@ func New(ctx context.Context, a config.Auth, t config.Tenancy, resolve func(sdd.
 	return &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, tenancy: t, resolve: resolve, now: o.now}, nil
 }
 
-func unauthenticated(reason string) error { return &sdd.Unauthenticated{Reason: reason} }
+func unauthenticated(reason string) error { return &skills.Unauthenticated{Reason: reason} }
 
 // Authenticate is an api.Authenticator: a missing or invalid token is an
-// *sdd.Unauthenticated naming the reason category, a tenant that cannot be
-// selected sdd.ErrForbidden. No error carries token or claim values.
-func (v *Verifier) Authenticate(r *http.Request) (sdd.Principal, error) {
+// *skills.Unauthenticated naming the reason category, a tenant that cannot be
+// selected skills.ErrForbidden. No error carries token or claim values.
+func (v *Verifier) Authenticate(r *http.Request) (skills.Principal, error) {
 	scheme, raw, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" {
-		return sdd.Principal{}, unauthenticated("missing token")
+		return skills.Principal{}, unauthenticated("missing token")
 	}
 	jws, err := jose.ParseSigned(raw, joseAlgs)
 	if err != nil {
 		var alg *jose.ErrUnexpectedSignatureAlgorithm
 		if errors.As(err, &alg) {
-			return sdd.Principal{}, unauthenticated("unsupported algorithm")
+			return skills.Principal{}, unauthenticated("unsupported algorithm")
 		}
-		return sdd.Principal{}, unauthenticated("malformed token")
+		return skills.Principal{}, unauthenticated("malformed token")
 	}
 	// The claims are read once from this parse; they are trusted only after
 	// Verify succeeds, which checks the signature over these same bytes.
 	var claims map[string]any
 	if err := json.Unmarshal(jws.UnsafePayloadWithoutVerification(), &claims); err != nil || claims == nil {
-		return sdd.Principal{}, unauthenticated("malformed token")
+		return skills.Principal{}, unauthenticated("malformed token")
 	}
 	tok, err := v.v.Verify(r.Context(), raw)
 	if err != nil {
-		return sdd.Principal{}, unauthenticated(v.reason(claims, err))
+		return skills.Principal{}, unauthenticated(v.reason(claims, err))
 	}
 	now := v.now()
 	if tok.Expiry.IsZero() || now.After(tok.Expiry.Add(ClockSkew)) {
-		return sdd.Principal{}, unauthenticated("expired")
+		return skills.Principal{}, unauthenticated("expired")
 	}
 	if nbf, ok := claims["nbf"].(float64); ok && time.Unix(int64(nbf), 0).After(now.Add(ClockSkew)) {
-		return sdd.Principal{}, unauthenticated("not yet valid")
+		return skills.Principal{}, unauthenticated("not yet valid")
 	}
 	if tok.Subject == "" {
-		return sdd.Principal{}, unauthenticated("missing subject")
+		return skills.Principal{}, unauthenticated("missing subject")
 	}
-	p, err := v.Select(v.MapClaims(claims, tok.Subject), r.Header.Get(sdd.TenantHeader))
+	p, err := v.Select(v.MapClaims(claims, tok.Subject), r.Header.Get(skills.TenantHeader))
 	if err != nil {
-		return sdd.Principal{}, err
+		return skills.Principal{}, err
 	}
 	return v.resolve(p), nil
 }
@@ -157,10 +157,10 @@ func (v *Verifier) Authenticate(r *http.Request) (sdd.Principal, error) {
 // bearer authenticator and the web login share. Tenants come only from
 // groups: without tenancy.tenants the tenant is tenancy.default_tenant, with
 // them it is left empty and Select sets it per request.
-func (v *Verifier) MapClaims(claims map[string]any, subject string) sdd.Principal {
-	p := sdd.Principal{Subject: subject, Groups: v.groups(claims)}
+func (v *Verifier) MapClaims(claims map[string]any, subject string) skills.Principal {
+	p := skills.Principal{Subject: subject, Groups: v.groups(claims)}
 	if len(v.tenancy.Tenants) == 0 {
-		p.TenantID = sdd.TenantID(v.tenancy.DefaultTenant)
+		p.TenantID = skills.TenantID(v.tenancy.DefaultTenant)
 	}
 	// AllGroups stays false: only the local loader grants the wildcard.
 	return p
@@ -168,11 +168,11 @@ func (v *Verifier) MapClaims(claims map[string]any, subject string) sdd.Principa
 
 // Tenants lists, in config order, the tenants of tenancy.tenants that groups
 // (mapped, as in a principal) grant; nil without tenancy.tenants.
-func (v *Verifier) Tenants(groups []string) []sdd.TenantID {
-	var out []sdd.TenantID
+func (v *Verifier) Tenants(groups []string) []skills.TenantID {
+	var out []skills.TenantID
 	for _, t := range v.tenancy.Tenants {
 		if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
-			out = append(out, sdd.TenantID(t.Name))
+			out = append(out, skills.TenantID(t.Name))
 		}
 	}
 	return out
@@ -180,28 +180,28 @@ func (v *Verifier) Tenants(groups []string) []sdd.TenantID {
 
 // Select sets the tenant of a principal from MapClaims for one request: the
 // one tenant its groups grant, else the granted tenant selected names (the
-// sdd.TenantHeader value). No grant, several without a selection, or a
-// selection that is not granted is sdd.ErrForbidden. Without tenancy.tenants
+// skills.TenantHeader value). No grant, several without a selection, or a
+// selection that is not granted is skills.ErrForbidden. Without tenancy.tenants
 // p is returned as is and selected ignored.
-func (v *Verifier) Select(p sdd.Principal, selected string) (sdd.Principal, error) {
+func (v *Verifier) Select(p skills.Principal, selected string) (skills.Principal, error) {
 	if len(v.tenancy.Tenants) == 0 {
 		if p.TenantID == "" {
-			return sdd.Principal{}, fmt.Errorf("%w: no tenant", sdd.ErrForbidden)
+			return skills.Principal{}, fmt.Errorf("%w: no tenant", skills.ErrForbidden)
 		}
 		return p, nil
 	}
 	granted := v.Tenants(p.Groups)
 	switch {
-	case selected != "" && slices.Contains(granted, sdd.TenantID(selected)):
-		p.TenantID = sdd.TenantID(selected)
+	case selected != "" && slices.Contains(granted, skills.TenantID(selected)):
+		p.TenantID = skills.TenantID(selected)
 	case selected != "":
-		return sdd.Principal{}, fmt.Errorf("%w: selected tenant is not granted", sdd.ErrForbidden)
+		return skills.Principal{}, fmt.Errorf("%w: selected tenant is not granted", skills.ErrForbidden)
 	case len(granted) == 1:
 		p.TenantID = granted[0]
 	case len(granted) == 0:
-		return sdd.Principal{}, fmt.Errorf("%w: no tenant granted", sdd.ErrForbidden)
+		return skills.Principal{}, fmt.Errorf("%w: no tenant granted", skills.ErrForbidden)
 	default:
-		return sdd.Principal{}, fmt.Errorf("%w: several tenants granted, select one with %s", sdd.ErrForbidden, sdd.TenantHeader)
+		return skills.Principal{}, fmt.Errorf("%w: several tenants granted, select one with %s", skills.ErrForbidden, skills.TenantHeader)
 	}
 	return p, nil
 }
@@ -254,7 +254,7 @@ func (v *Verifier) groups(claims map[string]any) []string {
 		if m, ok := v.claims.GroupsMap[n]; ok {
 			n = m
 		}
-		if n != "" && n != sdd.WildcardGroup {
+		if n != "" && n != skills.WildcardGroup {
 			out = append(out, n)
 		}
 	}

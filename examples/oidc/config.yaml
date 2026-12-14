@@ -1,30 +1,30 @@
 # OIDC, two tenants from groups, the web UI. Secrets come from the environment:
-# ANY_SDD_DATABASE__URL and ANY_SDD_UI_SESSION_KEY.
+# ANY_SKILLS_DATABASE__URL and ANY_SKILLS_UI_SESSION_KEY.
 database:
   driver: postgres
-  url: postgres://anysdd:CHANGE_ME@db.example.com:5432/anysdd?sslmode=require
+  url: postgres://anyskills:CHANGE_ME@db.example.com:5432/anyskills?sslmode=require
 server:
   listen: 0.0.0.0:8080
   roles: [api, mcp, ui]
-  public_url: https://sdd.example.com
+  public_url: https://skills.example.com
 auth:
   oidc:
     issuer: https://id.example.com/realms/main
-    audience: any-sdd
-    client_id: any-sdd-ui
+    audience: any-skills
+    client_id: any-skills-ui
   claims:
     groups: groups
     groups_map:
-      eng-leads: sdd-approvers
+      eng-leads: skills-approvers
 tenancy:
   tenants:
     - name: platform
-      groups: [platform-team, sdd-approvers]
+      groups: [platform-team, skills-approvers]
       access:
         readers: [platform-team]
         writers: [platform-team]
-        approvers: [sdd-approvers]
-        admins: [sdd-admins]
+        approvers: [skills-approvers]
+        admins: [skills-admins]
     - name: data
       groups: [data-team]
       access:
@@ -32,4 +32,4 @@ tenancy:
         writers: [data-team]
         approvers: [data-team]
 ui:
-  session_key: ${ANY_SDD_UI_SESSION_KEY}
+  session_key: ${ANY_SKILLS_UI_SESSION_KEY}

@@ -9,11 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // writeOutline prints one line per card, indented by depth: id and title.
-func writeOutline(w io.Writer, nodes []sdd.OutlineNode, depth int) error {
+func writeOutline(w io.Writer, nodes []skills.OutlineNode, depth int) error {
 	for _, n := range nodes {
 		if _, err := fmt.Fprintf(w, "%s%d %s\n", strings.Repeat("  ", depth), n.ID, n.Title); err != nil {
 			return err
@@ -37,7 +37,7 @@ func newOutlineCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				nodes, err := svc.Outline(ctx, p, args[0], key)
 				if err != nil {
 					return result{}, err
@@ -58,18 +58,18 @@ func newOutlineCmd() *cobra.Command {
 				return err
 			}
 			note, _ := cmd.Flags().GetString("note")
-			var header *sdd.ImplPlan
+			var header *skills.ImplPlan
 			if f, _ := cmd.Flags().GetString("impl-plan-file"); f != "" {
 				raw, err := readInput(cmd, f)
 				if err != nil {
 					return err
 				}
-				header = &sdd.ImplPlan{}
+				header = &skills.ImplPlan{}
 				if err := json.Unmarshal(raw, header); err != nil {
 					return usagef("--impl-plan-file: %v", err)
 				}
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				d, err := svc.PublishOutline(ctx, p, args[0], key, header, note)
 				if err != nil {
 					return result{}, err
@@ -91,7 +91,7 @@ func newOutlineCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := sdd.OutlineImport{CardKey: key}
+			in := skills.OutlineImport{CardKey: key}
 			in.Title, _ = cmd.Flags().GetString("title")
 			in.SplitLevel, _ = cmd.Flags().GetInt("split-level")
 			in.Replace, _ = cmd.Flags().GetBool("replace")
@@ -103,7 +103,7 @@ func newOutlineCmd() *cobra.Command {
 				}
 				in.Markdown = string(raw)
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				cards, err := svc.ImportOutline(ctx, p, args[0], in)
 				if err != nil {
 					return result{}, err

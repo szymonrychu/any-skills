@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Project hygiene gate: no URL host outside example domains, loopback and a short
-# list of public sites; no module of the owner besides any-sdd itself; project
+# list of public sites; no module of the owner besides any-skills itself; project
 # files, mise tasks exist; every action is
 # pinned by SHA. Usage: scripts/check-hygiene.sh (from anywhere inside the repo)
 set -euo pipefail
@@ -12,7 +12,7 @@ bad() { echo "hygiene: $*" >&2; fail=1; }
 # owner paths this project uses; Go module paths in .go, go.mod and go.sum are
 # covered by `go list -m all` below and the licenses job.
 public='www.apache.org|json-schema.org'
-allowed_paths='github\.com/(szymonrychu/(any-sdd|any-rag)|gitleaks/gitleaks|google/go-licenses|segmentio/asm)|ghcr\.io/szymonrychu/(any-sdd|any-rag|charts)|docker\.io/example/|gcr\.io/distroless/'
+allowed_paths='github\.com/(szymonrychu/(any-skills|any-rag)|gitleaks/gitleaks|google/go-licenses|segmentio/asm)|ghcr\.io/szymonrychu/(any-skills|any-rag|charts)|docker\.io/example/|gcr\.io/distroless/'
 # Vendored minified assets (htmx, cytoscape) and the vendored font licenses
 # embed third-party URLs we do not control.
 scan() { git ls-files -z -- . ':!*_test.go' ':!internal/web/static/*.min.js' ':!internal/web/static/fonts/*' "$@" | xargs -0 grep -IhoE "$pat" | sort -u; }

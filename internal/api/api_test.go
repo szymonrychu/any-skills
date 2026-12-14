@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // fake records the last call as "Method arg ..." and returns err.
 type fake struct {
-	sdd.Service // card methods are not exercised here
+	skills.Service // card methods are not exercised here
 	calls       []string
 	err         error
 }
@@ -28,70 +28,70 @@ func (f *fake) rec(name string, args ...any) error {
 	return f.err
 }
 
-func (f *fake) Whoami(_ context.Context, p sdd.Principal) (sdd.Principal, error) {
+func (f *fake) Whoami(_ context.Context, p skills.Principal) (skills.Principal, error) {
 	return p, f.rec("Whoami")
 }
-func (f *fake) CreateSpec(_ context.Context, _ sdd.Principal, in sdd.SpecInput) (sdd.Spec, error) {
-	return sdd.Spec{Name: in.Name}, f.rec("CreateSpec", in.Name, in.Title)
+func (f *fake) CreateSpec(_ context.Context, _ skills.Principal, in skills.SpecInput) (skills.Spec, error) {
+	return skills.Spec{Name: in.Name}, f.rec("CreateSpec", in.Name, in.Title)
 }
-func (f *fake) ListSpecs(_ context.Context, _ sdd.Principal, fl sdd.SpecFilter) ([]sdd.Spec, error) {
+func (f *fake) ListSpecs(_ context.Context, _ skills.Principal, fl skills.SpecFilter) ([]skills.Spec, error) {
 	return nil, f.rec("ListSpecs", fl.Status, "/", fl.Label)
 }
-func (f *fake) GetSpec(_ context.Context, _ sdd.Principal, s string) (sdd.SpecView, error) {
-	return sdd.SpecView{}, f.rec("GetSpec", s)
+func (f *fake) GetSpec(_ context.Context, _ skills.Principal, s string) (skills.SpecView, error) {
+	return skills.SpecView{}, f.rec("GetSpec", s)
 }
-func (f *fake) UpdateSpec(_ context.Context, _ sdd.Principal, s string, pa sdd.SpecPatch) (sdd.Spec, error) {
-	return sdd.Spec{}, f.rec("UpdateSpec", s, "/", *pa.Status)
+func (f *fake) UpdateSpec(_ context.Context, _ skills.Principal, s string, pa skills.SpecPatch) (skills.Spec, error) {
+	return skills.Spec{}, f.rec("UpdateSpec", s, "/", *pa.Status)
 }
-func (f *fake) PutDoc(_ context.Context, _ sdd.Principal, s string, in sdd.DocInput) (sdd.Document, error) {
-	return sdd.Document{}, f.rec("PutDoc", s, "/", in.Kind, "/", in.Body)
+func (f *fake) PutDoc(_ context.Context, _ skills.Principal, s string, in skills.DocInput) (skills.Document, error) {
+	return skills.Document{}, f.rec("PutDoc", s, "/", in.Kind, "/", in.Body)
 }
-func (f *fake) GetDoc(_ context.Context, _ sdd.Principal, s string, k sdd.DocKind, v int) (sdd.Document, error) {
-	return sdd.Document{}, f.rec("GetDoc", s, "/", k, "/", v)
+func (f *fake) GetDoc(_ context.Context, _ skills.Principal, s string, k skills.DocKind, v int) (skills.Document, error) {
+	return skills.Document{}, f.rec("GetDoc", s, "/", k, "/", v)
 }
-func (f *fake) ListDocs(_ context.Context, _ sdd.Principal, s string, k sdd.DocKind) ([]sdd.DocMeta, error) {
+func (f *fake) ListDocs(_ context.Context, _ skills.Principal, s string, k skills.DocKind) ([]skills.DocMeta, error) {
 	return nil, f.rec("ListDocs", s, "/", k)
 }
-func (f *fake) Approve(_ context.Context, _ sdd.Principal, s string, in sdd.ApprovalInput) (sdd.Approval, error) {
-	return sdd.Approval{}, f.rec("Approve", s, "/", in.Verdict)
+func (f *fake) Approve(_ context.Context, _ skills.Principal, s string, in skills.ApprovalInput) (skills.Approval, error) {
+	return skills.Approval{}, f.rec("Approve", s, "/", in.Verdict)
 }
-func (f *fake) ListApprovals(_ context.Context, _ sdd.Principal, s string) ([]sdd.Approval, error) {
+func (f *fake) ListApprovals(_ context.Context, _ skills.Principal, s string) ([]skills.Approval, error) {
 	return nil, f.rec("ListApprovals", s)
 }
-func (f *fake) CreateTask(_ context.Context, _ sdd.Principal, in sdd.TaskInput) (sdd.Task, error) {
-	return sdd.Task{}, f.rec("CreateTask", in.Spec, "/", in.Title)
+func (f *fake) CreateTask(_ context.Context, _ skills.Principal, in skills.TaskInput) (skills.Task, error) {
+	return skills.Task{}, f.rec("CreateTask", in.Spec, "/", in.Title)
 }
-func (f *fake) GetTask(_ context.Context, _ sdd.Principal, id sdd.TaskID) (sdd.Task, error) {
-	return sdd.Task{}, f.rec("GetTask", id)
+func (f *fake) GetTask(_ context.Context, _ skills.Principal, id skills.TaskID) (skills.Task, error) {
+	return skills.Task{}, f.rec("GetTask", id)
 }
-func (f *fake) UpdateTask(_ context.Context, _ sdd.Principal, id sdd.TaskID, pa sdd.TaskPatch) (sdd.Task, error) {
-	return sdd.Task{}, f.rec("UpdateTask", id, "/", *pa.Status)
+func (f *fake) UpdateTask(_ context.Context, _ skills.Principal, id skills.TaskID, pa skills.TaskPatch) (skills.Task, error) {
+	return skills.Task{}, f.rec("UpdateTask", id, "/", *pa.Status)
 }
-func (f *fake) ListTasks(_ context.Context, _ sdd.Principal, fl sdd.TaskFilter) ([]sdd.Task, error) {
+func (f *fake) ListTasks(_ context.Context, _ skills.Principal, fl skills.TaskFilter) ([]skills.Task, error) {
 	blocked := "any"
 	if fl.Blocked != nil {
 		blocked = fmt.Sprint(*fl.Blocked)
 	}
 	return nil, f.rec("ListTasks", fl.Spec, "/", fl.Status, "/", fl.Assignee, "/", blocked)
 }
-func (f *fake) AddEdge(_ context.Context, _ sdd.Principal, e sdd.Edge) (sdd.Edge, error) {
+func (f *fake) AddEdge(_ context.Context, _ skills.Principal, e skills.Edge) (skills.Edge, error) {
 	return e, f.rec("AddEdge", e.From, e.Relation, e.To)
 }
-func (f *fake) RemoveEdge(_ context.Context, _ sdd.Principal, e sdd.Edge) error {
+func (f *fake) RemoveEdge(_ context.Context, _ skills.Principal, e skills.Edge) error {
 	return f.rec("RemoveEdge", e.From, e.Relation, e.To)
 }
-func (f *fake) Graph(_ context.Context, _ sdd.Principal, s string) (sdd.Graph, error) {
-	return sdd.Graph{}, f.rec("Graph", s)
+func (f *fake) Graph(_ context.Context, _ skills.Principal, s string) (skills.Graph, error) {
+	return skills.Graph{}, f.rec("Graph", s)
 }
-func (f *fake) History(_ context.Context, _ sdd.Principal, fl sdd.HistoryFilter) ([]sdd.Event, error) {
+func (f *fake) History(_ context.Context, _ skills.Principal, fl skills.HistoryFilter) ([]skills.Event, error) {
 	return nil, f.rec("History", fl.Spec, "/", fl.Task, "/", fl.After, "/", fl.Limit)
 }
 
-func (f *fake) DeleteCard(_ context.Context, _ sdd.Principal, s string, id int) error {
+func (f *fake) DeleteCard(_ context.Context, _ skills.Principal, s string, id int) error {
 	return f.rec("DeleteCard", s+"/", id)
 }
 
-var local = sdd.Principal{Subject: "me", Admin: true}
+var local = skills.Principal{Subject: "me", Admin: true}
 
 func newServer(t *testing.T, f *fake, mod func(*api.Options)) *httptest.Server {
 	t.Helper()
@@ -183,13 +183,13 @@ func TestErrorStatusMapping(t *testing.T) {
 		err  error
 		code int
 	}{
-		{sdd.ErrNotFound, 404},
-		{sdd.ErrExists, 409},
-		{fmt.Errorf("%w: cycle", sdd.ErrConflict), 409},
-		{fmt.Errorf("%w: bad", sdd.ErrInvalid), 400},
-		{sdd.ErrForbidden, 403},
-		{&sdd.Unauthenticated{Reason: "expired"}, 401},
-		{sdd.ErrNotImplemented, 501},
+		{skills.ErrNotFound, 404},
+		{skills.ErrExists, 409},
+		{fmt.Errorf("%w: cycle", skills.ErrConflict), 409},
+		{fmt.Errorf("%w: bad", skills.ErrInvalid), 400},
+		{skills.ErrForbidden, 403},
+		{&skills.Unauthenticated{Reason: "expired"}, 401},
+		{skills.ErrNotImplemented, 501},
 		{errors.New("pq: secret SQL text"), 500},
 	} {
 		f := &fake{err: tc.err}
@@ -201,7 +201,7 @@ func TestErrorStatusMapping(t *testing.T) {
 }
 
 func TestInvalidInputBodyCarriesMessage(t *testing.T) {
-	f := &fake{err: fmt.Errorf("%w: title is required", sdd.ErrInvalid)}
+	f := &fake{err: fmt.Errorf("%w: title is required", skills.ErrInvalid)}
 	code, body, _ := do(t, "GET", newServer(t, f, nil).URL+"/api/v1/whoami", "")
 	if code != 400 || !strings.Contains(body, "title is required") {
 		t.Errorf("= %d %s, want 400 naming the message", code, body)
@@ -209,16 +209,16 @@ func TestInvalidInputBodyCarriesMessage(t *testing.T) {
 }
 
 func TestUnauthenticatedGets401WithResourceMetadataAndScope(t *testing.T) {
-	deny := func(*http.Request) (sdd.Principal, error) { return sdd.Principal{}, sdd.ErrUnauthenticated }
+	deny := func(*http.Request) (skills.Principal, error) { return skills.Principal{}, skills.ErrUnauthenticated }
 	ts := newServer(t, &fake{}, func(o *api.Options) {
 		o.Auth = deny
-		o.Resource = api.NewProtectedResource("https://sdd.example/", "https://idp.example")
+		o.Resource = api.NewProtectedResource("https://skills.example/", "https://idp.example")
 		o.MCP = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("MCP reached without auth") })
 	})
 	const scope = `scope="openid profile offline_access"`
 	for path, want := range map[string]string{
-		"/api/v1/specs": `Bearer resource_metadata="https://sdd.example/.well-known/oauth-protected-resource", ` + scope,
-		"/mcp":          `Bearer resource_metadata="https://sdd.example/.well-known/oauth-protected-resource/mcp", ` + scope,
+		"/api/v1/specs": `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource", ` + scope,
+		"/mcp":          `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource/mcp", ` + scope,
 	} {
 		code, _, h := do(t, "GET", ts.URL+path, "")
 		if code != 401 || h.Get("WWW-Authenticate") != want {
@@ -233,14 +233,14 @@ func TestUnauthenticatedGets401WithResourceMetadataAndScope(t *testing.T) {
 }
 
 func TestMCPHasItsOwnPathSuffixedResourceMetadata(t *testing.T) {
-	deny := func(*http.Request) (sdd.Principal, error) { return sdd.Principal{}, sdd.ErrUnauthenticated }
+	deny := func(*http.Request) (skills.Principal, error) { return skills.Principal{}, skills.ErrUnauthenticated }
 	ts := newServer(t, &fake{}, func(o *api.Options) {
 		o.Auth = deny
-		o.Resource = api.NewProtectedResource("https://sdd.example/", "https://idp.example")
+		o.Resource = api.NewProtectedResource("https://skills.example/", "https://idp.example")
 		o.MCP = http.NotFoundHandler()
 	})
 	code, body, _ := do(t, "GET", ts.URL+"/.well-known/oauth-protected-resource/mcp", "")
-	want := `{"resource":"https://sdd.example/mcp","authorization_servers":["https://idp.example"],"bearer_methods_supported":["header"],"scopes_supported":["openid","profile","offline_access"]}`
+	want := `{"resource":"https://skills.example/mcp","authorization_servers":["https://idp.example"],"bearer_methods_supported":["header"],"scopes_supported":["openid","profile","offline_access"]}`
 	if code != 200 || strings.TrimSpace(body) != want {
 		t.Errorf("mcp metadata = %d %s, want %s", code, body, want)
 	}

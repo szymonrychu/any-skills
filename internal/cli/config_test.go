@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/cli"
 )
 
 // run executes the CLI in an isolated environment and returns stdout, stderr and the error.
@@ -17,9 +17,9 @@ func run(t *testing.T, yaml string, args ...string) (string, string, error) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
-	t.Setenv("ANY_SDD_DIR", "")
-	t.Setenv("ANY_SDD_CONFIG", "")
-	t.Setenv("ANY_SDD_TENANT", "")
+	t.Setenv("ANY_SKILLS_DIR", "")
+	t.Setenv("ANY_SKILLS_CONFIG", "")
+	t.Setenv("ANY_SKILLS_TENANT", "")
 	t.Chdir(dir)
 	cfg := filepath.Join(dir, "cfg.yaml")
 	if err := os.WriteFile(cfg, []byte(yaml), 0o600); err != nil {
@@ -82,11 +82,11 @@ func TestTenantEnvWinsOverFlag(t *testing.T) {
 	if err := cmd.ParseFlags([]string{"--tenant", "fromflag"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ANY_SDD_TENANT", "fromenv")
+	t.Setenv("ANY_SKILLS_TENANT", "fromenv")
 	if got, _ := cli.LocalTenant(cmd); got != "fromenv" {
 		t.Errorf("tenant = %q, want fromenv", got)
 	}
-	t.Setenv("ANY_SDD_TENANT", "")
+	t.Setenv("ANY_SKILLS_TENANT", "")
 	if got, _ := cli.LocalTenant(cmd); got != "fromflag" {
 		t.Errorf("tenant = %q, want fromflag", got)
 	}
@@ -108,7 +108,7 @@ func TestConfigSchemaMatchesCommitted(t *testing.T) {
 
 func TestInvalidLocalTenantIsUsageError(t *testing.T) {
 	for name, set := range map[string]func(t *testing.T) []string{
-		"env":  func(t *testing.T) []string { t.Setenv("ANY_SDD_TENANT", "../escape"); return nil },
+		"env":  func(t *testing.T) []string { t.Setenv("ANY_SKILLS_TENANT", "../escape"); return nil },
 		"flag": func(*testing.T) []string { return []string{"--tenant", "a?mode=memory"} },
 	} {
 		t.Run(name, func(t *testing.T) {

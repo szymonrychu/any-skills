@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // registerSpecs adds the spec pages.
@@ -17,15 +17,15 @@ func registerSpecs(page pageRegistrar) {
 
 func specURL(name string) string { return "/specs/" + url.PathEscape(name) }
 
-func docURL(spec string, kind sdd.DocKind, version int) string {
+func docURL(spec string, kind skills.DocKind, version int) string {
 	return specURL(spec) + "/docs/" + url.PathEscape(string(kind)) + "?version=" + strconv.Itoa(version)
 }
 
-var specStatuses = []sdd.SpecStatus{sdd.SpecDraft, sdd.SpecReview, sdd.SpecApproved, sdd.SpecInProgress, sdd.SpecDone, sdd.SpecArchived}
+var specStatuses = []skills.SpecStatus{skills.SpecDraft, skills.SpecReview, skills.SpecApproved, skills.SpecInProgress, skills.SpecDone, skills.SpecArchived}
 
 // defaultSpecStatuses is the spec list filter with no status chosen: work
 // that is new or running, plus anything blocked; done and archived are hidden.
-var defaultSpecStatuses = []string{string(sdd.SpecDraft), string(sdd.SpecReview), string(sdd.SpecApproved), string(sdd.SpecInProgress), blockedStatus}
+var defaultSpecStatuses = []string{string(skills.SpecDraft), string(skills.SpecReview), string(skills.SpecApproved), string(skills.SpecInProgress), blockedStatus}
 
 // statusOpt is one checkbox of the spec list status filter.
 type statusOpt struct {
@@ -55,29 +55,29 @@ func specStatusFilter(q url.Values) (sel map[string]bool, isDefault bool) {
 
 // matchStatus reports whether s passes the status filter sel; blocked matches
 // an unfinished spec waiting on a dependency, whatever its status.
-func matchStatus(sel map[string]bool, s sdd.Spec) bool {
+func matchStatus(sel map[string]bool, s skills.Spec) bool {
 	return len(sel) == 0 || sel[string(s.Status)] || (sel[blockedStatus] && specBlocked(s))
 }
 
-func (h *handler) specList(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) specList(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	sel, isDefault := specStatusFilter(q)
-	f := sdd.SpecFilter{Label: q.Get("label")}
+	f := skills.SpecFilter{Label: q.Get("label")}
 	specs, err := h.o.Service.ListSpecs(r.Context(), p, f)
 	if err != nil {
 		return err
 	}
 	type row struct {
-		Spec     sdd.Spec
+		Spec     skills.Spec
 		Blocked  bool
-		Progress sdd.Progress
+		Progress skills.Progress
 	}
 	rows := make([]row, 0, len(specs))
 	for _, s := range specs {
 		if !matchStatus(sel, s) {
 			continue
 		}
-		var pr sdd.Progress
+		var pr skills.Progress
 		if s.Progress != nil {
 			pr = *s.Progress
 		}
@@ -99,7 +99,7 @@ func (h *handler) specList(p sdd.Principal, w http.ResponseWriter, r *http.Reque
 	return nil
 }
 
-func (h *handler) specPage(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) specPage(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	v, err := h.o.Service.GetSpec(r.Context(), p, r.PathValue("spec"))
 	if err != nil {
 		return err
@@ -107,7 +107,7 @@ func (h *handler) specPage(p sdd.Principal, w http.ResponseWriter, r *http.Reque
 	v.Spec.Blocked = len(v.BlockedBy) > 0
 	docs := docRows(v)
 	yes := true
-	open, err := h.o.Service.ListDecisions(r.Context(), p, sdd.DecisionFilter{Spec: v.Spec.Name, Open: &yes})
+	open, err := h.o.Service.ListDecisions(r.Context(), p, skills.DecisionFilter{Spec: v.Spec.Name, Open: &yes})
 	if err != nil {
 		return err
 	}
@@ -117,16 +117,16 @@ func (h *handler) specPage(p sdd.Principal, w http.ResponseWriter, r *http.Reque
 
 // step is one status of the spec lifecycle stepper: Class is "past", "now" or empty.
 type step struct {
-	Status sdd.SpecStatus
+	Status skills.SpecStatus
 	Class  string
 }
 
 // lifecycle lists the main path of a spec with the current status marked; an
 // archived spec is shown as its own last step.
-func lifecycle(cur sdd.SpecStatus) []step {
-	path := []sdd.SpecStatus{sdd.SpecDraft, sdd.SpecReview, sdd.SpecApproved, sdd.SpecInProgress, sdd.SpecDone}
-	if cur == sdd.SpecArchived {
-		path = append(path, sdd.SpecArchived)
+func lifecycle(cur skills.SpecStatus) []step {
+	path := []skills.SpecStatus{skills.SpecDraft, skills.SpecReview, skills.SpecApproved, skills.SpecInProgress, skills.SpecDone}
+	if cur == skills.SpecArchived {
+		path = append(path, skills.SpecArchived)
 	}
 	now := slices.Index(path, cur)
 	out := make([]step, len(path))

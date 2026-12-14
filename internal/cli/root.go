@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // Process exit codes.
@@ -52,21 +52,21 @@ type RootOption func(*rootDeps)
 
 // rootDeps carries the collaborators of the command tree; later steps add fields.
 type rootDeps struct {
-	remote func(cfg *config.Config) (sdd.Service, sdd.Principal, error)
+	remote func(cfg *config.Config) (skills.Service, skills.Principal, error)
 	// openBrowser launches the browser of 'login'.
 	openBrowser func(url string) error
 	// onListen reports the bound address of 'serve'.
 	onListen func(net.Addr)
 }
 
-// NewRootCmd builds the any-sdd root command.
+// NewRootCmd builds the any-skills root command.
 func NewRootCmd(opts ...RootOption) *cobra.Command {
 	deps := &rootDeps{openBrowser: openBrowser}
 	for _, o := range opts {
 		o(deps)
 	}
 	root := &cobra.Command{
-		Use:           "any-sdd",
+		Use:           "any-skills",
 		Short:         "Spec-driven development service, CLI and MCP server in a single binary",
 		SilenceUsage:  true,
 		SilenceErrors: true,

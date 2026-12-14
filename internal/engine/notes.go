@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 // target resolves a comment or decision target: T-<id> is a task (with its
 // spec), anything else a spec name or S-<id> (task 0).
-func target(ctx context.Context, tx *store.Tx, tenant sdd.TenantID, ref string) (sdd.Spec, sdd.TaskID, sdd.Ref, error) {
-	if r, err := sdd.ParseRef(ref); err == nil && r.Type == sdd.NodeTask {
-		t, err := tx.GetTask(ctx, tenant, sdd.TaskID(r.ID))
+func target(ctx context.Context, tx *store.Tx, tenant skills.TenantID, ref string) (skills.Spec, skills.TaskID, skills.Ref, error) {
+	if r, err := skills.ParseRef(ref); err == nil && r.Type == skills.NodeTask {
+		t, err := tx.GetTask(ctx, tenant, skills.TaskID(r.ID))
 		if err != nil {
-			return sdd.Spec{}, 0, r, err
+			return skills.Spec{}, 0, r, err
 		}
 		s, err := tx.SpecByName(ctx, tenant, t.Spec)
 		return s, t.ID, r, err
@@ -25,14 +25,14 @@ func target(ctx context.Context, tx *store.Tx, tenant sdd.TenantID, ref string) 
 }
 
 // AddComment appends a comment to a spec or task of a non-archived spec.
-func (e *Engine) AddComment(ctx context.Context, p sdd.Principal, ref, body string) (c sdd.Comment, err error) {
-	if err = e.allow(p, sdd.RoleWrite); err != nil {
+func (e *Engine) AddComment(ctx context.Context, p skills.Principal, ref, body string) (c skills.Comment, err error) {
+	if err = e.allow(p, skills.RoleWrite); err != nil {
 		return c, err
 	}
-	if err = sdd.ValidComment(body); err != nil {
+	if err = skills.ValidComment(body); err != nil {
 		return c, err
 	}
-	err = e.write(ctx, p, sdd.RoleWrite, func(tx *store.Tx) error {
+	err = e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
 		s, task, entity, err := target(ctx, tx, p.TenantID, ref)
 		if err != nil {
 			return err
@@ -43,14 +43,14 @@ func (e *Engine) AddComment(ctx context.Context, p sdd.Principal, ref, body stri
 		if c, err = tx.InsertComment(ctx, p.TenantID, s.ID, task, body, p.Subject); err != nil {
 			return err
 		}
-		return record(ctx, tx, p, s.ID, entity, sdd.EvComment, map[string]string{"comment": strconv.FormatInt(c.ID, 10)})
+		return record(ctx, tx, p, s.ID, entity, skills.EvComment, map[string]string{"comment": strconv.FormatInt(c.ID, 10)})
 	})
 	return c, err
 }
 
 // ListComments returns the comments on a spec or task, oldest first.
-func (e *Engine) ListComments(ctx context.Context, p sdd.Principal, ref string) (out []sdd.Comment, err error) {
-	err = e.read(ctx, p, sdd.RoleRead, func(tx *store.Tx) error {
+func (e *Engine) ListComments(ctx context.Context, p skills.Principal, ref string) (out []skills.Comment, err error) {
+	err = e.read(ctx, p, skills.RoleRead, func(tx *store.Tx) error {
 		s, task, _, err := target(ctx, tx, p.TenantID, ref)
 		if err != nil {
 			return err
@@ -62,14 +62,14 @@ func (e *Engine) ListComments(ctx context.Context, p sdd.Principal, ref string) 
 }
 
 // AddDecision records a decision, open or (for an import) already chosen.
-func (e *Engine) AddDecision(ctx context.Context, p sdd.Principal, ref string, in sdd.DecisionInput) (d sdd.Decision, err error) {
-	if err = e.allow(p, sdd.RoleWrite); err != nil {
+func (e *Engine) AddDecision(ctx context.Context, p skills.Principal, ref string, in skills.DecisionInput) (d skills.Decision, err error) {
+	if err = e.allow(p, skills.RoleWrite); err != nil {
 		return d, err
 	}
 	if err = in.Validate(); err != nil {
 		return d, err
 	}
-	err = e.write(ctx, p, sdd.RoleWrite, func(tx *store.Tx) error {
+	err = e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
 		s, task, entity, err := target(ctx, tx, p.TenantID, ref)
 		if err != nil {
 			return err
@@ -83,13 +83,13 @@ func (e *Engine) AddDecision(ctx context.Context, p sdd.Principal, ref string, i
 				return err
 			}
 		}
-		var card sdd.Card
+		var card skills.Card
 		if in.Card != 0 {
 			if card, err = markableCard(ctx, tx, p.TenantID, s, in.Card); err != nil {
 				return err
 			}
 		}
-		var old sdd.Decision
+		var old skills.Decision
 		if in.Replaces != 0 {
 			if old, err = tx.GetDecision(ctx, p.TenantID, in.Replaces); err != nil {
 				return err
@@ -106,7 +106,7 @@ func (e *Engine) AddDecision(ctx context.Context, p sdd.Principal, ref string, i
 				return err
 			}
 		}
-		if err := record(ctx, tx, p, s.ID, entity, sdd.EvDecision, decisionDetail(d, "added")); err != nil {
+		if err := record(ctx, tx, p, s.ID, entity, skills.EvDecision, decisionDetail(d, "added")); err != nil {
 			return err
 		}
 		if in.Replaces == 0 {
@@ -116,16 +116,16 @@ func (e *Engine) AddDecision(ctx context.Context, p sdd.Principal, ref string, i
 			return err
 		}
 		old.ReplacedBy = d.ID
-		return record(ctx, tx, p, s.ID, decisionEntity(s, old), sdd.EvDecision, decisionDetail(old, "replaced"))
+		return record(ctx, tx, p, s.ID, decisionEntity(s, old), skills.EvDecision, decisionDetail(old, "replaced"))
 	})
 	return d, err
 }
 
 // Decide chooses an option of an existing decision (choosing again changes
 // it), marks it replaced by a newer decision of its spec, or withdraws it. A
-// replaced or withdrawn decision accepts no further action (sdd.ErrConflict).
-func (e *Engine) Decide(ctx context.Context, p sdd.Principal, id int64, in sdd.DecideInput) (d sdd.Decision, err error) {
-	err = e.write(ctx, p, sdd.RoleWrite, func(tx *store.Tx) error {
+// replaced or withdrawn decision accepts no further action (skills.ErrConflict).
+func (e *Engine) Decide(ctx context.Context, p skills.Principal, id int64, in skills.DecideInput) (d skills.Decision, err error) {
+	err = e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
 		if err := in.Validate(); err != nil {
 			return err
 		}
@@ -150,12 +150,12 @@ func (e *Engine) Decide(ctx context.Context, p sdd.Principal, id int64, in sdd.D
 			return err
 		}
 		if d.Retired() {
-			return fmt.Errorf("%w: decision %d is %s", sdd.ErrConflict, id, retiredState(d))
+			return fmt.Errorf("%w: decision %d is %s", skills.ErrConflict, id, retiredState(d))
 		}
 		op := "decided"
 		switch {
 		case in.Chosen != nil:
-			check := sdd.DecisionInput{Question: d.Question, Options: d.Options, Recommended: d.Recommended, Chosen: *in.Chosen, Note: in.Note}
+			check := skills.DecisionInput{Question: d.Question, Options: d.Options, Recommended: d.Recommended, Chosen: *in.Chosen, Note: in.Note}
 			if err := check.Validate(); err != nil {
 				return err
 			}
@@ -164,7 +164,7 @@ func (e *Engine) Decide(ctx context.Context, p sdd.Principal, id int64, in sdd.D
 			}
 		case in.ReplacedBy != 0:
 			if in.ReplacedBy == id {
-				return fmt.Errorf("%w: a decision cannot replace itself", sdd.ErrInvalid)
+				return fmt.Errorf("%w: a decision cannot replace itself", skills.ErrInvalid)
 			}
 			target, err := tx.GetDecision(ctx, p.TenantID, in.ReplacedBy)
 			if err != nil {
@@ -186,12 +186,12 @@ func (e *Engine) Decide(ctx context.Context, p sdd.Principal, id int64, in sdd.D
 		if d, err = tx.GetDecision(ctx, p.TenantID, id); err != nil {
 			return err
 		}
-		return record(ctx, tx, p, s.ID, decisionEntity(s, d), sdd.EvDecision, decisionDetail(d, op))
+		return record(ctx, tx, p, s.ID, decisionEntity(s, d), skills.EvDecision, decisionDetail(d, op))
 	})
 	return d, err
 }
 
-func retiredState(d sdd.Decision) string {
+func retiredState(d skills.Decision) string {
 	if d.Withdrawn {
 		return "withdrawn"
 	}
@@ -199,27 +199,27 @@ func retiredState(d sdd.Decision) string {
 }
 
 // replaceable checks that d may take part in a replacement within spec s: it
-// belongs to s (sdd.ErrInvalid) and is not itself replaced or withdrawn
-// (sdd.ErrConflict), which also rules out loops.
-func replaceable(d sdd.Decision, s sdd.Spec) error {
+// belongs to s (skills.ErrInvalid) and is not itself replaced or withdrawn
+// (skills.ErrConflict), which also rules out loops.
+func replaceable(d skills.Decision, s skills.Spec) error {
 	if d.Spec != s.Name {
-		return fmt.Errorf("%w: decision %d belongs to spec %s, not %s", sdd.ErrInvalid, d.ID, d.Spec, s.Name)
+		return fmt.Errorf("%w: decision %d belongs to spec %s, not %s", skills.ErrInvalid, d.ID, d.Spec, s.Name)
 	}
 	if d.Retired() {
-		return fmt.Errorf("%w: decision %d is %s", sdd.ErrConflict, d.ID, retiredState(d))
+		return fmt.Errorf("%w: decision %d is %s", skills.ErrConflict, d.ID, retiredState(d))
 	}
 	return nil
 }
 
 // decisionEntity is the spec or task a decision belongs to.
-func decisionEntity(s sdd.Spec, d sdd.Decision) sdd.Ref {
+func decisionEntity(s skills.Spec, d skills.Decision) skills.Ref {
 	if d.Task != nil {
 		return *d.Task
 	}
 	return s.Ref()
 }
 
-func decisionDetail(d sdd.Decision, op string) map[string]string {
+func decisionDetail(d skills.Decision, op string) map[string]string {
 	m := map[string]string{"decision": strconv.FormatInt(d.ID, 10), "op": op}
 	if d.Chosen >= 0 {
 		m["chosen"] = d.Options[d.Chosen]
@@ -231,8 +231,8 @@ func decisionDetail(d sdd.Decision, op string) map[string]string {
 }
 
 // ListDecisions returns a spec's decisions (its tasks' too), filtered by Open.
-func (e *Engine) ListDecisions(ctx context.Context, p sdd.Principal, f sdd.DecisionFilter) (out []sdd.Decision, err error) {
-	err = e.read(ctx, p, sdd.RoleRead, func(tx *store.Tx) error {
+func (e *Engine) ListDecisions(ctx context.Context, p skills.Principal, f skills.DecisionFilter) (out []skills.Decision, err error) {
+	err = e.read(ctx, p, skills.RoleRead, func(tx *store.Tx) error {
 		s, err := spec(ctx, tx, p.TenantID, f.Spec)
 		if err != nil {
 			return err
@@ -253,29 +253,29 @@ func (e *Engine) ListDecisions(ctx context.Context, p sdd.Principal, f sdd.Decis
 }
 
 // markableCard locks the spec as every card write does and returns card id,
-// which must belong to s (else sdd.ErrNotFound).
-func markableCard(ctx context.Context, tx *store.Tx, t sdd.TenantID, s sdd.Spec, id int) (sdd.Card, error) {
+// which must belong to s (else skills.ErrNotFound).
+func markableCard(ctx context.Context, tx *store.Tx, t skills.TenantID, s skills.Spec, id int) (skills.Card, error) {
 	if err := tx.LockSpec(ctx, t, s.ID); err != nil {
-		return sdd.Card{}, err
+		return skills.Card{}, err
 	}
 	c, err := tx.GetCard(ctx, t, id)
 	if err == nil && c.Spec != s.Name {
-		err = sdd.NotFound("card %d in spec %s", id, s.Name)
+		err = skills.NotFound("card %d in spec %s", id, s.Name)
 	}
 	return c, err
 }
 
 // placeMarker appends the marker of decision id to the body of card c.
-func placeMarker(ctx context.Context, tx *store.Tx, p sdd.Principal, s sdd.Spec, c sdd.Card, id int64) error {
-	body := sdd.DecisionMarker(id)
+func placeMarker(ctx context.Context, tx *store.Tx, p skills.Principal, s skills.Spec, c skills.Card, id int64) error {
+	body := skills.DecisionMarker(id)
 	if c.Body != "" {
 		sep := "\n\n"
-		if fence := sdd.OpenFence(c.Body); fence != "" {
+		if fence := skills.OpenFence(c.Body); fence != "" {
 			sep = "\n" + fence + sep // a marker inside a code fence would stay code
 		}
 		body = c.Body + sep + body
 	}
-	patch := sdd.CardPatch{Body: &body}
+	patch := skills.CardPatch{Body: &body}
 	if err := patch.Validate(); err != nil {
 		return err
 	}

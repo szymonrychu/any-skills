@@ -25,7 +25,7 @@ env = { CGO_ENABLED = "1" }
 run = "go test -race -count=1 ./internal/cli/... ./internal/auth/... ./internal/client/... ./internal/login/... ./internal/web/..."
 
 [tasks."test:postgres"]
-description = "Run the Postgres-backed tests (needs ANY_SDD_TEST_POSTGRES_URL); extend as packages gain Postgres tests"
+description = "Run the Postgres-backed tests (needs ANY_SKILLS_TEST_POSTGRES_URL); extend as packages gain Postgres tests"
 # -p 1: the packages share one database and the first two drop the public schema per test
 run = "go test -p 1 -count=1 -v ./internal/migrations/... ./internal/store/... ./internal/engine/..."
 
@@ -53,17 +53,17 @@ run = "go-licenses check ./cmd/... --ignore github.com/segmentio/asm --allowed_l
 [tasks."docs:quickstart"]
 description = "Run the sh ci blocks of the quickstarts and run pages against a freshly built binary, and check relative links"
 run = """
-bin=$(mktemp -d)/any-sdd
-go build -o "$bin" ./cmd/any-sdd
+bin=$(mktemp -d)/any-skills
+go build -o "$bin" ./cmd/any-skills
 scripts/docs-quickstart.sh "$bin" docs/quickstart/*.md docs/running/local-cli.md docs/running/mcp-stdio.md docs/running/mcp-http.md docs/running/remote-client.md docs/running/web-ui.md docs/guides/*.md
 scripts/check-links.sh
 """
 
 [tasks."check:examples"]
-description = "Check that every config under examples/ passes config validate (any-sdd and any-rag)"
+description = "Check that every config under examples/ passes config validate (any-skills and any-rag)"
 run = """
-bin=$(mktemp -d)/any-sdd
-go build -o "$bin" ./cmd/any-sdd
+bin=$(mktemp -d)/any-skills
+go build -o "$bin" ./cmd/any-skills
 scripts/check-examples.sh "$bin"
 """
 
@@ -80,11 +80,11 @@ description = "Run an image, check /readyz and create and list one spec over the
 run = "scripts/smoke-image.sh"
 
 [tasks."smoke:compose"]
-description = "Run examples/with-any-rag with compose, create one spec and find it with an any-rag search (ANY_SDD_IMAGE, ANY_RAG_IMAGE pick images)"
+description = "Run examples/with-any-rag with compose, create one spec and find it with an any-rag search (ANY_SKILLS_IMAGE, ANY_RAG_IMAGE pick images)"
 run = "scripts/smoke-compose-rag.sh"
 
 [tasks."check:chart"]
-description = "Check charts/any-sdd: one chart, helm lint and template for default and Postgres+Ingress values, no Secret objects, guards fail closed"
+description = "Check charts/any-skills: one chart, helm lint and template for default and Postgres+Ingress values, no Secret objects, guards fail closed"
 run = "scripts/check-chart.sh"
 
 [tasks."check:hygiene"]

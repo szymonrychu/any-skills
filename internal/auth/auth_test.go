@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/auth"
-	"github.com/szymonrychu/any-sdd/internal/auth/authtest"
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/auth"
+	"github.com/szymonrychu/any-skills/internal/auth/authtest"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
-func same(p sdd.Principal) sdd.Principal { return p }
+func same(p skills.Principal) skills.Principal { return p }
 
-func newVerifier(t *testing.T, iss *authtest.Issuer, c config.Claims, ten config.Tenancy, resolve func(sdd.Principal) sdd.Principal, opts ...auth.Option) *auth.Verifier {
+func newVerifier(t *testing.T, iss *authtest.Issuer, c config.Claims, ten config.Tenancy, resolve func(skills.Principal) skills.Principal, opts ...auth.Option) *auth.Verifier {
 	t.Helper()
 	v, err := auth.New(context.Background(), config.Auth{OIDC: config.OIDC{Issuer: iss.URL, Audience: authtest.Audience}, Claims: c}, ten, resolve, opts...)
 	if err != nil {
@@ -31,13 +31,13 @@ func newVerifier(t *testing.T, iss *authtest.Issuer, c config.Claims, ten config
 	return v
 }
 
-func authenticate(v *auth.Verifier, header, tenant string) (sdd.Principal, error) {
+func authenticate(v *auth.Verifier, header, tenant string) (skills.Principal, error) {
 	r, _ := http.NewRequest("GET", "http://example.com/", nil)
 	if header != "" {
 		r.Header.Set("Authorization", header)
 	}
 	if tenant != "" {
-		r.Header.Set(sdd.TenantHeader, tenant)
+		r.Header.Set(skills.TenantHeader, tenant)
 	}
 	return v.Authenticate(r)
 }
@@ -102,8 +102,8 @@ func TestRejectsExpiredWrongAudienceWrongIssuer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := authenticate(v, tc.header, "")
-			var ue *sdd.Unauthenticated
-			if !errors.Is(err, sdd.ErrUnauthenticated) || !errors.As(err, &ue) || ue.Reason != tc.reason {
+			var ue *skills.Unauthenticated
+			if !errors.Is(err, skills.ErrUnauthenticated) || !errors.As(err, &ue) || ue.Reason != tc.reason {
 				t.Fatalf("err = %v, want unauthenticated %q", err, tc.reason)
 			}
 			for _, leak := range []string{"someone-else", "idp.example.com", "alice", iss.URL} {
@@ -128,20 +128,20 @@ func TestTenantSelection(t *testing.T) {
 		v       *auth.Verifier
 		groups  []any
 		header  string
-		tenant  sdd.TenantID // empty: sdd.ErrForbidden
-		granted []sdd.TenantID
+		tenant  skills.TenantID // empty: skills.ErrForbidden
+		granted []skills.TenantID
 	}{
-		{name: "one grant", v: multi, groups: []any{"idp-acme"}, tenant: "acme", granted: []sdd.TenantID{"acme"}},
-		{name: "several with header", v: multi, groups: []any{"acme-admins", "beta-users"}, header: "beta", tenant: "beta", granted: []sdd.TenantID{"acme", "beta"}},
-		{name: "several without header", v: multi, groups: []any{"acme-admins", "beta-users"}, granted: []sdd.TenantID{"acme", "beta"}},
-		{name: "header not granted", v: multi, groups: []any{"acme-users"}, header: "beta", granted: []sdd.TenantID{"acme"}},
+		{name: "one grant", v: multi, groups: []any{"idp-acme"}, tenant: "acme", granted: []skills.TenantID{"acme"}},
+		{name: "several with header", v: multi, groups: []any{"acme-admins", "beta-users"}, header: "beta", tenant: "beta", granted: []skills.TenantID{"acme", "beta"}},
+		{name: "several without header", v: multi, groups: []any{"acme-admins", "beta-users"}, granted: []skills.TenantID{"acme", "beta"}},
+		{name: "header not granted", v: multi, groups: []any{"acme-users"}, header: "beta", granted: []skills.TenantID{"acme"}},
 		{name: "no grant", v: multi, groups: []any{"others"}},
 		{name: "no tenants config", v: single, groups: []any{"beta-users"}, header: "beta", tenant: "default"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := authenticate(tc.v, "Bearer "+iss.Token(t, map[string]any{"groups": tc.groups}), tc.header)
 			if tc.tenant == "" {
-				if !errors.Is(err, sdd.ErrForbidden) {
+				if !errors.Is(err, skills.ErrForbidden) {
 					t.Fatalf("err = %v, want ErrForbidden", err)
 				}
 			} else if err != nil || p.TenantID != tc.tenant {
@@ -157,7 +157,7 @@ func TestTenantSelection(t *testing.T) {
 
 func TestResolveSetsAdmin(t *testing.T) {
 	iss := authtest.New(t)
-	resolve := func(p sdd.Principal) sdd.Principal { p.Admin = slices.Contains(p.Groups, "admins"); return p }
+	resolve := func(p skills.Principal) skills.Principal { p.Admin = slices.Contains(p.Groups, "admins"); return p }
 	v := newVerifier(t, iss, config.Claims{Groups: "groups"}, config.Tenancy{DefaultTenant: "default"}, resolve)
 	for groups, admin := range map[string]bool{"admins": true, "readers": false} {
 		p, err := authenticate(v, "Bearer "+iss.Token(t, map[string]any{"groups": groups}), "")
@@ -229,7 +229,7 @@ func TestJWKSRefetchFloor(t *testing.T) {
 		}
 		iss.Rotate(t)
 		rotated := iss.Token(t, nil)
-		if err := call(rotated); !errors.Is(err, sdd.ErrUnauthenticated) {
+		if err := call(rotated); !errors.Is(err, skills.ErrUnauthenticated) {
 			t.Fatalf("new kid within the floor: err = %v, want unauthenticated", err)
 		}
 		c.t.Add(int64(auth.KeyRefetchFloor))
@@ -248,7 +248,7 @@ func TestJWKSRefetchFloor(t *testing.T) {
 		}
 		forged := other.Token(t, map[string]any{"iss": iss.URL})
 		for range 5 {
-			if err := call(forged); !errors.Is(err, sdd.ErrUnauthenticated) {
+			if err := call(forged); !errors.Is(err, skills.ErrUnauthenticated) {
 				t.Fatalf("forged token: err = %v, want unauthenticated", err)
 			}
 		}
@@ -262,7 +262,7 @@ func TestJWKSRefetchFloor(t *testing.T) {
 			keys.fail.Store(true)
 			c, call := floored(t, iss, keys)
 			for range 5 {
-				if err := call(iss.Token(t, nil)); !errors.Is(err, sdd.ErrUnauthenticated) {
+				if err := call(iss.Token(t, nil)); !errors.Is(err, skills.ErrUnauthenticated) {
 					t.Fatalf("issuer down: err = %v, want unauthenticated", err)
 				}
 			}

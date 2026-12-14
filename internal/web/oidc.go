@@ -21,14 +21,14 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 const (
-	sessionCookie = "anysdd_session"
-	loginCookie   = "anysdd_login"
-	tenantCookie  = "anysdd_tenant"
+	sessionCookie = "anyskills_session"
+	loginCookie   = "anyskills_login"
+	tenantCookie  = "anyskills_tenant"
 	loginTTL      = 10 * time.Minute
 	httpTimeout   = 10 * time.Second
 	loginPath     = "/auth/login"
@@ -49,13 +49,13 @@ type OIDCConfig struct {
 	SigningAlgs []string
 	// Map turns the claims of the verified ID token into a principal (subject,
 	// groups) at login. Select sets the tenant from the session groups and the
-	// sdd.TenantHeader value (else the picked tenant) and Resolve applies the
+	// skills.TenantHeader value (else the picked tenant) and Resolve applies the
 	// admin rules, both on every request.
-	Map     func(claims map[string]any, subject string) sdd.Principal
-	Select  func(p sdd.Principal, selected string) (sdd.Principal, error)
-	Resolve func(sdd.Principal) sdd.Principal
+	Map     func(claims map[string]any, subject string) skills.Principal
+	Select  func(p skills.Principal, selected string) (skills.Principal, error)
+	Resolve func(skills.Principal) skills.Principal
 	// Tenants lists the tenants groups grant; with several the UI shows a picker.
-	Tenants func(groups []string) []sdd.TenantID
+	Tenants func(groups []string) []skills.TenantID
 	Now     func() time.Time // time.Now when nil
 }
 
@@ -85,7 +85,7 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (*OIDC, error) {
 	}
 	ep := p.Endpoint()
 	ep.AuthStyle = oauth2.AuthStyleInParams
-	key, err := hkdf.Key(sha256.New, []byte(c.SessionKey), nil, "any-sdd ui session cookie v1", 32)
+	key, err := hkdf.Key(sha256.New, []byte(c.SessionKey), nil, "any-skills ui session cookie v1", 32)
 	if err != nil {
 		return nil, err
 	}
@@ -177,15 +177,15 @@ func (o *OIDC) setCookie(w http.ResponseWriter, name, value string, expires time
 	http.SetCookie(w, c)
 }
 
-// session reads the live session of a request: *sdd.Unauthenticated when it
+// session reads the live session of a request: *skills.Unauthenticated when it
 // is missing, forged or expired.
 func (o *OIDC) session(r *http.Request) (session, error) {
 	var s session
 	if err := o.open("session", r, sessionCookie, &s); err != nil {
-		return session{}, &sdd.Unauthenticated{Reason: "no session"}
+		return session{}, &skills.Unauthenticated{Reason: "no session"}
 	}
 	if s.Subject == "" || !o.c.Now().Before(time.Unix(s.Expiry, 0)) {
-		return session{}, &sdd.Unauthenticated{Reason: "session expired"}
+		return session{}, &skills.Unauthenticated{Reason: "session expired"}
 	}
 	return s, nil
 }
@@ -203,21 +203,21 @@ func (o *OIDC) chosen(r *http.Request, s session) string {
 // authenticator authenticates by the session cookie; a request carrying an
 // Authorization header (scripts, tests) goes to bearer instead.
 func (o *OIDC) authenticator(bearer api.Authenticator) api.Authenticator {
-	return func(r *http.Request) (sdd.Principal, error) {
+	return func(r *http.Request) (skills.Principal, error) {
 		if r.Header.Get("Authorization") != "" {
 			return bearer(r)
 		}
 		s, err := o.session(r)
 		if err != nil {
-			return sdd.Principal{}, err
+			return skills.Principal{}, err
 		}
-		selected := r.Header.Get(sdd.TenantHeader)
+		selected := r.Header.Get(skills.TenantHeader)
 		if selected == "" {
 			selected = o.chosen(r, s)
 		}
-		p, err := o.c.Select(sdd.Principal{Subject: s.Subject, TenantID: sdd.TenantID(s.Tenant), Groups: s.Groups}, selected)
+		p, err := o.c.Select(skills.Principal{Subject: s.Subject, TenantID: skills.TenantID(s.Tenant), Groups: s.Groups}, selected)
 		if err != nil {
-			return sdd.Principal{}, err
+			return skills.Principal{}, err
 		}
 		return o.c.Resolve(p), nil
 	}
@@ -226,8 +226,8 @@ func (o *OIDC) authenticator(bearer api.Authenticator) api.Authenticator {
 // loginHeader is the layout's login data: the tenants to offer (only when
 // several are granted), the one in force and the page to return to.
 type loginHeader struct {
-	Tenants []sdd.TenantID
-	Tenant  sdd.TenantID
+	Tenants []skills.TenantID
+	Tenant  skills.TenantID
 	Next    string
 }
 
@@ -240,7 +240,7 @@ func (o *OIDC) header(r *http.Request) *loginHeader {
 	l := &loginHeader{Next: r.URL.RequestURI()}
 	if granted := o.c.Tenants(s.Groups); len(granted) > 1 {
 		l.Tenants = granted
-		if t := sdd.TenantID(o.chosen(r, s)); slices.Contains(granted, t) {
+		if t := skills.TenantID(o.chosen(r, s)); slices.Contains(granted, t) {
 			l.Tenant = t
 		}
 	}
@@ -250,7 +250,7 @@ func (o *OIDC) header(r *http.Request) *loginHeader {
 // redirect sends an unauthenticated browser GET to the login and reports
 // whether it did.
 func (o *OIDC) redirect(w http.ResponseWriter, r *http.Request, err error) bool {
-	if !errors.Is(err, sdd.ErrUnauthenticated) || r.Method != http.MethodGet {
+	if !errors.Is(err, skills.ErrUnauthenticated) || r.Method != http.MethodGet {
 		return false
 	}
 	to := loginPath + "?next=" + url.QueryEscape(r.URL.RequestURI())
@@ -283,7 +283,7 @@ const maxCookie = 4000
 // errCookieTooLarge fails a login whose session (many groups) would not fit.
 var errCookieTooLarge = errors.New("session too large for a cookie")
 
-var errLogin = fmt.Errorf("%w: login failed", sdd.ErrInvalid)
+var errLogin = fmt.Errorf("%w: login failed", skills.ErrInvalid)
 
 // registerOIDC mounts the /auth routes and puts the session in front of the
 // page authenticator when h.o.OIDC is set. Both POSTs need the CSRF token.
@@ -327,15 +327,15 @@ func registerOIDC(mux *http.ServeMux, h *handler) {
 }
 
 // choose stores the picked tenant; one the session's groups do not grant is
-// sdd.ErrForbidden and nothing is stored.
+// skills.ErrForbidden and nothing is stored.
 func (o *OIDC) choose(w http.ResponseWriter, r *http.Request) error {
 	s, err := o.session(r)
 	if err != nil {
 		return err
 	}
 	t := r.PostFormValue("tenant")
-	if !slices.Contains(o.c.Tenants(s.Groups), sdd.TenantID(t)) {
-		return fmt.Errorf("%w: tenant is not granted", sdd.ErrForbidden)
+	if !slices.Contains(o.c.Tenants(s.Groups), skills.TenantID(t)) {
+		return fmt.Errorf("%w: tenant is not granted", skills.ErrForbidden)
 	}
 	v, err := o.seal("tenant", tenantChoice{Subject: s.Subject, Tenant: t, Expiry: s.Expiry})
 	if err != nil {

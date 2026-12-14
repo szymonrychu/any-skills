@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/store"
-	"github.com/szymonrychu/any-sdd/internal/store/storetest"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/store"
+	"github.com/szymonrychu/any-skills/internal/store/storetest"
 )
 
 func open(t *testing.T, d config.Database) *store.Store {
@@ -28,11 +28,11 @@ func TestSQLite(t *testing.T) {
 	}, false)
 }
 
-// TestPostgres runs the suite on ANY_SDD_TEST_POSTGRES_URL (CI), each case on an emptied schema.
+// TestPostgres runs the suite on ANY_SKILLS_TEST_POSTGRES_URL (CI), each case on an emptied schema.
 func TestPostgres(t *testing.T) {
-	url := os.Getenv("ANY_SDD_TEST_POSTGRES_URL")
+	url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
 	if url == "" {
-		t.Skip("ANY_SDD_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
+		t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
 	}
 	storetest.Run(t, func(t *testing.T) *store.Store {
 		db, err := sql.Open("pgx", url)
@@ -92,9 +92,9 @@ func TestOpenSQLiteFromDataDirWithURLCharacters(t *testing.T) {
 // survives both hops unchanged (SQLite timestamps carry milliseconds, which
 // Postgres keeps exactly).
 func TestBackupMovesBetweenDialects(t *testing.T) {
-	url := os.Getenv("ANY_SDD_TEST_POSTGRES_URL")
+	url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
 	if url == "" {
-		t.Skip("ANY_SDD_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
+		t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
 	}
 	sqliteDB := func() *store.Store {
 		return open(t, config.Database{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "a.db")})
@@ -174,9 +174,9 @@ func TestBackupCoversEverySchemaColumn(t *testing.T) {
 			WHERE m.type = 'table' AND m.name NOT IN ('sqlite_sequence', 'goose_db_version')`)
 	})
 	t.Run("postgres", func(t *testing.T) {
-		url := os.Getenv("ANY_SDD_TEST_POSTGRES_URL")
+		url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
 		if url == "" {
-			t.Skip("ANY_SDD_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
+			t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; the Postgres suite runs in CI")
 		}
 		db, err := sql.Open("pgx", url)
 		if err != nil {

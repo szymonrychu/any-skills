@@ -42,7 +42,7 @@ jobs:
         image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: anysdd
+          POSTGRES_DB: anyskills
         ports:
           - 5432:5432
         options: >-
@@ -51,7 +51,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      ANY_SDD_TEST_POSTGRES_URL: postgres://postgres@localhost:5432/anysdd?sslmode=disable
+      ANY_SKILLS_TEST_POSTGRES_URL: postgres://postgres@localhost:5432/anyskills?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -72,7 +72,7 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-        run: go build -trimpath -o "dist/any-sdd-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/any-sdd
+        run: go build -trimpath -o "dist/any-skills-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/any-skills
 
   docs:
     runs-on: ubuntu-latest
@@ -116,7 +116,7 @@ jobs:
         run: |
           cd dist
           for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64 windows_amd64 windows_arm64; do
-            z=$(ls any-sdd_*_"$p".zip)
+            z=$(ls any-skills_*_"$p".zip)
             test -s "$z.sbom.json" || { echo "$z.sbom.json missing or empty" >&2; exit 1; }
           done
           cd ..
@@ -125,7 +125,7 @@ jobs:
         run: |
           for arch in amd64 arm64; do
             n=0
-            for ref in $(docker image ls --format '{{.Repository}}:{{.Tag}}' ghcr.io/szymonrychu/any-sdd); do
+            for ref in $(docker image ls --format '{{.Repository}}:{{.Tag}}' ghcr.io/szymonrychu/any-skills); do
               [ "$(docker image inspect --format '{{.Architecture}}' "$ref")" = "$arch" ] && n=$((n+1))
             done
             [ "$n" -gt 0 ] || { echo "no $arch image" >&2; exit 1; }
@@ -133,7 +133,7 @@ jobs:
       - name: Container smoke test
         run: |
           version=$(jq -r .version dist/metadata.json)
-          mise run smoke:image "ghcr.io/szymonrychu/any-sdd:${version}-amd64"
+          mise run smoke:image "ghcr.io/szymonrychu/any-skills:${version}-amd64"
       # The plain Docker block of the service quickstart, verbatim, with the
       # snapshot image standing in for the published latest tag.
       - name: Service quickstart with plain Docker
@@ -141,16 +141,16 @@ jobs:
           QUICKSTART_TAG: image
         run: |
           version=$(jq -r .version dist/metadata.json)
-          docker tag "ghcr.io/szymonrychu/any-sdd:${version}-amd64" ghcr.io/szymonrychu/any-sdd:latest
-          go build -o "$RUNNER_TEMP/any-sdd" ./cmd/any-sdd
-          trap '[ $? = 0 ] || docker logs any-sdd 2>&1 | tail -n 40; docker stop any-sdd >/dev/null 2>&1 || true' EXIT
-          scripts/docs-quickstart.sh "$RUNNER_TEMP/any-sdd" docs/quickstart/service.md
-      # examples/with-any-rag end to end: the snapshot any-sdd image next to the
+          docker tag "ghcr.io/szymonrychu/any-skills:${version}-amd64" ghcr.io/szymonrychu/any-skills:latest
+          go build -o "$RUNNER_TEMP/any-skills" ./cmd/any-skills
+          trap '[ $? = 0 ] || docker logs any-skills 2>&1 | tail -n 40; docker stop any-skills >/dev/null 2>&1 || true' EXIT
+          scripts/docs-quickstart.sh "$RUNNER_TEMP/any-skills" docs/quickstart/service.md
+      # examples/with-any-rag end to end: the snapshot any-skills image next to the
       # published any-rag, one spec pushed by the worker and found by search.
       - name: Compose smoke test with any-rag
         run: |
           version=$(jq -r .version dist/metadata.json)
-          ANY_SDD_IMAGE="ghcr.io/szymonrychu/any-sdd:${version}-amd64" mise run smoke:compose
+          ANY_SKILLS_IMAGE="ghcr.io/szymonrychu/any-skills:${version}-amd64" mise run smoke:compose
       # The release config relies on goreleaser dropping empty tags entries: no
       # floating tags must still succeed and must not render them.
       - name: Snapshot without floating tags
@@ -158,7 +158,7 @@ jobs:
           TAG_LATEST: "false"
           TAG_MINOR: "false"
         run: |
-          docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '/any-sdd:' | xargs -r docker image rm -f
+          docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '/any-skills:' | xargs -r docker image rm -f
           goreleaser release --snapshot --clean --skip=publish
           version=$(jq -r .version dist/metadata.json)
           docker image ls --format '{{.Repository}}:{{.Tag}}' | scripts/assert-snapshot-images.sh "$version"

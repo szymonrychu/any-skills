@@ -5,21 +5,21 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // decisionSvc records the input of AddDecision.
 type decisionSvc struct {
-	sdd.Service
-	got      sdd.DecisionInput
+	skills.Service
+	got      skills.DecisionInput
 	decideID int64
-	decide   sdd.DecideInput
+	decide   skills.DecideInput
 }
 
-func (d *decisionSvc) AddDecision(_ context.Context, _ sdd.Principal, _ string, in sdd.DecisionInput) (sdd.Decision, error) {
+func (d *decisionSvc) AddDecision(_ context.Context, _ skills.Principal, _ string, in skills.DecisionInput) (skills.Decision, error) {
 	d.got = in
-	return sdd.Decision{ID: 1}, nil
+	return skills.Decision{ID: 1}, nil
 }
 
 func TestDecisionAddPassesCard(t *testing.T) {
@@ -34,21 +34,21 @@ func TestDecisionAddPassesCard(t *testing.T) {
 	}
 }
 
-func (d *decisionSvc) Decide(_ context.Context, _ sdd.Principal, id int64, in sdd.DecideInput) (sdd.Decision, error) {
+func (d *decisionSvc) Decide(_ context.Context, _ skills.Principal, id int64, in skills.DecideInput) (skills.Decision, error) {
 	d.decideID, d.decide = id, in
-	return sdd.Decision{ID: id}, in.Validate()
+	return skills.Decision{ID: id}, in.Validate()
 }
 
 func TestDecisionDecideTakesChosenReplacedByOrWithdraw(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
 		code       int
-		check      func(sdd.DecideInput) bool
+		check      func(skills.DecideInput) bool
 	}{
-		{"chosen", `{"chosen":0,"note":"n"}`, http.StatusOK, func(in sdd.DecideInput) bool { return in.Chosen != nil && *in.Chosen == 0 && in.Note == "n" }},
-		{"replaced_by", `{"replaced_by":9}`, http.StatusOK, func(in sdd.DecideInput) bool { return in.Chosen == nil && in.ReplacedBy == 9 }},
-		{"withdraw", `{"withdraw":true}`, http.StatusOK, func(in sdd.DecideInput) bool { return in.Chosen == nil && in.Withdraw }},
-		{"no choice is refused, not option 0", `{"note":"x"}`, http.StatusBadRequest, func(in sdd.DecideInput) bool { return in.Chosen == nil }},
+		{"chosen", `{"chosen":0,"note":"n"}`, http.StatusOK, func(in skills.DecideInput) bool { return in.Chosen != nil && *in.Chosen == 0 && in.Note == "n" }},
+		{"replaced_by", `{"replaced_by":9}`, http.StatusOK, func(in skills.DecideInput) bool { return in.Chosen == nil && in.ReplacedBy == 9 }},
+		{"withdraw", `{"withdraw":true}`, http.StatusOK, func(in skills.DecideInput) bool { return in.Chosen == nil && in.Withdraw }},
+		{"no choice is refused, not option 0", `{"note":"x"}`, http.StatusBadRequest, func(in skills.DecideInput) bool { return in.Chosen == nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &decisionSvc{}

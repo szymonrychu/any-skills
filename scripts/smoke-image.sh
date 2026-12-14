@@ -5,7 +5,7 @@ set -euo pipefail
 
 image=${1:?usage: smoke-image.sh IMAGE}
 port=${PORT:-18080}
-name=any-sdd-smoke-$$
+name=any-skills-smoke-$$
 trap 'docker logs "$name" 2>&1 | tail -n 40 || true; docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
 # The image refuses a non-loopback bind without auth unless told otherwise;

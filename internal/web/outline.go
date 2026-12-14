@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // registerOutline adds the document view of a card tree and its publish form.
@@ -32,20 +32,20 @@ type docCard struct {
 }
 
 // flattenCards lists the tree depth first with the heading level of each card.
-func flattenCards(tree []sdd.OutlineNode, byID map[int64]sdd.Decision) []docCard {
+func flattenCards(tree []skills.OutlineNode, byID map[int64]skills.Decision) []docCard {
 	var out []docCard
-	sdd.WalkCards(tree, func(level int, n sdd.OutlineNode) {
+	skills.WalkCards(tree, func(level int, n skills.OutlineNode) {
 		out = append(out, docCard{ID: n.ID, Level: level, Title: n.Title, Parts: bodyParts(n.Body, byID)})
 	})
 	return out
 }
 
-func treeKey(r *http.Request) (sdd.CardKey, error) {
+func treeKey(r *http.Request) (skills.CardKey, error) {
 	kind, err := docKind(r)
-	return sdd.CardKey{Kind: kind, Topic: r.FormValue("topic")}, err
+	return skills.CardKey{Kind: kind, Topic: r.FormValue("topic")}, err
 }
 
-func (h *handler) outlineDoc(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) outlineDoc(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	key, err := treeKey(r)
 	if err != nil {
 		return err
@@ -60,10 +60,10 @@ func (h *handler) outlineDoc(p sdd.Principal, w http.ResponseWriter, r *http.Req
 		return err
 	}
 	// The latest impl_plan version prefills the header fields.
-	var ip sdd.ImplPlan
-	if key.Kind == sdd.DocImplPlan {
+	var ip skills.ImplPlan
+	if key.Kind == skills.DocImplPlan {
 		d, err := h.o.Service.GetDoc(r.Context(), p, spec, key.Kind, 0)
-		if err != nil && !errors.Is(err, sdd.ErrNotFound) {
+		if err != nil && !errors.Is(err, skills.ErrNotFound) {
 			return err
 		}
 		if d.ImplPlan != nil {
@@ -78,15 +78,15 @@ func (h *handler) outlineDoc(p sdd.Principal, w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-func (h *handler) outlinePublish(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) outlinePublish(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	kind, err := docKind(r)
 	if err != nil {
 		return err
 	}
-	key := sdd.CardKey{Kind: kind, Topic: r.PostFormValue("topic")}
-	var header *sdd.ImplPlan
-	if kind == sdd.DocImplPlan {
-		ip := sdd.ImplPlan{
+	key := skills.CardKey{Kind: kind, Topic: r.PostFormValue("topic")}
+	var header *skills.ImplPlan
+	if kind == skills.DocImplPlan {
+		ip := skills.ImplPlan{
 			Goal:         r.PostFormValue("goal"),
 			Architecture: r.PostFormValue("architecture"),
 			TechStack:    r.PostFormValue("tech_stack"),
@@ -112,7 +112,7 @@ func (h *handler) outlinePublish(p sdd.Principal, w http.ResponseWriter, r *http
 // (the trail and the active card's children) and "pass" when that path runs
 // past the card to a later sibling; Dim marks branches off the active one.
 type outCard struct {
-	sdd.Card
+	skills.Card
 	State, Line string
 	Dim         bool
 	Kids        []outCard
@@ -139,7 +139,7 @@ var outOps = []outOp{
 }
 
 // outlineQuery builds the query of an outline page link.
-func outlineQuery(key sdd.CardKey, card, zoom int) string {
+func outlineQuery(key skills.CardKey, card, zoom int) string {
 	q := url.Values{}
 	if key.Topic != "" {
 		q.Set("topic", key.Topic)
@@ -156,7 +156,7 @@ func outlineQuery(key sdd.CardKey, card, zoom int) string {
 	return "?" + q.Encode()
 }
 
-func findCard(nodes []sdd.OutlineNode, id int) *sdd.OutlineNode {
+func findCard(nodes []skills.OutlineNode, id int) *skills.OutlineNode {
 	for i := range nodes {
 		if nodes[i].ID == id {
 			return &nodes[i]
@@ -175,9 +175,9 @@ func intParam(r *http.Request, name string) int {
 
 // buildTree marks every card relative to the active one and returns the
 // tree, the active card and the depth of the deepest card (1 for a lone root).
-func buildTree(roots []sdd.OutlineNode, key sdd.CardKey, active, zoom int, byID map[int64]sdd.Decision) (tree []outCard, act *outCard, depth int) {
+func buildTree(roots []skills.OutlineNode, key skills.CardKey, active, zoom int, byID map[int64]skills.Decision) (tree []outCard, act *outCard, depth int) {
 	parent := map[int]int{}
-	sdd.WalkCards(roots, func(_ int, n sdd.OutlineNode) {
+	skills.WalkCards(roots, func(_ int, n skills.OutlineNode) {
 		for _, c := range n.Children {
 			parent[c.ID] = n.ID
 		}
@@ -195,8 +195,8 @@ func buildTree(roots []sdd.OutlineNode, key sdd.CardKey, active, zoom int, byID 
 	if parent[branch] == 0 {
 		branch = 0
 	}
-	var mark func(ns []sdd.OutlineNode, d int, dim bool) []outCard
-	mark = func(ns []sdd.OutlineNode, d int, dim bool) []outCard {
+	var mark func(ns []skills.OutlineNode, d int, dim bool) []outCard
+	mark = func(ns []skills.OutlineNode, d int, dim bool) []outCard {
 		if len(ns) > 0 {
 			depth = max(depth, d)
 		}
@@ -244,17 +244,17 @@ func buildTree(roots []sdd.OutlineNode, key sdd.CardKey, active, zoom int, byID 
 }
 
 // outlineKinds are the tabs of the editor header; research needs a topic.
-var outlineKinds = []sdd.DocKind{sdd.DocPlan, sdd.DocImplPlan, sdd.DocRetro}
+var outlineKinds = []skills.DocKind{skills.DocPlan, skills.DocImplPlan, skills.DocRetro}
 
 // outlineImport builds the tree from pasted markdown or from the latest
 // published document (from_document), then opens it.
-func (h *handler) outlineImport(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) outlineImport(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	key, err := treeKey(r)
 	if err != nil {
 		return err
 	}
 	spec := r.PathValue("spec")
-	in := sdd.OutlineImport{CardKey: key, Markdown: r.PostFormValue("markdown"), Title: r.PostFormValue("title"),
+	in := skills.OutlineImport{CardKey: key, Markdown: r.PostFormValue("markdown"), Title: r.PostFormValue("title"),
 		SplitLevel: intParam(r, "split_level"), FromDocument: r.PostFormValue("from_document") != ""}
 	if _, err := h.o.Service.ImportOutline(r.Context(), p, spec, in); err != nil {
 		return err
@@ -263,7 +263,7 @@ func (h *handler) outlineImport(p sdd.Principal, w http.ResponseWriter, r *http.
 	return nil
 }
 
-func (h *handler) outlinePage(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) outlinePage(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	key, err := treeKey(r)
 	if err != nil {
 		return err
@@ -280,7 +280,7 @@ func (h *handler) outlinePage(p sdd.Principal, w http.ResponseWriter, r *http.Re
 		if err != nil {
 			return err
 		}
-		hasDoc = slices.ContainsFunc(metas, func(m sdd.DocMeta) bool { return m.Topic == key.Topic })
+		hasDoc = slices.ContainsFunc(metas, func(m skills.DocMeta) bool { return m.Topic == key.Topic })
 	}
 	kinds := outlineKinds
 	if key.Kind.Custom() {
@@ -289,7 +289,7 @@ func (h *handler) outlinePage(p sdd.Principal, w http.ResponseWriter, r *http.Re
 	zoom := intParam(r, "zoom")
 	roots := tree
 	if z := findCard(tree, zoom); z != nil {
-		roots = []sdd.OutlineNode{*z}
+		roots = []skills.OutlineNode{*z}
 	} else {
 		zoom = 0
 	}

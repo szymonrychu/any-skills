@@ -8,11 +8,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/backup"
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/migrations"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/backup"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 // BackupReport describes a backup archive: its source database and the rows
@@ -27,18 +27,18 @@ type BackupReport struct {
 // role in the top-level access block and in every declared tenant, since a
 // backup spans every tenant. It reads config only, so a refused run never
 // opens (or creates) the database.
-func RequireAdmin(cfg *config.Config, tenant string) (sdd.Principal, error) {
-	e := &Engine{cfg: cfg, tenant: sdd.TenantID(tenant)}
+func RequireAdmin(cfg *config.Config, tenant string) (skills.Principal, error) {
+	e := &Engine{cfg: cfg, tenant: skills.TenantID(tenant)}
 	p := e.LocalPrincipal()
-	blocks := []sdd.Access{accessOf(cfg.Access)}
+	blocks := []skills.Access{accessOf(cfg.Access)}
 	for _, tc := range cfg.Tenancy.Tenants {
 		if !tc.Access.IsZero() {
 			blocks = append(blocks, accessOf(tc.Access))
 		}
 	}
 	for _, a := range blocks {
-		if !a.Allows(p, sdd.RoleAdmin) {
-			return p, fmt.Errorf("%w: a backup spans every tenant, so %s needs the admin role in access and in every tenant's own access block", sdd.ErrForbidden, p.Subject)
+		if !a.Allows(p, skills.RoleAdmin) {
+			return p, fmt.Errorf("%w: a backup spans every tenant, so %s needs the admin role in access and in every tenant's own access block", skills.ErrForbidden, p.Subject)
 		}
 	}
 	p.Admin = true
@@ -47,9 +47,9 @@ func RequireAdmin(cfg *config.Config, tenant string) (sdd.Principal, error) {
 
 // AdminExport writes every row of every tenant as a backup archive, spooling
 // table data in spoolDir ("" is os.TempDir).
-func (e *Engine) AdminExport(ctx context.Context, p sdd.Principal, w io.Writer, spoolDir string) (BackupReport, error) {
+func (e *Engine) AdminExport(ctx context.Context, p skills.Principal, w io.Writer, spoolDir string) (BackupReport, error) {
 	if !p.Admin {
-		return BackupReport{}, fmt.Errorf("%w: a backup needs an admin principal", sdd.ErrForbidden)
+		return BackupReport{}, fmt.Errorf("%w: a backup needs an admin principal", skills.ErrForbidden)
 	}
 	bw := backup.NewWriter(w, store.BackupTableNames(), backup.WithSpoolDir(spoolDir), backup.WithContext(ctx))
 	if err := e.st.ExportBackup(ctx, bw.Row); err != nil {
@@ -64,9 +64,9 @@ func (e *Engine) AdminExport(ctx context.Context, p sdd.Principal, w io.Writer, 
 
 // AdminImport restores an archive of either dialect written at this binary's
 // schema version, wiping every tenant first when replace is set.
-func (e *Engine) AdminImport(ctx context.Context, p sdd.Principal, r io.Reader, replace bool) (BackupReport, error) {
+func (e *Engine) AdminImport(ctx context.Context, p skills.Principal, r io.Reader, replace bool) (BackupReport, error) {
 	if !p.Admin {
-		return BackupReport{}, fmt.Errorf("%w: a backup needs an admin principal", sdd.ErrForbidden)
+		return BackupReport{}, fmt.Errorf("%w: a backup needs an admin principal", skills.ErrForbidden)
 	}
 	rd, err := backup.NewReader(ctx, r, backup.DefaultLimits)
 	if err != nil {
@@ -90,11 +90,11 @@ func (e *Engine) AdminImport(ctx context.Context, p sdd.Principal, r io.Reader, 
 	return report(m, m.Tables), nil
 }
 
-// invalidFormat maps an archive format error to sdd.ErrInvalid and leaves any
+// invalidFormat maps an archive format error to skills.ErrInvalid and leaves any
 // other error (read, cancellation) alone.
 func invalidFormat(err error) error {
 	if errors.Is(err, backup.ErrFormat) {
-		return fmt.Errorf("%w: %w", sdd.ErrInvalid, err)
+		return fmt.Errorf("%w: %w", skills.ErrInvalid, err)
 	}
 	return err
 }
@@ -109,7 +109,7 @@ func checkTables(m backup.Manifest) error {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		return fmt.Errorf("%w: backup tables %v differ from this binary's %v", sdd.ErrInvalid, got, want)
+		return fmt.Errorf("%w: backup tables %v differ from this binary's %v", skills.ErrInvalid, got, want)
 	}
 	return nil
 }
@@ -119,13 +119,13 @@ func checkTables(m backup.Manifest) error {
 func checkSchema(m backup.Manifest) error {
 	latest, err := migrations.Latest(migrations.Driver(m.Dialect))
 	if err != nil {
-		return fmt.Errorf("%w: backup dialect %q", sdd.ErrInvalid, m.Dialect)
+		return fmt.Errorf("%w: backup dialect %q", skills.ErrInvalid, m.Dialect)
 	}
 	switch {
 	case m.SchemaVersion > latest:
-		return fmt.Errorf("%w: backup schema %s %d is newer than this binary's %d; restore with a newer any-sdd", sdd.ErrInvalid, m.Dialect, m.SchemaVersion, latest)
+		return fmt.Errorf("%w: backup schema %s %d is newer than this binary's %d; restore with a newer any-skills", skills.ErrInvalid, m.Dialect, m.SchemaVersion, latest)
 	case m.SchemaVersion < latest:
-		return fmt.Errorf("%w: backup schema %s %d is older than this binary's %d; restore with the any-sdd that wrote it, then export again", sdd.ErrInvalid, m.Dialect, m.SchemaVersion, latest)
+		return fmt.Errorf("%w: backup schema %s %d is older than this binary's %d; restore with the any-skills that wrote it, then export again", skills.ErrInvalid, m.Dialect, m.SchemaVersion, latest)
 	}
 	return nil
 }

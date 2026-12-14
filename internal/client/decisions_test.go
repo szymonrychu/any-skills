@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/client"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/client"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func TestAddDecisionSendsCardOnlyWhenSet(t *testing.T) {
@@ -26,15 +26,15 @@ func TestAddDecisionSendsCardOnlyWhenSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := sdd.DecisionInput{Question: "Which?", Options: []string{"a", "b"}, Recommended: -1, Chosen: -1}
-	if _, err := c.AddDecision(context.Background(), sdd.Principal{}, "s", in); err != nil {
+	in := skills.DecisionInput{Question: "Which?", Options: []string{"a", "b"}, Recommended: -1, Chosen: -1}
+	if _, err := c.AddDecision(context.Background(), skills.Principal{}, "s", in); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(body, "card") {
 		t.Errorf("body without a card carries one: %s", body)
 	}
 	in.Card = 7
-	if _, err := c.AddDecision(context.Background(), sdd.Principal{}, "s", in); err != nil {
+	if _, err := c.AddDecision(context.Background(), skills.Principal{}, "s", in); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(body, `"card":7`) {
@@ -59,22 +59,22 @@ func TestDecideAndReplacesSendOnlySetFields(t *testing.T) {
 	one := 1
 	for _, tc := range []struct {
 		name string
-		in   sdd.DecideInput
+		in   skills.DecideInput
 		want string
 	}{
-		{"choose", sdd.DecideInput{Chosen: &one, Note: "n"}, `{"chosen":1,"note":"n"}`},
-		{"replace", sdd.DecideInput{ReplacedBy: 9}, `{"replaced_by":9}`},
-		{"withdraw", sdd.DecideInput{Withdraw: true}, `{"withdraw":true}`},
+		{"choose", skills.DecideInput{Chosen: &one, Note: "n"}, `{"chosen":1,"note":"n"}`},
+		{"replace", skills.DecideInput{ReplacedBy: 9}, `{"replaced_by":9}`},
+		{"withdraw", skills.DecideInput{Withdraw: true}, `{"withdraw":true}`},
 	} {
-		if _, err := c.Decide(ctx, sdd.Principal{}, 4, tc.in); err != nil {
+		if _, err := c.Decide(ctx, skills.Principal{}, 4, tc.in); err != nil {
 			t.Fatal(err)
 		}
 		if path != "/api/v1/decisions/4/decide" || strings.TrimSpace(body) != tc.want {
 			t.Errorf("%s: %s %s, want %s", tc.name, path, body, tc.want)
 		}
 	}
-	in := sdd.DecisionInput{Question: "Which?", Options: []string{"a", "b"}, Recommended: -1, Chosen: -1, Replaces: 11}
-	if _, err := c.AddDecision(ctx, sdd.Principal{}, "s", in); err != nil || !strings.Contains(body, `"replaces":11`) {
+	in := skills.DecisionInput{Question: "Which?", Options: []string{"a", "b"}, Recommended: -1, Chosen: -1, Replaces: 11}
+	if _, err := c.AddDecision(ctx, skills.Principal{}, "s", in); err != nil || !strings.Contains(body, `"replaces":11`) {
 		t.Errorf("replaces not sent: %v %s", err, body)
 	}
 }

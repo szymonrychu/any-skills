@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/login"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/login"
 )
 
 // WithBrowserOpener replaces how 'login' launches the browser (tests inject one).
@@ -57,7 +57,7 @@ func newLoginCmd(deps *rootDeps) *cobra.Command {
 		Use:   "login",
 		Short: "Sign in to the remote instance and cache the token",
 		Long: "Obtain a token for remote.url from the identity provider (auth.oidc.issuer, auth.oidc.client_id) and cache it, " +
-			"readable only by you, in the user config directory. The default is a loopback redirect with PKCE in your browser; --device uses the device authorization grant, which works over SSH and without a browser. For CI set ANY_SDD_REMOTE__TOKEN instead.",
+			"readable only by you, in the user config directory. The default is a loopback redirect with PKCE in your browser; --device uses the device authorization grant, which works over SSH and without a browser. For CI set ANY_SKILLS_REMOTE__TOKEN instead.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, cache, p, err := loginTarget(cmd)

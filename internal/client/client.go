@@ -1,4 +1,4 @@
-// Package client implements sdd.Service by calling a remote any-sdd instance
+// Package client implements skills.Service by calling a remote any-skills instance
 // over its /api/v1 HTTP API. The principal passed to every method is ignored:
 // the remote derives the real one from the bearer token, so the client never
 // decides authorization.
@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/login"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/login"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 const (
@@ -32,12 +32,12 @@ const (
 	headerTimeout  = 5 * time.Minute
 )
 
-// Service is an sdd.Service backed by a remote instance.
+// Service is an skills.Service backed by a remote instance.
 type Service struct {
 	base   string // base URL without a trailing slash
 	token  string
 	hc     *http.Client
-	tenant string // sent as sdd.TenantHeader; "" sends none
+	tenant string // sent as skills.TenantHeader; "" sends none
 }
 
 // Option customises New.
@@ -46,10 +46,10 @@ type Option func(*Service)
 // WithHTTPClient replaces the HTTP client (tests, custom transports).
 func WithHTTPClient(hc *http.Client) Option { return func(s *Service) { s.hc = hc } }
 
-// WithTenant returns a copy that sends tenant as sdd.TenantHeader on every
+// WithTenant returns a copy that sends tenant as skills.TenantHeader on every
 // request. It is a selection only: the remote validates it against the
 // tenants the token grants.
-func (s *Service) WithTenant(tenant string) sdd.Service {
+func (s *Service) WithTenant(tenant string) skills.Service {
 	c := *s
 	c.tenant = tenant
 	return &c
@@ -93,22 +93,22 @@ func defaultHTTPClient() *http.Client {
 
 // Open is how the CLI turns a configured remote.url into a service. The
 // returned principal is zero: the remote knows who the caller is.
-func Open(cfg *config.Config) (sdd.Service, sdd.Principal, error) {
+func Open(cfg *config.Config) (skills.Service, skills.Principal, error) {
 	token := cfg.Remote.Token
 	if token == "" {
 		var err error
 		if token, err = cachedToken(cfg); err != nil {
-			return nil, sdd.Principal{}, err
+			return nil, skills.Principal{}, err
 		}
 	}
 	s, err := New(cfg.Remote.URL, token)
 	if err != nil {
-		return nil, sdd.Principal{}, err
+		return nil, skills.Principal{}, err
 	}
-	return s, sdd.Principal{}, nil
+	return s, skills.Principal{}, nil
 }
 
-// cachedToken is the token 'any-sdd login' stored for remote.url, refreshed
+// cachedToken is the token 'any-skills login' stored for remote.url, refreshed
 // when it has expired; "" when none is cached.
 func cachedToken(cfg *config.Config) (string, error) {
 	c, err := login.DefaultCache()
@@ -120,27 +120,27 @@ func cachedToken(cfg *config.Config) (string, error) {
 	return login.Token(ctx, c, cfg.Remote.URL, login.Params{Issuer: cfg.Auth.OIDC.Issuer, ClientID: cfg.Auth.OIDC.ClientID})
 }
 
-// statusErr restores the sdd sentinel a status code stood for.
+// statusErr restores the skills sentinel a status code stood for.
 func statusErr(code int, msg string) error {
 	if msg == "" {
 		msg = http.StatusText(code)
 	}
 	switch code {
 	case http.StatusUnauthorized:
-		return &sdd.Unauthenticated{Reason: "the remote rejected the credentials (set remote.token or ANY_SDD_REMOTE__TOKEN)"}
+		return &skills.Unauthenticated{Reason: "the remote rejected the credentials (set remote.token or ANY_SKILLS_REMOTE__TOKEN)"}
 	case http.StatusForbidden:
-		return fmt.Errorf("%w: %s", sdd.ErrForbidden, msg)
+		return fmt.Errorf("%w: %s", skills.ErrForbidden, msg)
 	case http.StatusNotFound:
-		return fmt.Errorf("%w: %s", sdd.ErrNotFound, msg)
+		return fmt.Errorf("%w: %s", skills.ErrNotFound, msg)
 	case http.StatusConflict:
-		if msg == sdd.ErrExists.Error() {
-			return fmt.Errorf("%w: %s", sdd.ErrExists, msg)
+		if msg == skills.ErrExists.Error() {
+			return fmt.Errorf("%w: %s", skills.ErrExists, msg)
 		}
-		return fmt.Errorf("%w: %s", sdd.ErrConflict, msg)
+		return fmt.Errorf("%w: %s", skills.ErrConflict, msg)
 	case http.StatusBadRequest:
-		return fmt.Errorf("%w: %s", sdd.ErrInvalid, msg)
+		return fmt.Errorf("%w: %s", skills.ErrInvalid, msg)
 	case http.StatusNotImplemented:
-		return fmt.Errorf("%w: %s", sdd.ErrNotImplemented, msg)
+		return fmt.Errorf("%w: %s", skills.ErrNotImplemented, msg)
 	}
 	return fmt.Errorf("remote returned %d: %s", code, msg)
 }
@@ -171,7 +171,7 @@ func (s *Service) call(ctx context.Context, method, path string, q url.Values, i
 		req.Header.Set("Authorization", "Bearer "+s.token)
 	}
 	if s.tenant != "" {
-		req.Header.Set(sdd.TenantHeader, s.tenant)
+		req.Header.Set(skills.TenantHeader, s.tenant)
 	}
 	resp, err := s.hc.Do(req)
 	if err != nil {
@@ -193,11 +193,11 @@ func (s *Service) call(ctx context.Context, method, path string, q url.Values, i
 
 func specPath(spec string) string { return "/specs/" + url.PathEscape(spec) }
 
-func docPath(spec string, kind sdd.DocKind) string {
+func docPath(spec string, kind skills.DocKind) string {
 	return specPath(spec) + "/docs/" + url.PathEscape(string(kind))
 }
 
-func taskPath(id sdd.TaskID) string { return "/tasks/" + strconv.FormatInt(int64(id), 10) }
+func taskPath(id skills.TaskID) string { return "/tasks/" + strconv.FormatInt(int64(id), 10) }
 
 func setIf(q url.Values, k, v string) {
 	if v != "" {
@@ -211,18 +211,18 @@ func setN(q url.Values, k string, n int64) {
 	}
 }
 
-// Whoami implements sdd.Service; the answer is the remote's view of the caller.
-func (s *Service) Whoami(ctx context.Context, _ sdd.Principal) (p sdd.Principal, err error) {
+// Whoami implements skills.Service; the answer is the remote's view of the caller.
+func (s *Service) Whoami(ctx context.Context, _ skills.Principal) (p skills.Principal, err error) {
 	return p, s.call(ctx, http.MethodGet, "/whoami", nil, nil, &p)
 }
 
-// CreateSpec implements sdd.Service.
-func (s *Service) CreateSpec(ctx context.Context, _ sdd.Principal, in sdd.SpecInput) (v sdd.Spec, err error) {
+// CreateSpec implements skills.Service.
+func (s *Service) CreateSpec(ctx context.Context, _ skills.Principal, in skills.SpecInput) (v skills.Spec, err error) {
 	return v, s.call(ctx, http.MethodPost, "/specs", nil, in, &v)
 }
 
-// ListSpecs implements sdd.Service.
-func (s *Service) ListSpecs(ctx context.Context, _ sdd.Principal, f sdd.SpecFilter) (v []sdd.Spec, err error) {
+// ListSpecs implements skills.Service.
+func (s *Service) ListSpecs(ctx context.Context, _ skills.Principal, f skills.SpecFilter) (v []skills.Spec, err error) {
 	q := url.Values{}
 	setIf(q, "status", string(f.Status))
 	setIf(q, "label", f.Label)
@@ -230,66 +230,66 @@ func (s *Service) ListSpecs(ctx context.Context, _ sdd.Principal, f sdd.SpecFilt
 	return v, s.call(ctx, http.MethodGet, "/specs", q, nil, &v)
 }
 
-// GetSpec implements sdd.Service.
-func (s *Service) GetSpec(ctx context.Context, _ sdd.Principal, spec string) (v sdd.SpecView, err error) {
+// GetSpec implements skills.Service.
+func (s *Service) GetSpec(ctx context.Context, _ skills.Principal, spec string) (v skills.SpecView, err error) {
 	return v, s.call(ctx, http.MethodGet, specPath(spec), nil, nil, &v)
 }
 
-// UpdateSpec implements sdd.Service.
-func (s *Service) UpdateSpec(ctx context.Context, _ sdd.Principal, spec string, patch sdd.SpecPatch) (v sdd.Spec, err error) {
+// UpdateSpec implements skills.Service.
+func (s *Service) UpdateSpec(ctx context.Context, _ skills.Principal, spec string, patch skills.SpecPatch) (v skills.Spec, err error) {
 	return v, s.call(ctx, http.MethodPatch, specPath(spec), nil, patch, &v)
 }
 
-// PutDoc implements sdd.Service.
-func (s *Service) PutDoc(ctx context.Context, _ sdd.Principal, spec string, in sdd.DocInput) (v sdd.Document, err error) {
+// PutDoc implements skills.Service.
+func (s *Service) PutDoc(ctx context.Context, _ skills.Principal, spec string, in skills.DocInput) (v skills.Document, err error) {
 	return v, s.call(ctx, http.MethodPost, docPath(spec, in.Kind), nil, in, &v)
 }
 
-// GetDoc implements sdd.Service.
-func (s *Service) GetDoc(ctx context.Context, _ sdd.Principal, spec string, kind sdd.DocKind, version int) (v sdd.Document, err error) {
+// GetDoc implements skills.Service.
+func (s *Service) GetDoc(ctx context.Context, _ skills.Principal, spec string, kind skills.DocKind, version int) (v skills.Document, err error) {
 	q := url.Values{}
 	setN(q, "version", int64(version))
 	return v, s.call(ctx, http.MethodGet, docPath(spec, kind), q, nil, &v)
 }
 
-// ListDocs implements sdd.Service.
-func (s *Service) ListDocs(ctx context.Context, _ sdd.Principal, spec string, kind sdd.DocKind) (v []sdd.DocMeta, err error) {
+// ListDocs implements skills.Service.
+func (s *Service) ListDocs(ctx context.Context, _ skills.Principal, spec string, kind skills.DocKind) (v []skills.DocMeta, err error) {
 	return v, s.call(ctx, http.MethodGet, docPath(spec, kind)+"/versions", nil, nil, &v)
 }
 
-// Approve implements sdd.Service.
-func (s *Service) Approve(ctx context.Context, _ sdd.Principal, spec string, in sdd.ApprovalInput) (v sdd.Approval, err error) {
+// Approve implements skills.Service.
+func (s *Service) Approve(ctx context.Context, _ skills.Principal, spec string, in skills.ApprovalInput) (v skills.Approval, err error) {
 	return v, s.call(ctx, http.MethodPost, specPath(spec)+"/approvals", nil, in, &v)
 }
 
-// ListApprovals implements sdd.Service.
-func (s *Service) ListApprovals(ctx context.Context, _ sdd.Principal, spec string) (v []sdd.Approval, err error) {
+// ListApprovals implements skills.Service.
+func (s *Service) ListApprovals(ctx context.Context, _ skills.Principal, spec string) (v []skills.Approval, err error) {
 	return v, s.call(ctx, http.MethodGet, specPath(spec)+"/approvals", nil, nil, &v)
 }
 
-// CreateTask implements sdd.Service.
-func (s *Service) CreateTask(ctx context.Context, _ sdd.Principal, in sdd.TaskInput) (v sdd.Task, err error) {
+// CreateTask implements skills.Service.
+func (s *Service) CreateTask(ctx context.Context, _ skills.Principal, in skills.TaskInput) (v skills.Task, err error) {
 	return v, s.call(ctx, http.MethodPost, "/tasks", nil, in, &v)
 }
 
-// CreateTaskTree implements sdd.Service.
-func (s *Service) CreateTaskTree(ctx context.Context, _ sdd.Principal, spec string, partOf sdd.TaskID, nodes []sdd.TaskNode) (v []sdd.Task, err error) {
+// CreateTaskTree implements skills.Service.
+func (s *Service) CreateTaskTree(ctx context.Context, _ skills.Principal, spec string, partOf skills.TaskID, nodes []skills.TaskNode) (v []skills.Task, err error) {
 	in := map[string]any{"part_of": partOf, "nodes": nodes}
 	return v, s.call(ctx, http.MethodPost, specPath(spec)+"/tasks/tree", nil, in, &v)
 }
 
-// GetTask implements sdd.Service.
-func (s *Service) GetTask(ctx context.Context, _ sdd.Principal, id sdd.TaskID) (v sdd.Task, err error) {
+// GetTask implements skills.Service.
+func (s *Service) GetTask(ctx context.Context, _ skills.Principal, id skills.TaskID) (v skills.Task, err error) {
 	return v, s.call(ctx, http.MethodGet, taskPath(id), nil, nil, &v)
 }
 
-// UpdateTask implements sdd.Service.
-func (s *Service) UpdateTask(ctx context.Context, _ sdd.Principal, id sdd.TaskID, patch sdd.TaskPatch) (v sdd.Task, err error) {
+// UpdateTask implements skills.Service.
+func (s *Service) UpdateTask(ctx context.Context, _ skills.Principal, id skills.TaskID, patch skills.TaskPatch) (v skills.Task, err error) {
 	return v, s.call(ctx, http.MethodPatch, taskPath(id), nil, patch, &v)
 }
 
-// ListTasks implements sdd.Service.
-func (s *Service) ListTasks(ctx context.Context, _ sdd.Principal, f sdd.TaskFilter) (v []sdd.Task, err error) {
+// ListTasks implements skills.Service.
+func (s *Service) ListTasks(ctx context.Context, _ skills.Principal, f skills.TaskFilter) (v []skills.Task, err error) {
 	q := url.Values{}
 	setIf(q, "spec", f.Spec)
 	setIf(q, "status", string(f.Status))
@@ -301,19 +301,19 @@ func (s *Service) ListTasks(ctx context.Context, _ sdd.Principal, f sdd.TaskFilt
 	return v, s.call(ctx, http.MethodGet, "/tasks", q, nil, &v)
 }
 
-// AddEdge implements sdd.Service.
-func (s *Service) AddEdge(ctx context.Context, _ sdd.Principal, e sdd.Edge) (v sdd.Edge, err error) {
+// AddEdge implements skills.Service.
+func (s *Service) AddEdge(ctx context.Context, _ skills.Principal, e skills.Edge) (v skills.Edge, err error) {
 	return v, s.call(ctx, http.MethodPost, "/edges", nil, e, &v)
 }
 
-// RemoveEdge implements sdd.Service.
-func (s *Service) RemoveEdge(ctx context.Context, _ sdd.Principal, e sdd.Edge) error {
+// RemoveEdge implements skills.Service.
+func (s *Service) RemoveEdge(ctx context.Context, _ skills.Principal, e skills.Edge) error {
 	q := url.Values{"from": {e.From.String()}, "relation": {string(e.Relation)}, "to": {e.To.String()}}
 	return s.call(ctx, http.MethodDelete, "/edges", q, nil, nil)
 }
 
-// Graph implements sdd.Service.
-func (s *Service) Graph(ctx context.Context, _ sdd.Principal, spec string) (v sdd.Graph, err error) {
+// Graph implements skills.Service.
+func (s *Service) Graph(ctx context.Context, _ skills.Principal, spec string) (v skills.Graph, err error) {
 	return v, s.call(ctx, http.MethodGet, specPath(spec)+"/graph", nil, nil, &v)
 }
 
@@ -321,83 +321,83 @@ func cardsPath(spec string) string { return specPath(spec) + "/cards" }
 
 func cardPath(spec string, id int) string { return cardsPath(spec) + "/" + strconv.Itoa(id) }
 
-func outlinePath(spec string, kind sdd.DocKind) string {
+func outlinePath(spec string, kind skills.DocKind) string {
 	return specPath(spec) + "/outline/" + url.PathEscape(string(kind))
 }
 
-// AddCard implements sdd.Service.
-func (s *Service) AddCard(ctx context.Context, _ sdd.Principal, spec string, in sdd.CardInput) (v sdd.Card, err error) {
+// AddCard implements skills.Service.
+func (s *Service) AddCard(ctx context.Context, _ skills.Principal, spec string, in skills.CardInput) (v skills.Card, err error) {
 	return v, s.call(ctx, http.MethodPost, cardsPath(spec), nil, in, &v)
 }
 
-// UpdateCard implements sdd.Service.
-func (s *Service) UpdateCard(ctx context.Context, _ sdd.Principal, spec string, id int, patch sdd.CardPatch) (v sdd.Card, err error) {
+// UpdateCard implements skills.Service.
+func (s *Service) UpdateCard(ctx context.Context, _ skills.Principal, spec string, id int, patch skills.CardPatch) (v skills.Card, err error) {
 	return v, s.call(ctx, http.MethodPatch, cardPath(spec, id), nil, patch, &v)
 }
 
-// MoveCard implements sdd.Service.
-func (s *Service) MoveCard(ctx context.Context, _ sdd.Principal, spec string, id, parent, position int) (v sdd.Card, err error) {
+// MoveCard implements skills.Service.
+func (s *Service) MoveCard(ctx context.Context, _ skills.Principal, spec string, id, parent, position int) (v skills.Card, err error) {
 	in := map[string]int{"parent": parent, "position": position}
 	return v, s.call(ctx, http.MethodPost, cardPath(spec, id)+"/move", nil, in, &v)
 }
 
-// DeleteCard implements sdd.Service.
-func (s *Service) DeleteCard(ctx context.Context, _ sdd.Principal, spec string, id int) error {
+// DeleteCard implements skills.Service.
+func (s *Service) DeleteCard(ctx context.Context, _ skills.Principal, spec string, id int) error {
 	return s.call(ctx, http.MethodDelete, cardPath(spec, id), nil, nil, nil)
 }
 
-// SplitCard implements sdd.Service.
-func (s *Service) SplitCard(ctx context.Context, _ sdd.Principal, spec string, id, at int, title string) (v sdd.Card, err error) {
+// SplitCard implements skills.Service.
+func (s *Service) SplitCard(ctx context.Context, _ skills.Principal, spec string, id, at int, title string) (v skills.Card, err error) {
 	in := map[string]any{"at": at, "title": title}
 	return v, s.call(ctx, http.MethodPost, cardPath(spec, id)+"/split", nil, in, &v)
 }
 
-// JoinCard implements sdd.Service.
-func (s *Service) JoinCard(ctx context.Context, _ sdd.Principal, spec string, id int) (v sdd.Card, err error) {
+// JoinCard implements skills.Service.
+func (s *Service) JoinCard(ctx context.Context, _ skills.Principal, spec string, id int) (v skills.Card, err error) {
 	return v, s.call(ctx, http.MethodPost, cardPath(spec, id)+"/join", nil, nil, &v)
 }
 
-// ExplodeCard implements sdd.Service.
-func (s *Service) ExplodeCard(ctx context.Context, _ sdd.Principal, spec string, id, splitLevel int) (v []sdd.Card, err error) {
+// ExplodeCard implements skills.Service.
+func (s *Service) ExplodeCard(ctx context.Context, _ skills.Principal, spec string, id, splitLevel int) (v []skills.Card, err error) {
 	return v, s.call(ctx, http.MethodPost, cardPath(spec, id)+"/explode", nil, map[string]any{"split_level": splitLevel}, &v)
 }
 
-// AddCardTree implements sdd.Service.
-func (s *Service) AddCardTree(ctx context.Context, _ sdd.Principal, spec string, key sdd.CardKey, parent, position int, nodes []sdd.CardNode) (v []sdd.Card, err error) {
+// AddCardTree implements skills.Service.
+func (s *Service) AddCardTree(ctx context.Context, _ skills.Principal, spec string, key skills.CardKey, parent, position int, nodes []skills.CardNode) (v []skills.Card, err error) {
 	in := map[string]any{"kind": key.Kind, "topic": key.Topic, "parent": parent, "position": position, "nodes": nodes}
 	return v, s.call(ctx, http.MethodPost, cardsPath(spec)+"/tree", nil, in, &v)
 }
 
-// ImportOutline implements sdd.Service.
-func (s *Service) ImportOutline(ctx context.Context, _ sdd.Principal, spec string, in sdd.OutlineImport) (v []sdd.Card, err error) {
+// ImportOutline implements skills.Service.
+func (s *Service) ImportOutline(ctx context.Context, _ skills.Principal, spec string, in skills.OutlineImport) (v []skills.Card, err error) {
 	return v, s.call(ctx, http.MethodPost, outlinePath(spec, in.Kind)+"/import", nil, in, &v)
 }
 
-// Outline implements sdd.Service.
-func (s *Service) Outline(ctx context.Context, _ sdd.Principal, spec string, key sdd.CardKey) (v []sdd.OutlineNode, err error) {
+// Outline implements skills.Service.
+func (s *Service) Outline(ctx context.Context, _ skills.Principal, spec string, key skills.CardKey) (v []skills.OutlineNode, err error) {
 	q := url.Values{}
 	setIf(q, "topic", key.Topic)
 	return v, s.call(ctx, http.MethodGet, outlinePath(spec, key.Kind), q, nil, &v)
 }
 
-// PublishOutline implements sdd.Service.
-func (s *Service) PublishOutline(ctx context.Context, _ sdd.Principal, spec string, key sdd.CardKey, header *sdd.ImplPlan, note string) (v sdd.Document, err error) {
+// PublishOutline implements skills.Service.
+func (s *Service) PublishOutline(ctx context.Context, _ skills.Principal, spec string, key skills.CardKey, header *skills.ImplPlan, note string) (v skills.Document, err error) {
 	in := map[string]any{"topic": key.Topic, "impl_plan": header, "note": note}
 	return v, s.call(ctx, http.MethodPost, outlinePath(spec, key.Kind)+"/publish", nil, in, &v)
 }
 
-// AddComment implements sdd.Service.
-func (s *Service) AddComment(ctx context.Context, _ sdd.Principal, target, body string) (v sdd.Comment, err error) {
+// AddComment implements skills.Service.
+func (s *Service) AddComment(ctx context.Context, _ skills.Principal, target, body string) (v skills.Comment, err error) {
 	return v, s.call(ctx, http.MethodPost, "/comments", nil, map[string]any{"target": target, "body": body}, &v)
 }
 
-// ListComments implements sdd.Service.
-func (s *Service) ListComments(ctx context.Context, _ sdd.Principal, target string) (v []sdd.Comment, err error) {
+// ListComments implements skills.Service.
+func (s *Service) ListComments(ctx context.Context, _ skills.Principal, target string) (v []skills.Comment, err error) {
 	return v, s.call(ctx, http.MethodGet, "/comments", url.Values{"target": {target}}, nil, &v)
 }
 
-// AddDecision implements sdd.Service.
-func (s *Service) AddDecision(ctx context.Context, _ sdd.Principal, target string, in sdd.DecisionInput) (v sdd.Decision, err error) {
+// AddDecision implements skills.Service.
+func (s *Service) AddDecision(ctx context.Context, _ skills.Principal, target string, in skills.DecisionInput) (v skills.Decision, err error) {
 	body := map[string]any{"target": target, "question": in.Question, "options": in.Options,
 		"recommended": in.Recommended, "chosen": in.Chosen, "note": in.Note}
 	if in.Card != 0 { // an older server rejects unknown fields
@@ -409,14 +409,14 @@ func (s *Service) AddDecision(ctx context.Context, _ sdd.Principal, target strin
 	return v, s.call(ctx, http.MethodPost, "/decisions", nil, body, &v)
 }
 
-// Decide implements sdd.Service.
-func (s *Service) Decide(ctx context.Context, _ sdd.Principal, id int64, in sdd.DecideInput) (v sdd.Decision, err error) {
+// Decide implements skills.Service.
+func (s *Service) Decide(ctx context.Context, _ skills.Principal, id int64, in skills.DecideInput) (v skills.Decision, err error) {
 	path := "/decisions/" + strconv.FormatInt(id, 10) + "/decide"
 	return v, s.call(ctx, http.MethodPost, path, nil, in, &v)
 }
 
-// ListDecisions implements sdd.Service.
-func (s *Service) ListDecisions(ctx context.Context, _ sdd.Principal, f sdd.DecisionFilter) (v []sdd.Decision, err error) {
+// ListDecisions implements skills.Service.
+func (s *Service) ListDecisions(ctx context.Context, _ skills.Principal, f skills.DecisionFilter) (v []skills.Decision, err error) {
 	q := url.Values{"spec": {f.Spec}}
 	if f.Open != nil {
 		q.Set("open", strconv.FormatBool(*f.Open))
@@ -424,8 +424,8 @@ func (s *Service) ListDecisions(ctx context.Context, _ sdd.Principal, f sdd.Deci
 	return v, s.call(ctx, http.MethodGet, "/decisions", q, nil, &v)
 }
 
-// History implements sdd.Service.
-func (s *Service) History(ctx context.Context, _ sdd.Principal, f sdd.HistoryFilter) (v []sdd.Event, err error) {
+// History implements skills.Service.
+func (s *Service) History(ctx context.Context, _ skills.Principal, f skills.HistoryFilter) (v []skills.Event, err error) {
 	q := url.Values{}
 	setIf(q, "spec", f.Spec)
 	setN(q, "task", int64(f.Task))

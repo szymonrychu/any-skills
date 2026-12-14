@@ -9,36 +9,36 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 type graphService struct {
 	fakeService
-	hist sdd.HistoryFilter
+	hist skills.HistoryFilter
 }
 
-func (g *graphService) Graph(_ context.Context, _ sdd.Principal, spec string) (sdd.Graph, error) {
+func (g *graphService) Graph(_ context.Context, _ skills.Principal, spec string) (skills.Graph, error) {
 	if spec != "alpha" {
-		return sdd.Graph{}, sdd.ErrNotFound
+		return skills.Graph{}, skills.ErrNotFound
 	}
-	s, a, b, x := sdd.Ref{Type: sdd.NodeSpec, ID: 5}, sdd.Ref{Type: sdd.NodeTask, ID: 1}, sdd.Ref{Type: sdd.NodeTask, ID: 2}, sdd.Ref{Type: sdd.NodeSpec, ID: 9}
-	return sdd.Graph{
+	s, a, b, x := skills.Ref{Type: skills.NodeSpec, ID: 5}, skills.Ref{Type: skills.NodeTask, ID: 1}, skills.Ref{Type: skills.NodeTask, ID: 2}, skills.Ref{Type: skills.NodeSpec, ID: 9}
+	return skills.Graph{
 		Spec: "alpha",
-		Nodes: []sdd.Node{
+		Nodes: []skills.Node{
 			{Ref: s, Title: "Alpha", Status: "in_progress", Done: 1, Total: 1},
 			{Ref: a, Title: "build <it>", Status: "done", Done: 1, Total: 1},
 			{Ref: b, Title: "ship", Status: "todo", Blocked: true, Done: 0, Total: 0},
 			{Ref: x, Title: "other", Status: "review", External: true},
 		},
-		Edges:   []sdd.Edge{{From: b, Relation: sdd.RelPartOf, To: a}, {From: b, Relation: sdd.RelDependsOn, To: x}},
+		Edges:   []skills.Edge{{From: b, Relation: skills.RelPartOf, To: a}, {From: b, Relation: skills.RelDependsOn, To: x}},
 		Mermaid: "flowchart TD\n  T1 --> T2\n",
 	}, nil
 }
 
-func (g *graphService) History(_ context.Context, _ sdd.Principal, f sdd.HistoryFilter) ([]sdd.Event, error) {
+func (g *graphService) History(_ context.Context, _ skills.Principal, f skills.HistoryFilter) ([]skills.Event, error) {
 	g.hist = f
-	return []sdd.Event{{
-		Seq: 7, Spec: "alpha", Entity: sdd.Ref{Type: sdd.NodeTask, ID: 1}, Kind: sdd.EvTaskStatus, Actor: "ann",
+	return []skills.Event{{
+		Seq: 7, Spec: "alpha", Entity: skills.Ref{Type: skills.NodeTask, ID: 1}, Kind: skills.EvTaskStatus, Actor: "ann",
 		At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Detail: map[string]string{"to": "done"},
 	}}, nil
 }

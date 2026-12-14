@@ -10,40 +10,40 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/web"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/web"
 )
 
 type fakeService struct {
-	sdd.Service
-	filter sdd.SpecFilter
+	skills.Service
+	filter skills.SpecFilter
 }
 
-func (f *fakeService) ListSpecs(_ context.Context, _ sdd.Principal, flt sdd.SpecFilter) ([]sdd.Spec, error) {
+func (f *fakeService) ListSpecs(_ context.Context, _ skills.Principal, flt skills.SpecFilter) ([]skills.Spec, error) {
 	f.filter = flt
-	return []sdd.Spec{{ID: 1, Name: "alpha", Title: "Alpha <b>spec</b>", Status: sdd.SpecInProgress,
-		Progress: &sdd.Progress{Done: 1, Total: 4, Percent: 25}},
-		{ID: 2, Name: "bravo", Title: "B", Status: sdd.SpecDraft, Blocked: true},
-		{ID: 3, Name: "charlie", Title: "C", Status: sdd.SpecDone},
-		{ID: 4, Name: "delta", Title: "D", Status: sdd.SpecArchived, Blocked: true}}, nil
+	return []skills.Spec{{ID: 1, Name: "alpha", Title: "Alpha <b>spec</b>", Status: skills.SpecInProgress,
+		Progress: &skills.Progress{Done: 1, Total: 4, Percent: 25}},
+		{ID: 2, Name: "bravo", Title: "B", Status: skills.SpecDraft, Blocked: true},
+		{ID: 3, Name: "charlie", Title: "C", Status: skills.SpecDone},
+		{ID: 4, Name: "delta", Title: "D", Status: skills.SpecArchived, Blocked: true}}, nil
 }
 
-func (f *fakeService) GetSpec(_ context.Context, _ sdd.Principal, name string) (sdd.SpecView, error) {
+func (f *fakeService) GetSpec(_ context.Context, _ skills.Principal, name string) (skills.SpecView, error) {
 	if name != "alpha" {
-		return sdd.SpecView{}, sdd.ErrNotFound
+		return skills.SpecView{}, skills.ErrNotFound
 	}
-	return sdd.SpecView{
-		Spec:      sdd.Spec{ID: 1, Name: "alpha", Title: "Alpha <b>spec</b>", Status: sdd.SpecInProgress, Labels: []string{"core"}},
-		Docs:      []sdd.DocMeta{{Spec: "alpha", Kind: sdd.DocPlan, Version: 3, CreatedBy: "ann"}},
-		Progress:  sdd.Progress{Done: 1, Total: 4, Percent: 25, ByStatus: map[sdd.TaskStatus]int{sdd.TaskDone: 1, sdd.TaskTodo: 3}},
-		BlockedBy: []sdd.Ref{{Type: sdd.NodeSpec, ID: 9}},
-		Approval:  &sdd.Approval{Verdict: sdd.VerdictApprove, By: "bob", At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+	return skills.SpecView{
+		Spec:      skills.Spec{ID: 1, Name: "alpha", Title: "Alpha <b>spec</b>", Status: skills.SpecInProgress, Labels: []string{"core"}},
+		Docs:      []skills.DocMeta{{Spec: "alpha", Kind: skills.DocPlan, Version: 3, CreatedBy: "ann"}},
+		Progress:  skills.Progress{Done: 1, Total: 4, Percent: 25, ByStatus: map[skills.TaskStatus]int{skills.TaskDone: 1, skills.TaskTodo: 3}},
+		BlockedBy: []skills.Ref{{Type: skills.NodeSpec, ID: 9}},
+		Approval:  &skills.Approval{Verdict: skills.VerdictApprove, By: "bob", At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
 	}, nil
 }
 
 // start mounts the UI the way serve does: through api.Options.UI.
-func start(t *testing.T, svc sdd.Service, auth api.Authenticator) string {
+func start(t *testing.T, svc skills.Service, auth api.Authenticator) string {
 	t.Helper()
 	ui := web.New(web.Options{Service: svc, Auth: auth})
 	ts := httptest.NewServer(api.New(api.Options{Service: svc, Auth: auth, UI: ui}).Handler())
@@ -51,7 +51,7 @@ func start(t *testing.T, svc sdd.Service, auth api.Authenticator) string {
 	return ts.URL
 }
 
-func local() api.Authenticator { return api.Local(sdd.Principal{Subject: "me"}) }
+func local() api.Authenticator { return api.Local(skills.Principal{Subject: "me"}) }
 
 func get(t *testing.T, u string, hdr ...string) (*http.Response, string) {
 	t.Helper()
@@ -150,7 +150,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestUnauthenticatedPageIs401WithoutOIDC(t *testing.T) {
-	deny := func(*http.Request) (sdd.Principal, error) { return sdd.Principal{}, sdd.ErrUnauthenticated }
+	deny := func(*http.Request) (skills.Principal, error) { return skills.Principal{}, skills.ErrUnauthenticated }
 	base := start(t, &fakeService{}, deny)
 	for _, p := range []string{"/specs", "/specs/alpha"} {
 		if resp, _ := get(t, base+p); resp.StatusCode != http.StatusUnauthorized {
@@ -163,11 +163,11 @@ func TestUnauthenticatedPageIs401WithoutOIDC(t *testing.T) {
 }
 
 func TestUnauthenticated401CarriesWWWAuthenticate(t *testing.T) {
-	deny := func(*http.Request) (sdd.Principal, error) { return sdd.Principal{}, sdd.ErrUnauthenticated }
-	ui := web.New(web.Options{Service: &fakeService{}, Auth: deny, Resource: api.NewProtectedResource("https://sdd.example/", "https://idp.example")})
+	deny := func(*http.Request) (skills.Principal, error) { return skills.Principal{}, skills.ErrUnauthenticated }
+	ui := web.New(web.Options{Service: &fakeService{}, Auth: deny, Resource: api.NewProtectedResource("https://skills.example/", "https://idp.example")})
 	rec := httptest.NewRecorder()
 	ui.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/specs", nil))
-	want := `Bearer resource_metadata="https://sdd.example/.well-known/oauth-protected-resource", scope="openid profile offline_access"`
+	want := `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource", scope="openid profile offline_access"`
 	if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != want {
 		t.Errorf("%d %q", rec.Code, rec.Header().Get("WWW-Authenticate"))
 	}
@@ -183,7 +183,7 @@ func TestCSRFGuardOnPost(t *testing.T) {
 	_ = resp.Body.Close()
 	var tok string
 	for _, c := range resp.Cookies() {
-		if c.Name == "anysdd_csrf" {
+		if c.Name == "anyskills_csrf" {
 			tok = c.Value
 		}
 	}
@@ -194,7 +194,7 @@ func TestCSRFGuardOnPost(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/_test/post", strings.NewReader(url.Values{"csrf": {field}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if cookie != "" {
-			req.AddCookie(&http.Cookie{Name: "anysdd_csrf", Value: cookie})
+			req.AddCookie(&http.Cookie{Name: "anyskills_csrf", Value: cookie})
 		}
 		if site != "" {
 			req.Header.Set("Sec-Fetch-Site", site)

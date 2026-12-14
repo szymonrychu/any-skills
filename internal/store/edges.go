@@ -7,25 +7,25 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 const edgeSelect = `SELECT from_type, from_id, relation, to_type, to_id FROM edges WHERE tenant_id = ?`
 
 const edgeOrder = ` ORDER BY from_type, from_id, relation, to_type, to_id`
 
-func scanEdge(r scanner) (sdd.Edge, error) {
-	var e sdd.Edge
+func scanEdge(r scanner) (skills.Edge, error) {
+	var e skills.Edge
 	err := r.Scan(&e.From.Type, &e.From.ID, &e.Relation, &e.To.Type, &e.To.ID)
 	return e, err
 }
 
 // InsertEdge adds e. An edge closing a cycle among the tenant's edges of its
-// relation is sdd.ErrConflict; a duplicate is sdd.ErrExists and leaves tx usable. Endpoints are the
+// relation is skills.ErrConflict; a duplicate is skills.ErrExists and leaves tx usable. Endpoints are the
 // engine's to check. On Postgres, inserts of one tenant and relation take a
 // transaction advisory lock first, so two concurrent inserts cannot each miss
 // the other's half of a cycle under READ COMMITTED; SQLite has one writer.
-func (tx *Tx) InsertEdge(ctx context.Context, t sdd.TenantID, e sdd.Edge, by string) error {
+func (tx *Tx) InsertEdge(ctx context.Context, t skills.TenantID, e skills.Edge, by string) error {
 	if tx.pg {
 		if _, err := tx.exec(ctx, `SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))`, t, e.Relation); err != nil {
 			return err
@@ -35,8 +35,8 @@ func (tx *Tx) InsertEdge(ctx context.Context, t sdd.TenantID, e sdd.Edge, by str
 	if err != nil {
 		return err
 	}
-	if sdd.HasCycle(edges, e) {
-		return fmt.Errorf("%w: %s %s %s closes a cycle", sdd.ErrConflict, e.From, e.Relation, e.To)
+	if skills.HasCycle(edges, e) {
+		return fmt.Errorf("%w: %s %s %s closes a cycle", skills.ErrConflict, e.From, e.Relation, e.To)
 	}
 	// ON CONFLICT DO NOTHING keeps a Postgres transaction usable after a
 	// duplicate, so a caller ignoring ErrExists can go on in the same tx.
@@ -46,13 +46,13 @@ func (tx *Tx) InsertEdge(ctx context.Context, t sdd.TenantID, e sdd.Edge, by str
 		return err
 	}
 	if n == 0 {
-		return sdd.ErrExists
+		return skills.ErrExists
 	}
 	return nil
 }
 
 // DeleteEdge removes e; false when it does not exist.
-func (tx *Tx) DeleteEdge(ctx context.Context, t sdd.TenantID, e sdd.Edge) (bool, error) {
+func (tx *Tx) DeleteEdge(ctx context.Context, t skills.TenantID, e skills.Edge) (bool, error) {
 	n, err := tx.exec(ctx, `DELETE FROM edges WHERE tenant_id = ? AND from_type = ? AND from_id = ?
 		AND relation = ? AND to_type = ? AND to_id = ?`, t, e.From.Type, e.From.ID, e.Relation, e.To.Type, e.To.ID)
 	return n == 1, err
@@ -64,9 +64,9 @@ const refsPerQuery = 1000
 
 // EdgesTouching returns the edges whose from or to is one of refs, each once,
 // in edge order. Refs are queried in chunks of refsPerQuery.
-func (tx *Tx) EdgesTouching(ctx context.Context, t sdd.TenantID, refs []sdd.Ref) ([]sdd.Edge, error) {
-	var out []sdd.Edge
-	seen := map[sdd.Edge]bool{}
+func (tx *Tx) EdgesTouching(ctx context.Context, t skills.TenantID, refs []skills.Ref) ([]skills.Edge, error) {
+	var out []skills.Edge
+	seen := map[skills.Edge]bool{}
 	for chunk := range slices.Chunk(refs, refsPerQuery) {
 		from, fromArgs := refsIn("from", chunk)
 		to, toArgs := refsIn("to", chunk)
@@ -87,30 +87,30 @@ func (tx *Tx) EdgesTouching(ctx context.Context, t sdd.TenantID, refs []sdd.Ref)
 }
 
 // compareEdges orders edges like edgeOrder.
-func compareEdges(a, b sdd.Edge) int {
+func compareEdges(a, b skills.Edge) int {
 	return cmp.Or(cmp.Compare(a.From.Type, b.From.Type), cmp.Compare(a.From.ID, b.From.ID),
 		cmp.Compare(a.Relation, b.Relation), cmp.Compare(a.To.Type, b.To.Type), cmp.Compare(a.To.ID, b.To.ID))
 }
 
 // EdgesOf returns every edge of rel in the tenant.
-func (tx *Tx) EdgesOf(ctx context.Context, t sdd.TenantID, rel sdd.Relation) ([]sdd.Edge, error) {
+func (tx *Tx) EdgesOf(ctx context.Context, t skills.TenantID, rel skills.Relation) ([]skills.Edge, error) {
 	return collect(ctx, tx, scanEdge, edgeSelect+` AND relation = ?`+edgeOrder, t, rel)
 }
 
 // Statuses returns the status of each ref in the tenant; missing refs are absent.
-func (tx *Tx) Statuses(ctx context.Context, t sdd.TenantID, refs []sdd.Ref) (map[sdd.Ref]string, error) {
+func (tx *Tx) Statuses(ctx context.Context, t skills.TenantID, refs []skills.Ref) (map[skills.Ref]string, error) {
 	return tx.nodeColumn(ctx, t, refs, "status")
 }
 
 // Titles returns the title of each ref in the tenant; missing refs are absent.
-func (tx *Tx) Titles(ctx context.Context, t sdd.TenantID, refs []sdd.Ref) (map[sdd.Ref]string, error) {
+func (tx *Tx) Titles(ctx context.Context, t skills.TenantID, refs []skills.Ref) (map[skills.Ref]string, error) {
 	return tx.nodeColumn(ctx, t, refs, "title")
 }
 
-var nodeTables = map[sdd.NodeType]string{sdd.NodeSpec: "specs", sdd.NodeTask: "tasks"}
+var nodeTables = map[skills.NodeType]string{skills.NodeSpec: "specs", skills.NodeTask: "tasks"}
 
-func (tx *Tx) nodeColumn(ctx context.Context, t sdd.TenantID, refs []sdd.Ref, col string) (map[sdd.Ref]string, error) {
-	out := map[sdd.Ref]string{}
+func (tx *Tx) nodeColumn(ctx context.Context, t skills.TenantID, refs []skills.Ref, col string) (map[skills.Ref]string, error) {
+	out := map[skills.Ref]string{}
 	type kv struct {
 		id int64
 		v  string
@@ -128,7 +128,7 @@ func (tx *Tx) nodeColumn(ctx context.Context, t sdd.TenantID, refs []sdd.Ref, co
 				return nil, err
 			}
 			for _, x := range rows {
-				out[sdd.Ref{Type: typ, ID: x.id}] = x.v
+				out[skills.Ref{Type: typ, ID: x.id}] = x.v
 			}
 		}
 	}
@@ -136,8 +136,8 @@ func (tx *Tx) nodeColumn(ctx context.Context, t sdd.TenantID, refs []sdd.Ref, co
 }
 
 // idsByType groups the ids of refs by node type.
-func idsByType(refs []sdd.Ref) map[sdd.NodeType][]any {
-	out := map[sdd.NodeType][]any{}
+func idsByType(refs []skills.Ref) map[skills.NodeType][]any {
+	out := map[skills.NodeType][]any{}
 	for _, r := range refs {
 		out[r.Type] = append(out[r.Type], r.ID)
 	}
@@ -145,7 +145,7 @@ func idsByType(refs []sdd.Ref) map[sdd.NodeType][]any {
 }
 
 // refsIn is the condition "the <end>_type/<end>_id pair is one of refs" and its arguments.
-func refsIn(end string, refs []sdd.Ref) (string, []any) {
+func refsIn(end string, refs []skills.Ref) (string, []any) {
 	var conds []string
 	var args []any
 	for typ, ids := range idsByType(refs) {

@@ -6,15 +6,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // docRow is one document of the spec page: a kind (and research topic) with
 // its latest published version, if any.
 type docRow struct {
-	Kind  sdd.DocKind
+	Kind  skills.DocKind
 	Topic string
-	Meta  *sdd.DocMeta
+	Meta  *skills.DocMeta
 }
 
 // Query is the outline query of the row's tree.
@@ -27,9 +27,9 @@ func (d docRow) Query() string {
 
 // docRows lists plan, impl_plan and retro always, then every research topic
 // and custom kind that has a published version or a card tree.
-func docRows(v sdd.SpecView) []docRow {
-	rows := []docRow{{Kind: sdd.DocPlan}, {Kind: sdd.DocImplPlan}, {Kind: sdd.DocRetro}}
-	at := func(k sdd.CardKey) int {
+func docRows(v skills.SpecView) []docRow {
+	rows := []docRow{{Kind: skills.DocPlan}, {Kind: skills.DocImplPlan}, {Kind: skills.DocRetro}}
+	at := func(k skills.CardKey) int {
 		i := slices.IndexFunc(rows, func(d docRow) bool { return d.Kind == k.Kind && d.Topic == k.Topic })
 		if i < 0 {
 			rows = append(rows, docRow{Kind: k.Kind, Topic: k.Topic})
@@ -38,7 +38,7 @@ func docRows(v sdd.SpecView) []docRow {
 		return i
 	}
 	for i := range v.Docs {
-		rows[at(sdd.CardKey{Kind: v.Docs[i].Kind, Topic: v.Docs[i].Topic})].Meta = &v.Docs[i]
+		rows[at(skills.CardKey{Kind: v.Docs[i].Kind, Topic: v.Docs[i].Topic})].Meta = &v.Docs[i]
 	}
 	for _, k := range v.Trees {
 		at(k)
@@ -47,7 +47,7 @@ func docRows(v sdd.SpecView) []docRow {
 	rest := rows[3:]
 	slices.SortStableFunc(rest, func(a, b docRow) int {
 		// research first, then custom kinds by name, then topic
-		ra, rb := a.Kind == sdd.DocResearch, b.Kind == sdd.DocResearch
+		ra, rb := a.Kind == skills.DocResearch, b.Kind == skills.DocResearch
 		switch {
 		case ra != rb && ra:
 			return -1
@@ -61,10 +61,10 @@ func docRows(v sdd.SpecView) []docRow {
 
 // newDocument opens the card editor of the kind (and topic) named in the
 // spec page's "new document" form; the editor starts an empty tree.
-func (h *handler) newDocument(_ sdd.Principal, w http.ResponseWriter, r *http.Request) error {
-	k := sdd.DocKind(strings.TrimSpace(r.FormValue("kind")))
+func (h *handler) newDocument(_ skills.Principal, w http.ResponseWriter, r *http.Request) error {
+	k := skills.DocKind(strings.TrimSpace(r.FormValue("kind")))
 	topic := strings.TrimSpace(r.FormValue("topic"))
-	if err := (sdd.CardKey{Kind: k, Topic: topic}).Validate(); err != nil {
+	if err := (skills.CardKey{Kind: k, Topic: topic}).Validate(); err != nil {
 		return err
 	}
 	q := ""

@@ -1,5 +1,5 @@
 version: 2
-project_name: any-sdd
+project_name: any-skills
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot"
@@ -11,9 +11,9 @@ before:
     - scripts/gen-notices.sh
 
 builds:
-  - id: any-sdd
-    main: ./cmd/any-sdd
-    binary: any-sdd
+  - id: any-skills
+    main: ./cmd/any-skills
+    binary: any-skills
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]
@@ -21,14 +21,14 @@ builds:
     flags: [-trimpath]
     ldflags:
       - -s -w
-      - -X github.com/szymonrychu/any-sdd/internal/version.Version={{ .Version }}
-      - -X github.com/szymonrychu/any-sdd/internal/version.Commit={{ .FullCommit }}
-      - -X github.com/szymonrychu/any-sdd/internal/version.Date={{ .CommitDate }}
+      - -X github.com/szymonrychu/any-skills/internal/version.Version={{ .Version }}
+      - -X github.com/szymonrychu/any-skills/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/szymonrychu/any-skills/internal/version.Date={{ .CommitDate }}
 
 archives:
-  - id: any-sdd
+  - id: any-skills
     formats: [zip]
-    name_template: "any-sdd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "any-skills_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - README.md
@@ -44,11 +44,11 @@ sboms:
 
 dockers_v2:
   - id: image
-    ids: [any-sdd]
+    ids: [any-skills]
     dockerfile: Dockerfile
     platforms: [linux/amd64, linux/arm64]
     images:
-      - ghcr.io/szymonrychu/any-sdd
+      - ghcr.io/szymonrychu/any-skills
     tags:
       - "{{ .Version }}"
       # The floating tags only move forward: TAG_MINOR / TAG_LATEST are set by
@@ -58,7 +58,7 @@ dockers_v2:
     # BuildKit SBOM attestation attached to the pushed image (not loadable locally).
     sbom: true
     labels:
-      org.opencontainers.image.source: "https://github.com/szymonrychu/any-sdd"
+      org.opencontainers.image.source: "https://github.com/szymonrychu/any-skills"
       org.opencontainers.image.licenses: Apache-2.0
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.version: "{{ .Version }}"
@@ -66,5 +66,5 @@ dockers_v2:
 release:
   github:
     owner: szymonrychu
-    name: any-sdd
+    name: any-skills
   prerelease: auto

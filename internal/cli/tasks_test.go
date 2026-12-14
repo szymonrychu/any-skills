@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func TestTaskFlowThroughCLI(t *testing.T) {
@@ -26,7 +26,7 @@ func TestTaskFlowThroughCLI(t *testing.T) {
 	if out := s.mustRun("task", "list", "--blocked"); out != "" {
 		t.Fatalf("blocked list after done %q", out)
 	}
-	var task sdd.Task
+	var task skills.Task
 	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "task", "get", "T-1")), &task); err != nil {
 		t.Fatal(err)
 	}
@@ -75,11 +75,11 @@ func TestHistoryAfterCursor(t *testing.T) {
 	s.mustRun("spec", "create", "alpha", "--title", "A")
 	s.mustRun("task", "create", "alpha", "--title", "one")
 	s.mustRun("task", "create", "alpha", "--title", "two")
-	var all []sdd.Event
+	var all []skills.Event
 	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "history", "--spec", "alpha")), &all); err != nil || len(all) < 3 {
 		t.Fatalf("history %v %v", all, err)
 	}
-	var rest []sdd.Event
+	var rest []skills.Event
 	after := all[0].Seq
 	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "history", "--after", strconv.FormatInt(after, 10), "--limit", "1")), &rest); err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // atoi parses a card id argument.
@@ -53,17 +53,17 @@ func addPlaceFlags(cmd *cobra.Command, parentHelp string) {
 }
 
 // cardKey builds the CardKey from a kind argument and --topic.
-func cardKey(cmd *cobra.Command, kindName string) (sdd.CardKey, error) {
+func cardKey(cmd *cobra.Command, kindName string) (skills.CardKey, error) {
 	kind, err := kindArg(kindName)
 	if err != nil {
-		return sdd.CardKey{}, err
+		return skills.CardKey{}, err
 	}
-	key := sdd.CardKey{Kind: kind}
+	key := skills.CardKey{Kind: kind}
 	key.Topic, _ = cmd.Flags().GetString("topic")
 	return key, nil
 }
 
-func cardLine(c sdd.Card, verb string) (result, error) {
+func cardLine(c skills.Card, verb string) (result, error) {
 	return line(c, "%s card %d %q\n", verb, c.ID, c.Title)
 }
 
@@ -83,11 +83,11 @@ func newCardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := sdd.CardInput{Kind: kind, Position: positionFlag(cmd), Body: body}
+			in := skills.CardInput{Kind: kind, Position: positionFlag(cmd), Body: body}
 			in.Topic, _ = cmd.Flags().GetString("topic")
 			in.Parent, _ = cmd.Flags().GetInt("parent")
 			in.Title, _ = cmd.Flags().GetString("title")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				c, err := svc.AddCard(ctx, p, args[0], in)
 				if err != nil {
 					return result{}, err
@@ -114,7 +114,7 @@ func newCardCmd() *cobra.Command {
 			if !cmd.Flags().Changed("title") && !cmd.Flags().Changed("body") && !cmd.Flags().Changed("file") {
 				return usagef("give at least one of --title, --body, --file")
 			}
-			var patch sdd.CardPatch
+			var patch skills.CardPatch
 			if cmd.Flags().Changed("title") {
 				t, _ := cmd.Flags().GetString("title")
 				patch.Title = &t
@@ -126,7 +126,7 @@ func newCardCmd() *cobra.Command {
 				}
 				patch.Body = &b
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				c, err := svc.UpdateCard(ctx, p, args[0], id, patch)
 				if err != nil {
 					return result{}, err
@@ -148,7 +148,7 @@ func newCardCmd() *cobra.Command {
 				return err
 			}
 			parent, _ := cmd.Flags().GetInt("parent")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				c, err := svc.MoveCard(ctx, p, args[0], id, parent, positionFlag(cmd))
 				if err != nil {
 					return result{}, err
@@ -169,7 +169,7 @@ func newCardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				if err := svc.DeleteCard(ctx, p, args[0], id); err != nil {
 					return result{}, err
 				}
@@ -189,7 +189,7 @@ func newCardCmd() *cobra.Command {
 			}
 			at, _ := cmd.Flags().GetInt("at")
 			title, _ := cmd.Flags().GetString("title")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				c, err := svc.SplitCard(ctx, p, args[0], id, at, title)
 				if err != nil {
 					return result{}, err
@@ -211,7 +211,7 @@ func newCardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				c, err := svc.JoinCard(ctx, p, args[0], id)
 				if err != nil {
 					return result{}, err
@@ -238,17 +238,17 @@ func newCardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var nodes []sdd.CardNode
+			var nodes []skills.CardNode
 			if err := json.Unmarshal(raw, &nodes); err != nil {
 				return usagef("--file: %v", err)
 			}
 			parent, _ := cmd.Flags().GetInt("parent")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				cs, err := svc.AddCardTree(ctx, p, args[0], key, parent, positionFlag(cmd), nodes)
 				if err != nil {
 					return result{}, err
 				}
-				return rows(cs, func(c sdd.Card) []any { return []any{c.ID, c.Parent, c.Title} }), nil
+				return rows(cs, func(c skills.Card) []any { return []any{c.ID, c.Parent, c.Title} }), nil
 			})
 		},
 	}

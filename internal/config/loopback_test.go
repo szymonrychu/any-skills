@@ -3,7 +3,7 @@ package config_test
 import (
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
+	"github.com/szymonrychu/any-skills/internal/config"
 )
 
 func TestLoopback(t *testing.T) {

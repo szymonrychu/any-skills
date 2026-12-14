@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/migrations"
 )
 
 func writeYAML(t *testing.T, body string) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "any-sdd.yaml")
+	p := filepath.Join(t.TempDir(), "any-skills.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -22,9 +22,9 @@ func writeYAML(t *testing.T, body string) string {
 
 func TestEnvOverridesFileAndFlagsOverrideEnv(t *testing.T) {
 	path := writeYAML(t, "log:\n  level: warn\n  format: json\nrag:\n  collection: docs\n")
-	t.Setenv("ANY_SDD_LOG__LEVEL", "error")
-	t.Setenv("ANY_SDD_LOG__FORMAT", "text")
-	t.Setenv("ANY_SDD_RAG__INTERVAL", "45s")
+	t.Setenv("ANY_SKILLS_LOG__LEVEL", "error")
+	t.Setenv("ANY_SKILLS_LOG__FORMAT", "text")
+	t.Setenv("ANY_SKILLS_RAG__INTERVAL", "45s")
 	flags := map[string]string{"log-format": "json"}
 
 	cfg, _, err := config.Load(config.Options{Path: path, Flags: flags})
@@ -49,14 +49,14 @@ func TestEnvOverridesFileAndFlagsOverrideEnv(t *testing.T) {
 }
 
 func TestVariablesExpandInYAMLStringsOnly(t *testing.T) {
-	t.Setenv("SDD_TEST_TOKEN", "s3cret")
-	t.Setenv("SDD_TEST_EMPTY", "")
+	t.Setenv("SKILLS_TEST_TOKEN", "s3cret")
+	t.Setenv("SKILLS_TEST_EMPTY", "")
 	path := writeYAML(t, `
 rag:
-  token: "${SDD_TEST_TOKEN}"
-  url: "${SDD_TEST_UNSET:-https://rag.example.com}"
+  token: "${SKILLS_TEST_TOKEN}"
+  url: "${SKILLS_TEST_UNSET:-https://rag.example.com}"
 ui:
-  session_key: "${SDD_TEST_EMPTY:-fallback}"
+  session_key: "${SKILLS_TEST_EMPTY:-fallback}"
 `)
 	cfg, _, err := config.Load(config.Options{Path: path})
 	if err != nil {
@@ -84,17 +84,17 @@ func TestUnknownKeyIsRejectedByName(t *testing.T) {
 }
 
 func TestUnknownEnvNameWarnsWithoutValue(t *testing.T) {
-	t.Setenv("ANY_SDD_LOG_LEVEL", "topsecretvalue")
-	t.Setenv("ANY_SDD_A_TYPO", "x")
-	t.Setenv("ANY_SDD_UI_SESSION_KEY", "also-secret")
-	t.Setenv("ANY_SDD_KEY_SRC", "src-secret")
-	path := writeYAML(t, "rag:\n  token: ${ANY_SDD_KEY_SRC}\n")
+	t.Setenv("ANY_SKILLS_LOG_LEVEL", "topsecretvalue")
+	t.Setenv("ANY_SKILLS_A_TYPO", "x")
+	t.Setenv("ANY_SKILLS_UI_SESSION_KEY", "also-secret")
+	t.Setenv("ANY_SKILLS_KEY_SRC", "src-secret")
+	path := writeYAML(t, "rag:\n  token: ${ANY_SKILLS_KEY_SRC}\n")
 
 	_, ignored, err := config.Load(config.Options{Path: path})
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if want := []string{"ANY_SDD_A_TYPO", "ANY_SDD_LOG_LEVEL"}; !slices.Equal(ignored, want) {
+	if want := []string{"ANY_SKILLS_A_TYPO", "ANY_SKILLS_LOG_LEVEL"}; !slices.Equal(ignored, want) {
 		t.Errorf("ignored = %v, want %v", ignored, want)
 	}
 }
@@ -102,7 +102,7 @@ func TestUnknownEnvNameWarnsWithoutValue(t *testing.T) {
 func TestDecodeErrorDoesNotEchoValue(t *testing.T) {
 	for name, val := range map[string]string{"string for duration": "SECRET", "number for duration": "7.31x"} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("ANY_SDD_RAG__INTERVAL", val)
+			t.Setenv("ANY_SKILLS_RAG__INTERVAL", val)
 			_, _, err := config.Load(config.Options{Path: writeYAML(t, "log:\n  level: warn\n")})
 			if err == nil {
 				t.Fatal("want a decode error")
@@ -126,7 +126,7 @@ func TestDataDirMovesDefaultDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if want := migrations.FileURI(filepath.Join(dir, "any-sdd.db")); cfg.Database.URL != want {
+	if want := migrations.FileURI(filepath.Join(dir, "any-skills.db")); cfg.Database.URL != want {
 		t.Errorf("database.url = %q, want %q", cfg.Database.URL, want)
 	}
 }

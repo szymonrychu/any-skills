@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/auth/authtest"
-	"github.com/szymonrychu/any-sdd/internal/cli"
-	"github.com/szymonrychu/any-sdd/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/auth/authtest"
+	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // startServe runs the real serve command with the extra config yaml and
@@ -117,7 +117,7 @@ func TestServeRefusesUnavailableRoles(t *testing.T) {
 
 func TestServeWithOIDCRequiresToken(t *testing.T) {
 	iss := authtest.New(t)
-	base := startServe(t, "server: {roles: [api, mcp], public_url: 'https://sdd.example.com'}\n"+
+	base := startServe(t, "server: {roles: [api, mcp], public_url: 'https://skills.example.com'}\n"+
 		"auth:\n  oidc: {issuer: '"+iss.URL+"', audience: "+authtest.Audience+"}\naccess: {readers: [readers]}\n")
 	if code, _ := get(t, base+"/api/v1/specs", ""); code != http.StatusUnauthorized {
 		t.Fatalf("no token: %d, want 401", code)
@@ -180,8 +180,8 @@ func TestSkillsInstallWritesFile(t *testing.T) {
 	s := newSession(t, "")
 	dir := t.TempDir()
 	s.mustRun("skills", "install", "--dir", dir)
-	b, err := os.ReadFile(filepath.Join(dir, "any-sdd", "SKILL.md"))
-	if err != nil || !strings.HasPrefix(string(b), "---\nname: any-sdd") {
+	b, err := os.ReadFile(filepath.Join(dir, "any-skills", "SKILL.md"))
+	if err != nil || !strings.HasPrefix(string(b), "---\nname: any-skills") {
 		t.Fatalf("skill file %q (%v)", b, err)
 	}
 	want := strings.TrimSpace(skills.Text())
@@ -212,7 +212,7 @@ func TestServeWorkerRolePushes(t *testing.T) {
 	// The settle window holds fresh events back for 10s.
 	select {
 	case p := <-got:
-		if p != "/api/v1/collections/sdd/documents" {
+		if p != "/api/v1/collections/skills/documents" {
 			t.Errorf("path %q", p)
 		}
 	case <-time.After(40 * time.Second):
@@ -221,7 +221,7 @@ func TestServeWorkerRolePushes(t *testing.T) {
 }
 
 func TestRagPushRefusedRemote(t *testing.T) {
-	s := newSession(t, "remote: {url: 'https://sdd.example.com'}\nrag: {url: 'https://rag.example.com'}\n")
+	s := newSession(t, "remote: {url: 'https://skills.example.com'}\nrag: {url: 'https://rag.example.com'}\n")
 	if _, err := s.run("rag", "push"); cli.ExitCode(err) != cli.ExitConfig {
 		t.Fatalf("exit %d (%v), want 78", cli.ExitCode(err), err)
 	}
@@ -256,8 +256,8 @@ func mcpInstructions(t *testing.T, url string) string {
 }
 
 func TestServeMCPInstructionsNameTheReviewAddress(t *testing.T) {
-	base := startServe(t, "server: {roles: [api, mcp, ui], public_url: \"https://sdd.example.com/\"}\n")
-	if got := mcpInstructions(t, base); !strings.Contains(got, "https://sdd.example.com/specs/<spec>/approvals") {
+	base := startServe(t, "server: {roles: [api, mcp, ui], public_url: \"https://skills.example.com/\"}\n")
+	if got := mcpInstructions(t, base); !strings.Contains(got, "https://skills.example.com/specs/<spec>/approvals") {
 		t.Errorf("instructions lack the review address:\n%s", got)
 	}
 	base = startServe(t, "server: {roles: [api, mcp, ui]}\n")

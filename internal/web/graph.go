@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // registerGraph adds the deliverable graph and the history timeline.
@@ -15,14 +15,14 @@ func registerGraph(page pageRegistrar) {
 	page("GET /history", (*handler).historyPage)
 }
 
-func (h *handler) graphPage(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) graphPage(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	spec := r.PathValue("spec")
 	g, err := h.o.Service.Graph(r.Context(), p, spec)
 	if err != nil {
 		return err
 	}
 	type row struct {
-		sdd.Node
+		skills.Node
 		URL string
 	}
 	rows := make([]row, 0, len(g.Nodes))
@@ -60,9 +60,9 @@ type graphEdge struct {
 
 // nodeURL links a task to its page and a spec to its page (by S-<id> when it
 // is another spec's node).
-func nodeURL(g sdd.Graph, n sdd.Node) string {
-	if n.Ref.Type == sdd.NodeTask {
-		return taskURL(sdd.TaskID(n.Ref.ID))
+func nodeURL(g skills.Graph, n skills.Node) string {
+	if n.Ref.Type == skills.NodeTask {
+		return taskURL(skills.TaskID(n.Ref.ID))
 	}
 	if !n.External {
 		return specURL(g.Spec)
@@ -73,22 +73,22 @@ func nodeURL(g sdd.Graph, n sdd.Node) string {
 // graphData is the JSON cytoscape draws: one node per graph node with its
 // status, rollup and open blockers, one edge per relation plus the derived
 // spec-to-task containment edges.
-func (h *handler) graphData(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) graphData(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	g, err := h.o.Service.Graph(r.Context(), p, r.PathValue("spec"))
 	if err != nil {
 		return err
 	}
-	status := map[sdd.Ref]string{}
-	parent := map[sdd.Ref]bool{}
+	status := map[skills.Ref]string{}
+	parent := map[skills.Ref]bool{}
 	for _, n := range g.Nodes {
 		status[n.Ref] = n.Status
 	}
 	for _, e := range g.Edges {
-		if e.Relation == sdd.RelPartOf {
+		if e.Relation == skills.RelPartOf {
 			parent[e.To] = true
 		}
 	}
-	blockedBy := sdd.BlockedBy(g.Edges, status)
+	blockedBy := skills.BlockedBy(g.Edges, status)
 	out := struct {
 		Nodes []graphNode `json:"nodes"`
 		Edges []graphEdge `json:"edges"`
@@ -97,7 +97,7 @@ func (h *handler) graphData(p sdd.Principal, w http.ResponseWriter, r *http.Requ
 		gn := graphNode{
 			ID: n.Ref.String(), Label: n.Ref.String() + " " + n.Title, Title: n.Title, Status: n.Status, Class: n.Status,
 			Kind: string(n.Kind), External: n.External, Done: n.Done, Total: n.Total, URL: nodeURL(g, n),
-			Parent: parent[n.Ref] || (n.Ref.Type == sdd.NodeSpec && !n.External),
+			Parent: parent[n.Ref] || (n.Ref.Type == skills.NodeSpec && !n.External),
 		}
 		for _, b := range blockedBy[n.Ref] {
 			gn.BlockedBy = append(gn.BlockedBy, b.String())
@@ -105,7 +105,7 @@ func (h *handler) graphData(p sdd.Principal, w http.ResponseWriter, r *http.Requ
 		if n.Blocked {
 			gn.Class += " blocked"
 		}
-		if n.Kind == sdd.KindBlocker {
+		if n.Kind == skills.KindBlocker {
 			gn.Class += " blocker"
 		}
 		if n.External {
@@ -113,30 +113,30 @@ func (h *handler) graphData(p sdd.Principal, w http.ResponseWriter, r *http.Requ
 		}
 		out.Nodes = append(out.Nodes, gn)
 	}
-	for _, e := range append(g.Edges, sdd.Contains(g)...) {
+	for _, e := range append(g.Edges, skills.Contains(g)...) {
 		out.Edges = append(out.Edges, graphEdge{
 			ID: e.From.String() + ">" + string(e.Relation) + ">" + e.To.String(), Source: e.From.String(), Target: e.To.String(), Label: string(e.Relation),
-			Open: e.Relation == sdd.RelDependsOn && !sdd.Satisfied(e.To.Type, status[e.To]),
+			Open: e.Relation == skills.RelDependsOn && !skills.Satisfied(e.To.Type, status[e.To]),
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	return json.NewEncoder(w).Encode(out)
 }
 
-func (h *handler) historyPage(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) historyPage(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
-	f := sdd.HistoryFilter{Spec: q.Get("spec"), Limit: 50}
+	f := skills.HistoryFilter{Spec: q.Get("spec"), Limit: 50}
 	if v := q.Get("task"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return sdd.ErrInvalid
+			return skills.ErrInvalid
 		}
-		f.Task = sdd.TaskID(n)
+		f.Task = skills.TaskID(n)
 	}
 	if v := q.Get("after"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return sdd.ErrInvalid
+			return skills.ErrInvalid
 		}
 		f.After = n
 	}

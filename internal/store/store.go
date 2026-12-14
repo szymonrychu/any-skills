@@ -30,8 +30,8 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/migrations"
 )
 
 const busyTimeout = 60 * time.Second
@@ -217,7 +217,7 @@ func isUnique(err error) bool {
 		errors.As(err, &pe) && pe.Code == "23505"
 }
 
-// notFound maps sql.ErrNoRows to want (an sdd sentinel) and passes others on.
+// notFound maps sql.ErrNoRows to want (an skills sentinel) and passes others on.
 func notFound(err, want error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return want

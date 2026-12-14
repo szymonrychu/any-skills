@@ -13,24 +13,24 @@ import (
 	"github.com/knadh/koanf/providers/structs"
 	"github.com/knadh/koanf/v2"
 
-	"github.com/szymonrychu/any-sdd/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/migrations"
 )
 
 const (
-	envPrefix = "ANY_SDD_"
-	envPath   = "ANY_SDD_CONFIG"
+	envPrefix = "ANY_SKILLS_"
+	envPath   = "ANY_SKILLS_CONFIG"
 	// envSessionKey is a documented non-key variable read as a ${VAR} source.
-	envSessionKey = "ANY_SDD_UI_SESSION_KEY"
+	envSessionKey = "ANY_SKILLS_UI_SESSION_KEY"
 	// TenantEnv names the variable that sets the local tenant; it is read by the CLI and is not a config key.
-	TenantEnv = "ANY_SDD_TENANT"
+	TenantEnv = "ANY_SKILLS_TENANT"
 	// envTestPostgres is read by tests only and is not a config key.
-	envTestPostgres = "ANY_SDD_TEST_POSTGRES_URL"
-	fileName        = "any-sdd.yaml"
+	envTestPostgres = "ANY_SKILLS_TEST_POSTGRES_URL"
+	fileName        = "any-skills.yaml"
 )
 
 // Options controls Load.
 type Options struct {
-	// Path is the explicit config file (--config, else ANY_SDD_CONFIG): the top-precedence layer over the discovered ones.
+	// Path is the explicit config file (--config, else ANY_SKILLS_CONFIG): the top-precedence layer over the discovered ones.
 	Path string
 	// Dir is the directory discovery starts from; empty means the working directory.
 	Dir string
@@ -50,7 +50,7 @@ var FlagKeys = map[string]string{
 }
 
 // Load merges defaults, the merged YAML layers, ENV and flags (later wins), decodes strictly and
-// validates. It also returns the sorted names of ANY_SDD_* ENV variables that were
+// validates. It also returns the sorted names of ANY_SKILLS_* ENV variables that were
 // ignored because they are not config keys (never their values); the caller reports them.
 func Load(opts Options) (*Config, []string, error) {
 	k := koanf.New(".")
@@ -116,7 +116,7 @@ func Load(opts Options) (*Config, []string, error) {
 		return nil, nil, fmt.Errorf("decode config%s: %w: unknown config key(s): %s", filesNote(files), ErrInvalid, strings.Join(unused, ", "))
 	}
 	if cfg.Database.Driver == "sqlite" && cfg.Database.URL == "" {
-		cfg.Database.URL = migrations.FileURI(filepath.Join(cfg.DataDir, "any-sdd.db"))
+		cfg.Database.URL = migrations.FileURI(filepath.Join(cfg.DataDir, "any-skills.db"))
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, nil, err
@@ -134,10 +134,10 @@ func UserDir() (string, error) {
 	return os.UserConfigDir()
 }
 
-// envOverrides turns ANY_SDD_A__B=v into a.b=v. Only names with a "__" nesting
-// separator are config keys. Other ANY_SDD_* names are not keys when they are
-// ANY_SDD_CONFIG, ANY_SDD_DIR, ANY_SDD_TENANT, ANY_SDD_UI_SESSION_KEY,
-// ANY_SDD_TEST_POSTGRES_URL or a ${VAR} source in the config file;
+// envOverrides turns ANY_SKILLS_A__B=v into a.b=v. Only names with a "__" nesting
+// separator are config keys. Other ANY_SKILLS_* names are not keys when they are
+// ANY_SKILLS_CONFIG, ANY_SKILLS_DIR, ANY_SKILLS_TENANT, ANY_SKILLS_UI_SESSION_KEY,
+// ANY_SKILLS_TEST_POSTGRES_URL or a ${VAR} source in the config file;
 // the rest are returned as ignored (sorted), so typos can be reported.
 func envOverrides(environ []string, sources map[string]bool) (map[string]any, []string) {
 	out := map[string]any{}

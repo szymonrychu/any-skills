@@ -7,27 +7,27 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // refArg parses an S-n or T-n argument; want restricts the node type when not empty.
-func refArg(s string, want sdd.NodeType) (sdd.Ref, error) {
-	r, err := sdd.ParseRef(s)
+func refArg(s string, want skills.NodeType) (skills.Ref, error) {
+	r, err := skills.ParseRef(s)
 	if err == nil && (want == "" || r.Type == want) {
 		return r, nil
 	}
-	if want == sdd.NodeTask {
-		return sdd.Ref{}, usagef("%q: want a task reference like T-1", s)
+	if want == skills.NodeTask {
+		return skills.Ref{}, usagef("%q: want a task reference like T-1", s)
 	}
-	return sdd.Ref{}, usagef("%q: want a reference like S-1 or T-1", s)
+	return skills.Ref{}, usagef("%q: want a reference like S-1 or T-1", s)
 }
 
-func taskArg(s string) (sdd.TaskID, error) {
-	r, err := refArg(s, sdd.NodeTask)
-	return sdd.TaskID(r.ID), err
+func taskArg(s string) (skills.TaskID, error) {
+	r, err := refArg(s, skills.NodeTask)
+	return skills.TaskID(r.ID), err
 }
 
-func taskRow(t sdd.Task) []any {
+func taskRow(t skills.Task) []any {
 	blocked := ""
 	if t.Blocked {
 		blocked = "blocked"
@@ -42,11 +42,11 @@ func newTaskCmd() *cobra.Command {
 		Short: "Create a task or blocker in a spec",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := sdd.TaskInput{Spec: args[0]}
+			in := skills.TaskInput{Spec: args[0]}
 			in.Title, _ = cmd.Flags().GetString("title")
 			in.Assignee, _ = cmd.Flags().GetString("assignee")
 			kind, _ := cmd.Flags().GetString("kind")
-			in.Kind = sdd.TaskKind(kind)
+			in.Kind = skills.TaskKind(kind)
 			if file, _ := cmd.Flags().GetString("body-file"); file != "" {
 				b, err := readInput(cmd, file)
 				if err != nil {
@@ -61,7 +61,7 @@ func newTaskCmd() *cobra.Command {
 				}
 				in.PartOf = id
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				t, err := svc.CreateTask(ctx, p, in)
 				if err != nil {
 					return result{}, err
@@ -86,7 +86,7 @@ func newTaskCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				t, err := svc.GetTask(ctx, p, id)
 				if err != nil {
 					return result{}, err
@@ -101,16 +101,16 @@ func newTaskCmd() *cobra.Command {
 		Short: "List tasks",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var f sdd.TaskFilter
+			var f skills.TaskFilter
 			f.Spec, _ = cmd.Flags().GetString("spec")
 			status, _ := cmd.Flags().GetString("status")
-			f.Status = sdd.TaskStatus(status)
+			f.Status = skills.TaskStatus(status)
 			f.Assignee, _ = cmd.Flags().GetString("assignee")
 			if cmd.Flags().Changed("blocked") {
 				b, _ := cmd.Flags().GetBool("blocked")
 				f.Blocked = &b
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				ts, err := svc.ListTasks(ctx, p, f)
 				if err != nil {
 					return result{}, err
@@ -133,7 +133,7 @@ func newTaskCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var patch sdd.TaskPatch
+			var patch skills.TaskPatch
 			fl := cmd.Flags()
 			if fl.Changed("title") {
 				v, _ := fl.GetString("title")
@@ -145,7 +145,7 @@ func newTaskCmd() *cobra.Command {
 			}
 			if fl.Changed("status") {
 				v, _ := fl.GetString("status")
-				st := sdd.TaskStatus(v)
+				st := skills.TaskStatus(v)
 				patch.Status = &st
 			}
 			if fl.Changed("body-file") {
@@ -157,7 +157,7 @@ func newTaskCmd() *cobra.Command {
 				body := string(b)
 				patch.Body = &body
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				t, err := svc.UpdateTask(ctx, p, id, patch)
 				if err != nil {
 					return result{}, err
@@ -177,7 +177,7 @@ func newTaskCmd() *cobra.Command {
 
 func newEdgeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "edge", Short: "Add or remove edges between specs and tasks"}
-	build := func(verb string, short string, do func(context.Context, sdd.Service, sdd.Principal, sdd.Edge) error) *cobra.Command {
+	build := func(verb string, short string, do func(context.Context, skills.Service, skills.Principal, skills.Edge) error) *cobra.Command {
 		return &cobra.Command{
 			Use:   verb + " <from> <relation> <to>",
 			Short: short,
@@ -191,8 +191,8 @@ func newEdgeCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				e := sdd.Edge{From: from, Relation: sdd.Relation(args[1]), To: to}
-				return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+				e := skills.Edge{From: from, Relation: skills.Relation(args[1]), To: to}
+				return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 					if err := do(ctx, svc, p, e); err != nil {
 						return result{}, err
 					}
@@ -202,12 +202,12 @@ func newEdgeCmd() *cobra.Command {
 		}
 	}
 	add := build("add", "Add an edge (part_of between tasks, depends_on between any nodes)",
-		func(ctx context.Context, svc sdd.Service, p sdd.Principal, e sdd.Edge) error {
+		func(ctx context.Context, svc skills.Service, p skills.Principal, e skills.Edge) error {
 			_, err := svc.AddEdge(ctx, p, e)
 			return err
 		})
 	rm := build("rm", "Remove an edge",
-		func(ctx context.Context, svc sdd.Service, p sdd.Principal, e sdd.Edge) error {
+		func(ctx context.Context, svc skills.Service, p skills.Principal, e skills.Edge) error {
 			return svc.RemoveEdge(ctx, p, e)
 		})
 	cmd.AddCommand(add, rm)
@@ -221,7 +221,7 @@ func newGraphCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mermaid, _ := cmd.Flags().GetBool("mermaid")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				g, err := svc.Graph(ctx, p, args[0])
 				if err != nil {
 					return result{}, err
@@ -251,7 +251,7 @@ func newHistoryCmd() *cobra.Command {
 		Short: "List history events in ascending order",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var f sdd.HistoryFilter
+			var f skills.HistoryFilter
 			f.Spec, _ = cmd.Flags().GetString("spec")
 			f.After, _ = cmd.Flags().GetInt64("after")
 			f.Limit, _ = cmd.Flags().GetInt("limit")
@@ -262,12 +262,12 @@ func newHistoryCmd() *cobra.Command {
 				}
 				f.Task = id
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				ev, err := svc.History(ctx, p, f)
 				if err != nil {
 					return result{}, err
 				}
-				return rows(ev, func(e sdd.Event) []any { return []any{e.Seq, e.Spec, e.Entity, e.Kind, e.Actor, e.Detail} }), nil
+				return rows(ev, func(e skills.Event) []any { return []any{e.Seq, e.Spec, e.Entity, e.Kind, e.Actor, e.Detail} }), nil
 			})
 		},
 	}

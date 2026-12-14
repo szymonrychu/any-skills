@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // Kind is the portable type of a backed-up column. JSON columns are TEXT in
@@ -207,7 +207,7 @@ func portable(k Kind, v any) (any, error) {
 // ImportBackup wipes every tenant's data and inserts the rows next yields
 // (io.EOF ends them, tables in restore order) in one transaction, then
 // restarts the identity counters. Unless replace, it first checks inside that
-// transaction that no tenant holds a spec and returns sdd.ErrExists
+// transaction that no tenant holds a spec and returns skills.ErrExists
 // otherwise, so check and wipe are atomic.
 func (s *Store) ImportBackup(ctx context.Context, replace bool, next func() (string, map[string]any, error)) error {
 	return s.Tx(ctx, func(tx *Tx) error {
@@ -225,7 +225,7 @@ func (s *Store) ImportBackup(ctx context.Context, replace bool, next func() (str
 				return err
 			}
 			if n > 0 {
-				return fmt.Errorf("the database holds specs; replace wipes every tenant first: %w", sdd.ErrExists)
+				return fmt.Errorf("the database holds specs; replace wipes every tenant first: %w", skills.ErrExists)
 			}
 		}
 		if err := tx.wipe(ctx, names); err != nil {
@@ -288,7 +288,7 @@ func (tx *Tx) importRows(ctx context.Context, next func() (string, map[string]an
 				pos++
 			}
 			if pos == len(BackupTables) {
-				return fmt.Errorf("import: table %q is unknown or out of order: %w", name, sdd.ErrInvalid)
+				return fmt.Errorf("import: table %q is unknown or out of order: %w", name, skills.ErrInvalid)
 			}
 			cur = &BackupTables[pos]
 			if stmt != nil {
@@ -300,7 +300,7 @@ func (tx *Tx) importRows(ctx context.Context, next func() (string, map[string]an
 		}
 		args, err := tx.insertArgs(*cur, row)
 		if err != nil {
-			return fmt.Errorf("import %s: %w: %w", name, sdd.ErrInvalid, err)
+			return fmt.Errorf("import %s: %w: %w", name, skills.ErrInvalid, err)
 		}
 		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return fmt.Errorf("import %s: %w", name, err)

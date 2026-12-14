@@ -3,7 +3,7 @@ package config
 import (
 	"path/filepath"
 
-	"github.com/szymonrychu/any-sdd/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/migrations"
 )
 
 // DatabaseFor is the store of one local tenant: with sqlite and a tenant, its own

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/szymonrychu/any-sdd/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/migrations"
 	_ "modernc.org/sqlite"
 )
 
@@ -31,13 +31,13 @@ func openSQLite(t *testing.T) *sql.DB {
 	return db
 }
 
-// openPostgres returns a database from ANY_SDD_TEST_POSTGRES_URL, emptied first.
+// openPostgres returns a database from ANY_SKILLS_TEST_POSTGRES_URL, emptied first.
 // CI provides it; without it the Postgres run is skipped.
 func openPostgres(t *testing.T) *sql.DB {
 	t.Helper()
-	url := os.Getenv("ANY_SDD_TEST_POSTGRES_URL")
+	url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
 	if url == "" {
-		t.Skip("ANY_SDD_TEST_POSTGRES_URL not set; Postgres migrations are proven in CI")
+		t.Skip("ANY_SKILLS_TEST_POSTGRES_URL not set; Postgres migrations are proven in CI")
 	}
 	db, err := sql.Open("pgx", url)
 	if err != nil {

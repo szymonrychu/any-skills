@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/auth"
-	"github.com/szymonrychu/any-sdd/internal/auth/authtest"
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/web"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/auth"
+	"github.com/szymonrychu/any-skills/internal/auth/authtest"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/web"
 )
 
 // testKey is a placeholder session key, not a secret.
@@ -33,17 +33,17 @@ var threeTenants = config.Tenancy{Tenants: []config.TenantConfig{
 type principalService struct {
 	fakeService
 	mu  sync.Mutex
-	got sdd.Principal
+	got skills.Principal
 }
 
-func (s *principalService) ListSpecs(ctx context.Context, p sdd.Principal, f sdd.SpecFilter) ([]sdd.Spec, error) {
+func (s *principalService) ListSpecs(ctx context.Context, p skills.Principal, f skills.SpecFilter) ([]skills.Spec, error) {
 	s.mu.Lock()
 	s.got = p
 	s.mu.Unlock()
 	return s.fakeService.ListSpecs(ctx, p, f)
 }
 
-func (s *principalService) principal() sdd.Principal {
+func (s *principalService) principal() skills.Principal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.got
@@ -76,7 +76,7 @@ func startLogin(t *testing.T, o loginOpt) *loginEnv {
 	iss := authtest.New(t)
 	iss.SetLogin(map[string]any{"sub": "alice", "groups": o.groups})
 	ctx := context.Background()
-	id := func(p sdd.Principal) sdd.Principal { return p }
+	id := func(p skills.Principal) skills.Principal { return p }
 	v, err := auth.New(ctx, config.Auth{OIDC: config.OIDC{Issuer: iss.URL, Audience: authtest.Audience}, Claims: config.Claims{Groups: "groups"}}, o.tenancy, id)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func startLogin(t *testing.T, o loginOpt) *loginEnv {
 		scheme = "https://"
 	}
 	login, err := web.NewOIDC(ctx, web.OIDCConfig{
-		Issuer: iss.URL, ClientID: "any-sdd-ui", RedirectURL: scheme + ts.Listener.Addr().String() + "/auth/callback",
+		Issuer: iss.URL, ClientID: "any-skills-ui", RedirectURL: scheme + ts.Listener.Addr().String() + "/auth/callback",
 		SessionKey: testKey, SigningAlgs: auth.SigningAlgs, Map: v.MapClaims, Select: v.Select, Tenants: v.Tenants, Resolve: id, Now: o.now,
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func (e *loginEnv) setCookie(name, value string) {
 
 func (e *loginEnv) pick(t *testing.T, tenant string) int {
 	t.Helper()
-	return e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anysdd_csrf")}, "tenant": {tenant}, "next": {"/specs"}}).StatusCode
+	return e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "tenant": {tenant}, "next": {"/specs"}}).StatusCode
 }
 
 func wantLoginRedirect(t *testing.T, name string, resp *http.Response) {
@@ -218,7 +218,7 @@ func TestLoginCallbackSetsSessionAndRedirects(t *testing.T) {
 	resp, _ = s.get(t, s.walkToCallback(t))
 	var session *http.Cookie
 	for _, c := range resp.Cookies() {
-		if c.Name == "anysdd_session" {
+		if c.Name == "anyskills_session" {
 			session = c
 		}
 	}
@@ -231,18 +231,18 @@ func TestTamperedOrExpiredSessionRedirectsToLogin(t *testing.T) {
 	clock := time.Now()
 	e := startLogin(t, loginOpt{now: func() time.Time { return clock }})
 	e.follow(t, e.base+"/specs")
-	good := e.cookie("anysdd_session")
+	good := e.cookie("anyskills_session")
 	e.get(t, e.base+"/auth/login") // a fresh login cookie, sealed for another purpose
 	b := []byte(good)
 	b[len(b)/2] ^= 1
 	for name, v := range map[string]string{
-		"flipped byte": string(b), "truncated": good[:len(good)/2], "garbage": "not-a-session", "login cookie": e.cookie("anysdd_login"),
+		"flipped byte": string(b), "truncated": good[:len(good)/2], "garbage": "not-a-session", "login cookie": e.cookie("anyskills_login"),
 	} {
-		e.setCookie("anysdd_session", v)
+		e.setCookie("anyskills_session", v)
 		resp, _ := e.get(t, e.base+"/specs")
 		wantLoginRedirect(t, name, resp)
 	}
-	e.setCookie("anysdd_session", good)
+	e.setCookie("anyskills_session", good)
 	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("restored session = %d", resp.StatusCode)
 	}
@@ -295,7 +295,7 @@ func TestSessionCookieTooLargeFailsLoudly(t *testing.T) {
 		t.Fatalf("oversized session = %d: %s", resp.StatusCode, body)
 	}
 	for _, c := range resp.Cookies() {
-		if c.Name == "anysdd_session" && c.Value != "" {
+		if c.Name == "anyskills_session" && c.Value != "" {
 			t.Errorf("oversized session cookie was set")
 		}
 	}
@@ -324,7 +324,7 @@ func TestTenantPickerWhenSeveralGrants(t *testing.T) {
 		t.Errorf("after pick = %d tenant %q: %s", resp.StatusCode, e.svc.principal().TenantID, body)
 	}
 	// The selection header wins over the stored choice.
-	e.get(t, e.base+"/specs", sdd.TenantHeader, "beta")
+	e.get(t, e.base+"/specs", skills.TenantHeader, "beta")
 	if got := e.svc.principal().TenantID; got != "beta" {
 		t.Errorf("tenant with header = %q, want beta", got)
 	}
@@ -345,7 +345,7 @@ func TestTenantCookieNotGrantedIsForbidden(t *testing.T) {
 	if code := e.pick(t, "gamma"); code != http.StatusForbidden {
 		t.Errorf("pick of a tenant that is not granted = %d, want 403", code)
 	}
-	e.setCookie("anysdd_tenant", wide.cookie("anysdd_tenant"))
+	e.setCookie("anyskills_tenant", wide.cookie("anyskills_tenant"))
 	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("stored choice that is not granted = %d, want 403", resp.StatusCode)
 	}
@@ -362,12 +362,12 @@ func TestLogoutClearsCookies(t *testing.T) {
 	if resp, _ := e.get(t, e.base+"/specs"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("session did not survive a rejected logout: %d", resp.StatusCode)
 	}
-	resp := e.post(t, "/auth/logout", url.Values{"csrf": {e.cookie("anysdd_csrf")}})
+	resp := e.post(t, "/auth/logout", url.Values{"csrf": {e.cookie("anyskills_csrf")}})
 	cleared := map[string]bool{}
 	for _, c := range resp.Cookies() {
 		cleared[c.Name] = c.MaxAge < 0
 	}
-	if resp.StatusCode != http.StatusSeeOther || !cleared["anysdd_session"] || !cleared["anysdd_tenant"] {
+	if resp.StatusCode != http.StatusSeeOther || !cleared["anyskills_session"] || !cleared["anyskills_tenant"] {
 		t.Errorf("logout = %d, cleared %v", resp.StatusCode, cleared)
 	}
 	resp, _ = e.get(t, e.base+"/specs")

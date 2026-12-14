@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func newSpecCmd() *cobra.Command {
@@ -20,8 +20,8 @@ func newSpecCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			title, _ := cmd.Flags().GetString("title")
 			labels, _ := cmd.Flags().GetStringArray("label")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
-				s, err := svc.CreateSpec(ctx, p, sdd.SpecInput{Name: args[0], Title: title, Labels: labels})
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
+				s, err := svc.CreateSpec(ctx, p, skills.SpecInput{Name: args[0], Title: title, Labels: labels})
 				if err != nil {
 					return result{}, err
 				}
@@ -40,12 +40,12 @@ func newSpecCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			status, _ := cmd.Flags().GetString("status")
 			label, _ := cmd.Flags().GetString("label")
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
-				ss, err := svc.ListSpecs(ctx, p, sdd.SpecFilter{Status: sdd.SpecStatus(status), Label: label})
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
+				ss, err := svc.ListSpecs(ctx, p, skills.SpecFilter{Status: skills.SpecStatus(status), Label: label})
 				if err != nil {
 					return result{}, err
 				}
-				return rows(ss, func(s sdd.Spec) []any { return []any{s.Ref(), s.Name, s.Status, s.Title} }), nil
+				return rows(ss, func(s skills.Spec) []any { return []any{s.Ref(), s.Name, s.Status, s.Title} }), nil
 			})
 		},
 	}
@@ -57,7 +57,7 @@ func newSpecCmd() *cobra.Command {
 		Short: "Show a spec: status, labels, documents, progress, blockers and last approval",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				v, err := svc.GetSpec(ctx, p, args[0])
 				if err != nil {
 					return result{}, err
@@ -72,7 +72,7 @@ func newSpecCmd() *cobra.Command {
 		Short: "Change a spec's title, labels or status",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var patch sdd.SpecPatch
+			var patch skills.SpecPatch
 			if cmd.Flags().Changed("title") {
 				t, _ := cmd.Flags().GetString("title")
 				patch.Title = &t
@@ -83,10 +83,10 @@ func newSpecCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("status") {
 				s, _ := cmd.Flags().GetString("status")
-				st := sdd.SpecStatus(s)
+				st := skills.SpecStatus(s)
 				patch.Status = &st
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				s, err := svc.UpdateSpec(ctx, p, args[0], patch)
 				if err != nil {
 					return result{}, err
@@ -103,7 +103,7 @@ func newSpecCmd() *cobra.Command {
 	return cmd
 }
 
-func writeSpecView(w io.Writer, v sdd.SpecView) error {
+func writeSpecView(w io.Writer, v skills.SpecView) error {
 	s := v.Spec
 	var docs []string
 	for _, d := range v.Docs {

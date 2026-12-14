@@ -12,19 +12,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/auth/authtest"
-	"github.com/szymonrychu/any-sdd/internal/login"
+	"github.com/szymonrychu/any-skills/internal/auth/authtest"
+	"github.com/szymonrychu/any-skills/internal/login"
 )
 
-const remote = "https://sdd.example.com"
+const remote = "https://skills.example.com"
 
 func params(iss *authtest.Issuer) login.Params {
-	return login.Params{Issuer: iss.URL, ClientID: "any-sdd-cli"}
+	return login.Params{Issuer: iss.URL, ClientID: "any-skills-cli"}
 }
 
 func newCache(t *testing.T) *login.Cache {
 	t.Helper()
-	return login.NewCache(filepath.Join(t.TempDir(), "any-sdd", "tokens.json"))
+	return login.NewCache(filepath.Join(t.TempDir(), "any-skills", "tokens.json"))
 }
 
 // follow plays the browser: it requests the authorization URL and follows the
@@ -100,7 +100,7 @@ func TestCacheFileIsPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("file modes carry no meaning on Windows")
 	}
-	path := filepath.Join(t.TempDir(), "any-sdd", "tokens.json")
+	path := filepath.Join(t.TempDir(), "any-skills", "tokens.json")
 	if err := login.NewCache(path).Save(remote, login.Entry{AccessToken: "a"}); err != nil {
 		t.Fatal(err)
 	}

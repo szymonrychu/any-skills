@@ -14,54 +14,54 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/szymonrychu/any-sdd/internal/mcpserver"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/mcpserver"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // fakeSvc embeds the interface: a test overrides only what it calls, any other
 // call panics.
 type fakeSvc struct {
-	sdd.Service
-	putDoc    func(spec string, in sdd.DocInput) (sdd.Document, error)
-	getSpec   func() (sdd.SpecView, error)
-	listSpecs func() ([]sdd.Spec, error)
-	graph     func() (sdd.Graph, error)
-	history   func() ([]sdd.Event, error)
+	skills.Service
+	putDoc    func(spec string, in skills.DocInput) (skills.Document, error)
+	getSpec   func() (skills.SpecView, error)
+	listSpecs func() ([]skills.Spec, error)
+	graph     func() (skills.Graph, error)
+	history   func() ([]skills.Event, error)
 }
 
-func (f fakeSvc) Graph(context.Context, sdd.Principal, string) (sdd.Graph, error) { return f.graph() }
+func (f fakeSvc) Graph(context.Context, skills.Principal, string) (skills.Graph, error) { return f.graph() }
 
-func (f fakeSvc) History(context.Context, sdd.Principal, sdd.HistoryFilter) ([]sdd.Event, error) {
+func (f fakeSvc) History(context.Context, skills.Principal, skills.HistoryFilter) ([]skills.Event, error) {
 	return f.history()
 }
 
-func (f fakeSvc) PutDoc(_ context.Context, _ sdd.Principal, spec string, in sdd.DocInput) (sdd.Document, error) {
+func (f fakeSvc) PutDoc(_ context.Context, _ skills.Principal, spec string, in skills.DocInput) (skills.Document, error) {
 	return f.putDoc(spec, in)
 }
 
-func (f fakeSvc) GetSpec(context.Context, sdd.Principal, string) (sdd.SpecView, error) {
+func (f fakeSvc) GetSpec(context.Context, skills.Principal, string) (skills.SpecView, error) {
 	return f.getSpec()
 }
 
-func (f fakeSvc) ListSpecs(context.Context, sdd.Principal, sdd.SpecFilter) ([]sdd.Spec, error) {
+func (f fakeSvc) ListSpecs(context.Context, skills.Principal, skills.SpecFilter) ([]skills.Spec, error) {
 	return f.listSpecs()
 }
 
 // cardSvc keeps the cards of one tree and records the publish call.
 type cardSvc struct {
-	sdd.Service
-	cards     []sdd.Card
-	pubKey    sdd.CardKey
-	pubHeader *sdd.ImplPlan
+	skills.Service
+	cards     []skills.Card
+	pubKey    skills.CardKey
+	pubHeader *skills.ImplPlan
 	pubNote   string
 }
 
-func (c *cardSvc) AddCardTree(_ context.Context, _ sdd.Principal, _ string, key sdd.CardKey, parent, _ int, nodes []sdd.CardNode) ([]sdd.Card, error) {
-	var added []sdd.Card
-	var walk func(parent int, ns []sdd.CardNode)
-	walk = func(parent int, ns []sdd.CardNode) {
+func (c *cardSvc) AddCardTree(_ context.Context, _ skills.Principal, _ string, key skills.CardKey, parent, _ int, nodes []skills.CardNode) ([]skills.Card, error) {
+	var added []skills.Card
+	var walk func(parent int, ns []skills.CardNode)
+	walk = func(parent int, ns []skills.CardNode) {
 		for i, n := range ns {
-			card := sdd.Card{ID: len(c.cards) + 1, Kind: key.Kind, Parent: parent, Position: i, Title: n.Title, Body: n.Body}
+			card := skills.Card{ID: len(c.cards) + 1, Kind: key.Kind, Parent: parent, Position: i, Title: n.Title, Body: n.Body}
 			c.cards = append(c.cards, card)
 			added = append(added, card)
 			walk(card.ID, n.Children)
@@ -71,13 +71,13 @@ func (c *cardSvc) AddCardTree(_ context.Context, _ sdd.Principal, _ string, key 
 	return added, nil
 }
 
-func (c *cardSvc) Outline(context.Context, sdd.Principal, string, sdd.CardKey) ([]sdd.OutlineNode, error) {
-	var build func(parent int) []sdd.OutlineNode
-	build = func(parent int) []sdd.OutlineNode {
-		var out []sdd.OutlineNode
+func (c *cardSvc) Outline(context.Context, skills.Principal, string, skills.CardKey) ([]skills.OutlineNode, error) {
+	var build func(parent int) []skills.OutlineNode
+	build = func(parent int) []skills.OutlineNode {
+		var out []skills.OutlineNode
 		for _, card := range c.cards {
 			if card.Parent == parent {
-				out = append(out, sdd.OutlineNode{Card: card, Children: build(card.ID)})
+				out = append(out, skills.OutlineNode{Card: card, Children: build(card.ID)})
 			}
 		}
 		return out
@@ -85,16 +85,16 @@ func (c *cardSvc) Outline(context.Context, sdd.Principal, string, sdd.CardKey) (
 	return build(0), nil
 }
 
-func (c *cardSvc) PublishOutline(_ context.Context, _ sdd.Principal, _ string, key sdd.CardKey, header *sdd.ImplPlan, note string) (sdd.Document, error) {
+func (c *cardSvc) PublishOutline(_ context.Context, _ skills.Principal, _ string, key skills.CardKey, header *skills.ImplPlan, note string) (skills.Document, error) {
 	c.pubKey, c.pubHeader, c.pubNote = key, header, note
-	return sdd.Document{Kind: key.Kind, Version: 1}, nil
+	return skills.Document{Kind: key.Kind, Version: 1}, nil
 }
 
-func connect(t *testing.T, svc sdd.Service) *mcp.ClientSession {
+func connect(t *testing.T, svc skills.Service) *mcp.ClientSession {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	srv := mcpserver.New(svc, mcpserver.Fixed(sdd.Principal{}), slog.New(slog.NewTextHandler(io.Discard, nil)), mcpserver.Options{})
+	srv := mcpserver.New(svc, mcpserver.Fixed(skills.Principal{}), slog.New(slog.NewTextHandler(io.Discard, nil)), mcpserver.Options{})
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
@@ -154,16 +154,16 @@ func TestToolErrorsArePublicMessages(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"not found", fmt.Errorf("%w: spec S-9 in tenant t1 (%s)", sdd.ErrNotFound, secret), "not found"},
-		{"forbidden", fmt.Errorf("%w: group %s", sdd.ErrForbidden, secret), "forbidden"},
-		{"unauthenticated", &sdd.Unauthenticated{Reason: secret}, "unauthenticated"},
-		{"conflict keeps its rule text", fmt.Errorf("%w: draft to done is not allowed", sdd.ErrConflict), "conflict: draft to done is not allowed"},
-		{"invalid keeps its rule text", fmt.Errorf("%w: title is required", sdd.ErrInvalid), "invalid input: title is required"},
+		{"not found", fmt.Errorf("%w: spec S-9 in tenant t1 (%s)", skills.ErrNotFound, secret), "not found"},
+		{"forbidden", fmt.Errorf("%w: group %s", skills.ErrForbidden, secret), "forbidden"},
+		{"unauthenticated", &skills.Unauthenticated{Reason: secret}, "unauthenticated"},
+		{"conflict keeps its rule text", fmt.Errorf("%w: draft to done is not allowed", skills.ErrConflict), "conflict: draft to done is not allowed"},
+		{"invalid keeps its rule text", fmt.Errorf("%w: title is required", skills.ErrInvalid), "invalid input: title is required"},
 		{"internal", errors.New(secret), "internal error"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cs := connect(t, fakeSvc{getSpec: func() (sdd.SpecView, error) { return sdd.SpecView{}, c.err }})
+			cs := connect(t, fakeSvc{getSpec: func() (skills.SpecView, error) { return skills.SpecView{}, c.err }})
 			res := call(t, cs, "spec_get", map[string]any{"spec": "S-9"})
 			if !res.IsError || len(res.Content) == 0 {
 				t.Fatalf("result = %+v, want a tool error", res)
@@ -182,17 +182,17 @@ func TestToolErrorsArePublicMessages(t *testing.T) {
 // Structured output is validated against the declared schema, so these fail
 // when the schema does not match the JSON the domain types encode to.
 func TestRefsAndNilMapsPassOutputValidation(t *testing.T) {
-	spec := sdd.Ref{Type: sdd.NodeSpec, ID: 3}
-	task := sdd.Ref{Type: sdd.NodeTask, ID: 7}
+	spec := skills.Ref{Type: skills.NodeSpec, ID: 3}
+	task := skills.Ref{Type: skills.NodeTask, ID: 7}
 	cs := connect(t, fakeSvc{
-		graph: func() (sdd.Graph, error) {
-			return sdd.Graph{Spec: "s", Nodes: []sdd.Node{{Ref: spec, Title: "s"}, {Ref: task, Title: "t"}},
-				Edges: []sdd.Edge{{From: task, Relation: sdd.RelDependsOn, To: spec}}}, nil
+		graph: func() (skills.Graph, error) {
+			return skills.Graph{Spec: "s", Nodes: []skills.Node{{Ref: spec, Title: "s"}, {Ref: task, Title: "t"}},
+				Edges: []skills.Edge{{From: task, Relation: skills.RelDependsOn, To: spec}}}, nil
 		},
-		history: func() ([]sdd.Event, error) {
-			return []sdd.Event{{Seq: 1, Spec: "s", Entity: task, Kind: "task_created"}}, nil
+		history: func() ([]skills.Event, error) {
+			return []skills.Event{{Seq: 1, Spec: "s", Entity: task, Kind: "task_created"}}, nil
 		},
-		getSpec: func() (sdd.SpecView, error) { return sdd.SpecView{Spec: sdd.Spec{Name: "s"}}, nil },
+		getSpec: func() (skills.SpecView, error) { return skills.SpecView{Spec: skills.Spec{Name: "s"}}, nil },
 	})
 	for tool, args := range map[string]map[string]any{
 		"graph":    {"spec": "s"},
@@ -212,8 +212,8 @@ func TestRefsAndNilMapsPassOutputValidation(t *testing.T) {
 }
 
 func TestMissingEntityIsNamed(t *testing.T) {
-	cs := connect(t, fakeSvc{getSpec: func() (sdd.SpecView, error) {
-		return sdd.SpecView{}, fmt.Errorf("lookup: %w", sdd.NotFound("spec %s", "nope"))
+	cs := connect(t, fakeSvc{getSpec: func() (skills.SpecView, error) {
+		return skills.SpecView{}, fmt.Errorf("lookup: %w", skills.NotFound("spec %s", "nope"))
 	}})
 	res := call(t, cs, "spec_get", map[string]any{"spec": "nope"})
 	if text := res.Content[0].(*mcp.TextContent).Text; !res.IsError || text != "not found: spec nope" {
@@ -244,10 +244,10 @@ func TestEnumArgumentsAreDeclaredAndChecked(t *testing.T) {
 
 func TestDocPutPassesImplPlanFields(t *testing.T) {
 	var gotSpec string
-	var got sdd.DocInput
-	cs := connect(t, fakeSvc{putDoc: func(spec string, in sdd.DocInput) (sdd.Document, error) {
+	var got skills.DocInput
+	cs := connect(t, fakeSvc{putDoc: func(spec string, in skills.DocInput) (skills.Document, error) {
 		gotSpec, got = spec, in
-		return sdd.Document{Body: in.Body}, nil
+		return skills.Document{Body: in.Body}, nil
 	}})
 	res := call(t, cs, "doc_put", map[string]any{
 		"spec": "S-3", "kind": "impl_plan", "body": "steps", "note": "first",
@@ -256,8 +256,8 @@ func TestDocPutPassesImplPlanFields(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("tool error: %v", res.Content[0].(*mcp.TextContent).Text)
 	}
-	want := sdd.DocInput{Kind: sdd.DocImplPlan, Body: "steps", Note: "first",
-		ImplPlan: &sdd.ImplPlan{Goal: "g", Architecture: "a", TechStack: "go", Constraints: []string{"c1"}, ReviewFocus: []string{"r1", "r2"}}}
+	want := skills.DocInput{Kind: skills.DocImplPlan, Body: "steps", Note: "first",
+		ImplPlan: &skills.ImplPlan{Goal: "g", Architecture: "a", TechStack: "go", Constraints: []string{"c1"}, ReviewFocus: []string{"r1", "r2"}}}
 	b1, _ := json.Marshal(got)
 	b2, _ := json.Marshal(want)
 	if gotSpec != "S-3" || string(b1) != string(b2) {
@@ -285,7 +285,7 @@ func TestBadReferenceIsInvalidInput(t *testing.T) {
 }
 
 func TestNilListsAreEmptyArrays(t *testing.T) {
-	cs := connect(t, fakeSvc{listSpecs: func() ([]sdd.Spec, error) { return nil, nil }})
+	cs := connect(t, fakeSvc{listSpecs: func() ([]skills.Spec, error) { return nil, nil }})
 	res := call(t, cs, "spec_list", nil)
 	if res.IsError {
 		t.Fatalf("tool error: %v", res.Content[0].(*mcp.TextContent).Text)
@@ -341,50 +341,50 @@ func TestCardTreeAddOutlinePublishRoundTrip(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("outline_publish: %v", res.Content[0].(*mcp.TextContent).Text)
 	}
-	if svc.pubKey.Kind != sdd.DocImplPlan || svc.pubNote != "v1" || svc.pubHeader == nil || svc.pubHeader.Goal != "g" {
+	if svc.pubKey.Kind != skills.DocImplPlan || svc.pubNote != "v1" || svc.pubHeader == nil || svc.pubHeader.Goal != "g" {
 		t.Fatalf("publish got key %+v header %+v note %q", svc.pubKey, svc.pubHeader, svc.pubNote)
 	}
 }
 
 // recSvc records the arguments each card service call receives.
 type recSvc struct {
-	sdd.Service
+	skills.Service
 	got string
 }
 
 func (r *recSvc) rec(format string, a ...any) { r.got = fmt.Sprintf(format, a...) }
 
-func (r *recSvc) AddCard(_ context.Context, _ sdd.Principal, spec string, in sdd.CardInput) (sdd.Card, error) {
+func (r *recSvc) AddCard(_ context.Context, _ skills.Principal, spec string, in skills.CardInput) (skills.Card, error) {
 	r.rec("%s %s %d %d %q %q", spec, in.Kind, in.Parent, in.Position, in.Title, in.Body)
-	return sdd.Card{}, nil
+	return skills.Card{}, nil
 }
 
-func (r *recSvc) UpdateCard(_ context.Context, _ sdd.Principal, spec string, id int, p sdd.CardPatch) (sdd.Card, error) {
+func (r *recSvc) UpdateCard(_ context.Context, _ skills.Principal, spec string, id int, p skills.CardPatch) (skills.Card, error) {
 	r.rec("%s %d title=%q body=%v", spec, id, *p.Title, p.Body)
-	return sdd.Card{}, nil
+	return skills.Card{}, nil
 }
 
-func (r *recSvc) MoveCard(_ context.Context, _ sdd.Principal, spec string, id, parent, pos int) (sdd.Card, error) {
+func (r *recSvc) MoveCard(_ context.Context, _ skills.Principal, spec string, id, parent, pos int) (skills.Card, error) {
 	r.rec("%s %d %d %d", spec, id, parent, pos)
-	return sdd.Card{}, nil
+	return skills.Card{}, nil
 }
 
-func (r *recSvc) DeleteCard(_ context.Context, _ sdd.Principal, spec string, id int) error {
+func (r *recSvc) DeleteCard(_ context.Context, _ skills.Principal, spec string, id int) error {
 	r.rec("%s %d", spec, id)
 	return nil
 }
 
-func (r *recSvc) SplitCard(_ context.Context, _ sdd.Principal, spec string, id, at int, title string) (sdd.Card, error) {
+func (r *recSvc) SplitCard(_ context.Context, _ skills.Principal, spec string, id, at int, title string) (skills.Card, error) {
 	r.rec("%s %d %d %q", spec, id, at, title)
-	return sdd.Card{}, nil
+	return skills.Card{}, nil
 }
 
-func (r *recSvc) JoinCard(_ context.Context, _ sdd.Principal, spec string, id int) (sdd.Card, error) {
+func (r *recSvc) JoinCard(_ context.Context, _ skills.Principal, spec string, id int) (skills.Card, error) {
 	r.rec("%s %d", spec, id)
-	return sdd.Card{}, nil
+	return skills.Card{}, nil
 }
 
-func (r *recSvc) ExplodeCard(_ context.Context, _ sdd.Principal, spec string, id, splitLevel int) ([]sdd.Card, error) {
+func (r *recSvc) ExplodeCard(_ context.Context, _ skills.Principal, spec string, id, splitLevel int) ([]skills.Card, error) {
 	r.rec("%s %d %d", spec, id, splitLevel)
 	return nil, nil
 }
@@ -418,14 +418,14 @@ func TestCardToolsBindArguments(t *testing.T) {
 }
 
 type importSvc struct {
-	sdd.Service
+	skills.Service
 	spec string
-	got  sdd.OutlineImport
+	got  skills.OutlineImport
 }
 
-func (i *importSvc) ImportOutline(_ context.Context, _ sdd.Principal, spec string, in sdd.OutlineImport) ([]sdd.Card, error) {
+func (i *importSvc) ImportOutline(_ context.Context, _ skills.Principal, spec string, in skills.OutlineImport) ([]skills.Card, error) {
 	i.spec, i.got = spec, in
-	return []sdd.Card{{ID: 7}, {ID: 8}, {ID: 9}}, nil
+	return []skills.Card{{ID: 7}, {ID: 8}, {ID: 9}}, nil
 }
 
 func TestOutlineImportForwardsAndTakesCustomKinds(t *testing.T) {
@@ -436,7 +436,7 @@ func TestOutlineImportForwardsAndTakesCustomKinds(t *testing.T) {
 		t.Fatal(res.Content[0].(*mcp.TextContent).Text)
 	}
 	raw, _ := json.Marshal(res.StructuredContent)
-	want := sdd.OutlineImport{CardKey: sdd.CardKey{Kind: "adr"}, Title: "T", SplitLevel: 2, Replace: true, FromDocument: true}
+	want := skills.OutlineImport{CardKey: skills.CardKey{Kind: "adr"}, Title: "T", SplitLevel: 2, Replace: true, FromDocument: true}
 	if string(raw) != `{"cards":3,"root":7}` || svc.spec != "s" || svc.got != want {
 		t.Errorf("output = %s, forwarded %q %+v", raw, svc.spec, svc.got)
 	}
@@ -447,17 +447,17 @@ func TestOutlineImportForwardsAndTakesCustomKinds(t *testing.T) {
 }
 
 type docSvc struct {
-	sdd.Service
+	skills.Service
 	gotVersion int
 }
 
-func (d *docSvc) ListDocs(context.Context, sdd.Principal, string, sdd.DocKind) ([]sdd.DocMeta, error) {
-	return []sdd.DocMeta{{Kind: sdd.DocResearch, Version: 3, Topic: "b"}, {Kind: sdd.DocResearch, Version: 2, Topic: "a"}}, nil
+func (d *docSvc) ListDocs(context.Context, skills.Principal, string, skills.DocKind) ([]skills.DocMeta, error) {
+	return []skills.DocMeta{{Kind: skills.DocResearch, Version: 3, Topic: "b"}, {Kind: skills.DocResearch, Version: 2, Topic: "a"}}, nil
 }
 
-func (d *docSvc) GetDoc(_ context.Context, _ sdd.Principal, _ string, kind sdd.DocKind, version int) (sdd.Document, error) {
+func (d *docSvc) GetDoc(_ context.Context, _ skills.Principal, _ string, kind skills.DocKind, version int) (skills.Document, error) {
 	d.gotVersion = version
-	return sdd.Document{DocMeta: sdd.DocMeta{Kind: kind, Version: version}}, nil
+	return skills.Document{DocMeta: skills.DocMeta{Kind: kind, Version: version}}, nil
 }
 
 func TestDocGetByResearchTopic(t *testing.T) {
@@ -472,11 +472,11 @@ func TestDocGetByResearchTopic(t *testing.T) {
 	}
 }
 
-type taskListSvc struct{ sdd.Service }
+type taskListSvc struct{ skills.Service }
 
-func (taskListSvc) ListTasks(context.Context, sdd.Principal, sdd.TaskFilter) ([]sdd.Task, error) {
-	parent := sdd.Ref{Type: sdd.NodeTask, ID: 1}
-	return []sdd.Task{{ID: 2, Title: "t", Body: "long body", PartOf: &parent, DependsOn: []sdd.Ref{{Type: sdd.NodeSpec, ID: 4}}}}, nil
+func (taskListSvc) ListTasks(context.Context, skills.Principal, skills.TaskFilter) ([]skills.Task, error) {
+	parent := skills.Ref{Type: skills.NodeTask, ID: 1}
+	return []skills.Task{{ID: 2, Title: "t", Body: "long body", PartOf: &parent, DependsOn: []skills.Ref{{Type: skills.NodeSpec, ID: 4}}}}, nil
 }
 
 func TestTaskListBriefDropsBodiesKeepsLinks(t *testing.T) {
@@ -489,18 +489,18 @@ func TestTaskListBriefDropsBodiesKeepsLinks(t *testing.T) {
 }
 
 type notesSvc struct {
-	sdd.Service
-	got sdd.DecisionInput
+	skills.Service
+	got skills.DecisionInput
 }
 
-func (n *notesSvc) AddDecision(_ context.Context, _ sdd.Principal, _ string, in sdd.DecisionInput) (sdd.Decision, error) {
+func (n *notesSvc) AddDecision(_ context.Context, _ skills.Principal, _ string, in skills.DecisionInput) (skills.Decision, error) {
 	n.got = in
-	task := sdd.Ref{Type: sdd.NodeTask, ID: 2}
-	return sdd.Decision{ID: 1, Spec: "s", Task: &task, Question: in.Question, Options: in.Options, Recommended: in.Recommended, Chosen: in.Chosen}, nil
+	task := skills.Ref{Type: skills.NodeTask, ID: 2}
+	return skills.Decision{ID: 1, Spec: "s", Task: &task, Question: in.Question, Options: in.Options, Recommended: in.Recommended, Chosen: in.Chosen}, nil
 }
 
-func (n *notesSvc) ListComments(context.Context, sdd.Principal, string) ([]sdd.Comment, error) {
-	return []sdd.Comment{{ID: 1, Spec: "s", Body: "on the spec"}}, nil
+func (n *notesSvc) ListComments(context.Context, skills.Principal, string) ([]skills.Comment, error) {
+	return []skills.Comment{{ID: 1, Spec: "s", Body: "on the spec"}}, nil
 }
 
 func TestDecisionAddDefaultsToOpenWithoutRecommendation(t *testing.T) {
@@ -529,20 +529,20 @@ func TestDecisionAddPassesCard(t *testing.T) {
 }
 
 type decideSvc struct {
-	sdd.Service
+	skills.Service
 	id  int64
-	got sdd.DecideInput
-	add sdd.DecisionInput
+	got skills.DecideInput
+	add skills.DecisionInput
 }
 
-func (d *decideSvc) Decide(_ context.Context, _ sdd.Principal, id int64, in sdd.DecideInput) (sdd.Decision, error) {
+func (d *decideSvc) Decide(_ context.Context, _ skills.Principal, id int64, in skills.DecideInput) (skills.Decision, error) {
 	d.id, d.got = id, in
-	return sdd.Decision{ID: id}, nil
+	return skills.Decision{ID: id}, nil
 }
 
-func (d *decideSvc) AddDecision(_ context.Context, _ sdd.Principal, _ string, in sdd.DecisionInput) (sdd.Decision, error) {
+func (d *decideSvc) AddDecision(_ context.Context, _ skills.Principal, _ string, in skills.DecisionInput) (skills.Decision, error) {
 	d.add = in
-	return sdd.Decision{ID: 1}, nil
+	return skills.Decision{ID: 1}, nil
 }
 
 func TestDecisionDecideTakesChosenReplacedByOrWithdraw(t *testing.T) {

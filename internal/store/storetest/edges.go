@@ -6,17 +6,17 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
-func task(id sdd.TaskID) sdd.Ref { return sdd.Ref{Type: sdd.NodeTask, ID: int64(id)} }
+func task(id skills.TaskID) skills.Ref { return skills.Ref{Type: skills.NodeTask, ID: int64(id)} }
 
-func dependsOn(from, to sdd.Ref) sdd.Edge {
-	return sdd.Edge{From: from, Relation: sdd.RelDependsOn, To: to}
+func dependsOn(from, to skills.Ref) skills.Edge {
+	return skills.Edge{From: from, Relation: skills.RelDependsOn, To: to}
 }
 
-func addEdge(t *testing.T, s *store.Store, tenant sdd.TenantID, e sdd.Edge) {
+func addEdge(t *testing.T, s *store.Store, tenant skills.TenantID, e skills.Edge) {
 	t.Helper()
 	write(t, s, func(tx *store.Tx) error { return tx.InsertEdge(t.Context(), tenant, e, "alice") })
 }
@@ -26,7 +26,7 @@ func edgeDuplicateExists(t *testing.T, s *store.Store) {
 	addEdge(t, s, tenantA, e)
 	addEdge(t, s, tenantB, e) // the same edge in another tenant is another row
 	err := s.Tx(t.Context(), func(tx *store.Tx) error { return tx.InsertEdge(t.Context(), tenantA, e, "bob") })
-	if !errors.Is(err, sdd.ErrExists) {
+	if !errors.Is(err, skills.ErrExists) {
 		t.Fatalf("duplicate edge: %v, want ErrExists", err)
 	}
 }
@@ -40,7 +40,7 @@ func edgeDuplicateKeepsTx(t *testing.T, s *store.Store) {
 		if err := tx.InsertEdge(ctx, tenantA, e, "alice"); err != nil {
 			return err
 		}
-		if err := tx.InsertEdge(ctx, tenantA, e, "alice"); !errors.Is(err, sdd.ErrExists) {
+		if err := tx.InsertEdge(ctx, tenantA, e, "alice"); !errors.Is(err, skills.ErrExists) {
 			t.Fatalf("duplicate edge: %v, want ErrExists", err)
 		}
 		return tx.InsertEdge(ctx, tenantA, dependsOn(task(2), task(3)), "alice")
@@ -51,14 +51,14 @@ func edgeCycleRefused(t *testing.T, s *store.Store) {
 	addEdge(t, s, tenantA, dependsOn(task(1), task(2)))
 	addEdge(t, s, tenantA, dependsOn(task(2), task(3)))
 	addEdge(t, s, tenantB, dependsOn(task(3), task(1))) // other tenant: no cycle in A
-	for _, e := range []sdd.Edge{dependsOn(task(3), task(1)), dependsOn(task(1), task(1))} {
+	for _, e := range []skills.Edge{dependsOn(task(3), task(1)), dependsOn(task(1), task(1))} {
 		err := s.Tx(t.Context(), func(tx *store.Tx) error { return tx.InsertEdge(t.Context(), tenantA, e, "bob") })
-		if !errors.Is(err, sdd.ErrConflict) {
+		if !errors.Is(err, skills.ErrConflict) {
 			t.Errorf("cycle %v: %v, want ErrConflict", e, err)
 		}
 	}
 	// part_of is a separate relation: the reverse part_of edge is no cycle.
-	addEdge(t, s, tenantA, sdd.Edge{From: task(3), Relation: sdd.RelPartOf, To: task(1)})
+	addEdge(t, s, tenantA, skills.Edge{From: task(3), Relation: skills.RelPartOf, To: task(1)})
 }
 
 func edgeDeleteReportsMissing(t *testing.T, s *store.Store) {
@@ -81,35 +81,35 @@ func edgeDeleteReportsMissing(t *testing.T, s *store.Store) {
 
 func edgesTouchingBothDirections(t *testing.T, s *store.Store) {
 	ctx := t.Context()
-	spec := sdd.Ref{Type: sdd.NodeSpec, ID: 1}
+	spec := skills.Ref{Type: skills.NodeSpec, ID: 1}
 	in, out := dependsOn(task(1), task(2)), dependsOn(task(2), spec)
-	part, far := sdd.Edge{From: task(3), Relation: sdd.RelPartOf, To: task(2)}, dependsOn(task(4), task(5))
-	for _, e := range []sdd.Edge{in, out, part, far} {
+	part, far := skills.Edge{From: task(3), Relation: skills.RelPartOf, To: task(2)}, dependsOn(task(4), task(5))
+	for _, e := range []skills.Edge{in, out, part, far} {
 		addEdge(t, s, tenantA, e)
 	}
 	addEdge(t, s, tenantB, dependsOn(task(6), task(2)))
 	read(t, s, func(tx *store.Tx) error {
-		got, err := tx.EdgesTouching(ctx, tenantA, []sdd.Ref{task(2)})
+		got, err := tx.EdgesTouching(ctx, tenantA, []skills.Ref{task(2)})
 		if err != nil {
 			return err
 		}
 		if len(got) != 3 || !hasEdges(got, in, out, part) {
 			t.Errorf("EdgesTouching T-2: %v, want %v %v %v", got, in, out, part)
 		}
-		if got, err := tx.EdgesTouching(ctx, tenantA, []sdd.Ref{spec, task(5)}); err != nil || len(got) != 2 || !hasEdges(got, out, far) {
+		if got, err := tx.EdgesTouching(ctx, tenantA, []skills.Ref{spec, task(5)}); err != nil || len(got) != 2 || !hasEdges(got, out, far) {
 			t.Errorf("EdgesTouching S-1, T-5: %v %v", got, err)
 		}
 		if got, err := tx.EdgesTouching(ctx, tenantA, nil); err != nil || len(got) != 0 {
 			t.Errorf("EdgesTouching none: %v %v", got, err)
 		}
-		if got, err := tx.EdgesOf(ctx, tenantA, sdd.RelPartOf); err != nil || len(got) != 1 || got[0] != part {
+		if got, err := tx.EdgesOf(ctx, tenantA, skills.RelPartOf); err != nil || len(got) != 1 || got[0] != part {
 			t.Errorf("EdgesOf part_of: %v %v", got, err)
 		}
 		return nil
 	})
 }
 
-func hasEdges(got []sdd.Edge, want ...sdd.Edge) bool {
+func hasEdges(got []skills.Edge, want ...skills.Edge) bool {
 	for _, w := range want {
 		if !slices.Contains(got, w) {
 			return false
@@ -121,19 +121,19 @@ func hasEdges(got []sdd.Edge, want ...sdd.Edge) bool {
 func statusesSkipOtherTenant(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sa, sb := mkSpec(t, s, tenantA, "sa"), mkSpec(t, s, tenantB, "sb")
-	ta := mkTask(t, s, tenantA, sa.ID, sdd.TaskInput{Title: "ta"})
-	tb := mkTask(t, s, tenantB, sb.ID, sdd.TaskInput{Title: "tb"})
+	ta := mkTask(t, s, tenantA, sa.ID, skills.TaskInput{Title: "ta"})
+	tb := mkTask(t, s, tenantB, sb.ID, skills.TaskInput{Title: "tb"})
 	write(t, s, func(tx *store.Tx) error {
-		_, err := tx.SetTaskStatus(ctx, tenantA, ta.ID, sdd.TaskTodo, sdd.TaskDropped)
+		_, err := tx.SetTaskStatus(ctx, tenantA, ta.ID, skills.TaskTodo, skills.TaskDropped)
 		return err
 	})
-	refs := []sdd.Ref{sa.Ref(), sb.Ref(), ta.Ref(), tb.Ref(), task(999)}
+	refs := []skills.Ref{sa.Ref(), sb.Ref(), ta.Ref(), tb.Ref(), task(999)}
 	read(t, s, func(tx *store.Tx) error {
 		st, err := tx.Statuses(ctx, tenantA, refs)
 		if err != nil {
 			return err
 		}
-		if len(st) != 2 || st[sa.Ref()] != string(sdd.SpecDraft) || st[ta.Ref()] != string(sdd.TaskDropped) {
+		if len(st) != 2 || st[sa.Ref()] != string(skills.SpecDraft) || st[ta.Ref()] != string(skills.TaskDropped) {
 			t.Errorf("Statuses: %v", st)
 		}
 		ti, err := tx.Titles(ctx, tenantA, refs)
@@ -168,7 +168,7 @@ func concurrentEdgeInsertsRefuseCycle(t *testing.T, s *store.Store) {
 	if first := <-done; first != nil {
 		t.Fatal(first)
 	}
-	if !errors.Is(err, sdd.ErrConflict) {
+	if !errors.Is(err, skills.ErrConflict) {
 		t.Fatalf("concurrent reverse edge: %v, want ErrConflict", err)
 	}
 }

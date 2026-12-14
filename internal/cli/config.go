@@ -7,22 +7,22 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/docs/reference"
-	"github.com/szymonrychu/any-sdd/internal/config"
+	"github.com/szymonrychu/any-skills/docs/reference"
+	"github.com/szymonrychu/any-skills/internal/config"
 )
 
 // addRootFlags registers the global flags.
 func addRootFlags(root *cobra.Command) {
 	f := root.PersistentFlags()
-	f.String("config", "", "path to a config file layered over the discovered ones (default: $ANY_SDD_CONFIG)")
+	f.String("config", "", "path to a config file layered over the discovered ones (default: $ANY_SKILLS_CONFIG)")
 	f.String("log-level", "", "log level: debug, info, warn, error")
 	f.String("log-format", "", "log format: text or json")
 	f.String("database-url", "", "database URL")
-	f.String("tenant", "", "local tenant (ANY_SDD_TENANT wins over this flag)")
+	f.String("tenant", "", "local tenant (ANY_SKILLS_TENANT wins over this flag)")
 	f.StringP("output", "o", formatText, "output format: text or json")
 }
 
-// localTenant is the local tenant: ANY_SDD_TENANT over --tenant; "" when
+// localTenant is the local tenant: ANY_SKILLS_TENANT over --tenant; "" when
 // neither is set. A name outside the tenant pattern is a UsageError, since it
 // becomes a file name and a tenant_id.
 func localTenant(cmd *cobra.Command) (string, error) {
@@ -65,7 +65,7 @@ func loadConfigFiles(cmd *cobra.Command) (*config.Config, []string, error) {
 	}
 	logger := NewLogger(cmd.ErrOrStderr(), cfg.Log.Level, cfg.Log.Format)
 	for _, name := range ignored {
-		logger.Warn("ignoring ENV variable: config keys need a __ nesting separator, e.g. ANY_SDD_LOG__LEVEL", "name", name)
+		logger.Warn("ignoring ENV variable: config keys need a __ nesting separator, e.g. ANY_SKILLS_LOG__LEVEL", "name", name)
 	}
 	return cfg, files, nil
 }

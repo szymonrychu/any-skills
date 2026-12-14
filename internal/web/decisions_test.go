@@ -9,40 +9,40 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // decisionService serves spec alpha (S-1) with a plan that places decisions.
 type decisionService struct {
 	outlineService
-	decisions []sdd.Decision
+	decisions []skills.Decision
 	decideErr error
 	decided   []string
-	status    sdd.SpecStatus
+	status    skills.SpecStatus
 	body      string
 }
 
-func (f *decisionService) GetSpec(_ context.Context, _ sdd.Principal, name string) (sdd.SpecView, error) {
+func (f *decisionService) GetSpec(_ context.Context, _ skills.Principal, name string) (skills.SpecView, error) {
 	if name != "alpha" && name != "S-1" {
-		return sdd.SpecView{}, sdd.ErrNotFound
+		return skills.SpecView{}, skills.ErrNotFound
 	}
-	return sdd.SpecView{Spec: sdd.Spec{ID: 1, Name: "alpha", Title: "A", Status: f.status},
-		Docs: []sdd.DocMeta{{Spec: "alpha", Kind: sdd.DocPlan, Version: 3}}}, nil
+	return skills.SpecView{Spec: skills.Spec{ID: 1, Name: "alpha", Title: "A", Status: f.status},
+		Docs: []skills.DocMeta{{Spec: "alpha", Kind: skills.DocPlan, Version: 3}}}, nil
 }
 
-func (f *decisionService) GetDoc(_ context.Context, _ sdd.Principal, spec string, kind sdd.DocKind, _ int) (sdd.Document, error) {
-	return sdd.Document{DocMeta: sdd.DocMeta{Spec: spec, Kind: kind, Version: 3}, Body: f.body}, nil
+func (f *decisionService) GetDoc(_ context.Context, _ skills.Principal, spec string, kind skills.DocKind, _ int) (skills.Document, error) {
+	return skills.Document{DocMeta: skills.DocMeta{Spec: spec, Kind: kind, Version: 3}, Body: f.body}, nil
 }
 
-func (f *decisionService) ListApprovals(context.Context, sdd.Principal, string) ([]sdd.Approval, error) {
+func (f *decisionService) ListApprovals(context.Context, skills.Principal, string) ([]skills.Approval, error) {
 	return nil, nil
 }
 
-func (f *decisionService) ListDecisions(_ context.Context, _ sdd.Principal, fl sdd.DecisionFilter) ([]sdd.Decision, error) {
+func (f *decisionService) ListDecisions(_ context.Context, _ skills.Principal, fl skills.DecisionFilter) ([]skills.Decision, error) {
 	if fl.Spec != "alpha" {
 		return nil, nil
 	}
-	var out []sdd.Decision
+	var out []skills.Decision
 	for _, d := range f.decisions {
 		if fl.Open == nil || *fl.Open == d.Open() {
 			out = append(out, d)
@@ -51,9 +51,9 @@ func (f *decisionService) ListDecisions(_ context.Context, _ sdd.Principal, fl s
 	return out, nil
 }
 
-func (f *decisionService) Decide(_ context.Context, _ sdd.Principal, id int64, in sdd.DecideInput) (sdd.Decision, error) {
+func (f *decisionService) Decide(_ context.Context, _ skills.Principal, id int64, in skills.DecideInput) (skills.Decision, error) {
 	f.decided = append(f.decided, strings.Join([]string{itoa(id), itoa(int64(*in.Chosen)), in.Note}, "|"))
-	return sdd.Decision{ID: id}, f.decideErr
+	return skills.Decision{ID: id}, f.decideErr
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
@@ -61,14 +61,14 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func newDecisionService() *decisionService {
 	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	return &decisionService{
-		status: sdd.SpecReview,
+		status: skills.SpecReview,
 		body:   "Intro **text**.\n\n[[decision:1]]\n\nMiddle.\n\n[[decision:2]]\n\n[[decision:99]]\n",
-		decisions: []sdd.Decision{
+		decisions: []skills.Decision{
 			{ID: 1, Spec: "alpha", Question: "Which <b>image</b>?", Options: []string{"own", "existing"}, Recommended: 0, Chosen: -1, Note: "context note"},
 			{ID: 2, Spec: "alpha", Question: "Who answers?", Options: []string{"writers", "approvers"}, Recommended: 0, Chosen: 1,
 				Note: "kept <i>note</i>", DecidedBy: "owner", DecidedAt: &at},
 		},
-		outlineService: outlineService{tree: []sdd.OutlineNode{node(1, "Root", "Before.\n\n[[decision:1]]")}},
+		outlineService: outlineService{tree: []skills.OutlineNode{node(1, "Root", "Before.\n\n[[decision:1]]")}},
 	}
 }
 
@@ -163,7 +163,7 @@ func TestAnsweringIgnoresForeignReturnAddress(t *testing.T) {
 
 func TestAnsweringWithoutTheWriteRoleIsForbidden(t *testing.T) {
 	f := newDecisionService()
-	f.decideErr = sdd.ErrForbidden
+	f.decideErr = skills.ErrForbidden
 	resp, body := post(t, start(t, f, local())+"/specs/alpha/decisions/1", url.Values{"chosen": {"0"}}, "tok")
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "forbidden") {
 		t.Errorf("status %d body %s", resp.StatusCode, body)
@@ -173,7 +173,7 @@ func TestAnsweringWithoutTheWriteRoleIsForbidden(t *testing.T) {
 func TestMarkerOfAReplacedDecisionShowsTheNewestOne(t *testing.T) {
 	f := newDecisionService()
 	f.body = "[[decision:11]]\n"
-	f.decisions = []sdd.Decision{
+	f.decisions = []skills.Decision{
 		{ID: 11, Spec: "alpha", Question: "Old question?", Options: []string{"a", "b"}, Chosen: -1, ReplacedBy: 15},
 		{ID: 15, Spec: "alpha", Question: "New question?", Options: []string{"a", "b"}, Chosen: -1},
 	}
@@ -187,7 +187,7 @@ func TestMarkerOfAReplacedDecisionShowsTheNewestOne(t *testing.T) {
 func TestMarkerOfAWithdrawnDecisionShowsNoForm(t *testing.T) {
 	f := newDecisionService()
 	f.body = "[[decision:12]]\n"
-	f.decisions = []sdd.Decision{{ID: 12, Spec: "alpha", Question: "Dropped?", Options: []string{"a", "b"}, Chosen: -1, Withdrawn: true}}
+	f.decisions = []skills.Decision{{ID: 12, Spec: "alpha", Question: "Dropped?", Options: []string{"a", "b"}, Chosen: -1, Withdrawn: true}}
 	_, body := get(t, start(t, f, local())+"/specs/alpha/docs/plan")
 	wantAll(t, body, "Decision 12", "withdrawn", "Dropped?")
 	if strings.Contains(body, "<form") {
@@ -198,8 +198,8 @@ func TestMarkerOfAWithdrawnDecisionShowsNoForm(t *testing.T) {
 func TestReviewPageListsRetiredDecisionsApart(t *testing.T) {
 	f := newDecisionService()
 	f.decisions = append(f.decisions,
-		sdd.Decision{ID: 5, Spec: "alpha", Question: "Replaced one?", Options: []string{"a", "b"}, Chosen: -1, ReplacedBy: 1},
-		sdd.Decision{ID: 6, Spec: "alpha", Question: "Withdrawn one?", Options: []string{"a", "b"}, Chosen: -1, Withdrawn: true})
+		skills.Decision{ID: 5, Spec: "alpha", Question: "Replaced one?", Options: []string{"a", "b"}, Chosen: -1, ReplacedBy: 1},
+		skills.Decision{ID: 6, Spec: "alpha", Question: "Withdrawn one?", Options: []string{"a", "b"}, Chosen: -1, Withdrawn: true})
 	_, body := get(t, start(t, f, local())+"/specs/alpha/approvals")
 	wantAll(t, body, "1 open decision", "Replaced one?", "replaced by decision 1", "Withdrawn one?", "withdrawn")
 	if strings.Contains(body, `decisions/5"`) || strings.Contains(body, `decisions/6"`) {

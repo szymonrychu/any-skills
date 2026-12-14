@@ -7,13 +7,13 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 type refusingEditService struct{ cardOpService }
 
-func (refusingEditService) UpdateCard(context.Context, sdd.Principal, string, int, sdd.CardPatch) (sdd.Card, error) {
-	return sdd.Card{}, fmt.Errorf("%w: title is required", sdd.ErrInvalid)
+func (refusingEditService) UpdateCard(context.Context, skills.Principal, string, int, skills.CardPatch) (skills.Card, error) {
+	return skills.Card{}, fmt.Errorf("%w: title is required", skills.ErrInvalid)
 }
 
 func TestCardEditorShowsCardAndLinksBack(t *testing.T) {

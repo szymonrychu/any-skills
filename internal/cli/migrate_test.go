@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/cli"
 )
 
 func TestMigrateCreatesDatabaseAndExits(t *testing.T) {
@@ -36,7 +36,7 @@ func TestMigrateTwiceIsNoop(t *testing.T) {
 }
 
 func TestMigrateRefusesRemote(t *testing.T) {
-	_, _, err := run(t, "remote: {url: 'https://sdd.example'}\n", "migrate")
+	_, _, err := run(t, "remote: {url: 'https://skills.example'}\n", "migrate")
 	if cli.ExitCode(err) != cli.ExitConfig || !strings.Contains(err.Error(), "local database") {
 		t.Fatalf("err %v", err)
 	}

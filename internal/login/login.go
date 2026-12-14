@@ -20,7 +20,7 @@ import (
 var Scopes = []string{"openid", "offline_access"}
 
 // ErrLoginRequired means the cached credential cannot be used any more.
-var ErrLoginRequired = errors.New("login required: run 'any-sdd login'")
+var ErrLoginRequired = errors.New("login required: run 'any-skills login'")
 
 const refreshSkew = 30 * time.Second
 

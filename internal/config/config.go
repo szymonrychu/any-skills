@@ -99,8 +99,8 @@ type Principal struct {
 
 // Remote points the CLI at a remote instance when URL is set.
 type Remote struct {
-	URL   string `koanf:"url" yaml:"url"`     // Base URL of a remote any-sdd instance; when set, commands run against it.
-	Token string `koanf:"token" yaml:"token"` // Bearer token sent to the remote; normally set through ANY_SDD_REMOTE__TOKEN.
+	URL   string `koanf:"url" yaml:"url"`     // Base URL of a remote any-skills instance; when set, commands run against it.
+	Token string `koanf:"token" yaml:"token"` // Bearer token sent to the remote; normally set through ANY_SKILLS_REMOTE__TOKEN.
 }
 
 // Server configures the HTTP listener and the roles it serves.
@@ -115,16 +115,16 @@ func (s Server) Has(r Role) bool { return slices.Contains(s.Roles, string(r)) }
 
 // UI configures the web UI.
 type UI struct {
-	SessionKey string `koanf:"session_key" yaml:"session_key"` // Secret that signs UI session cookies, at least 32 characters; normally ANY_SDD_UI_SESSION_KEY.
+	SessionKey string `koanf:"session_key" yaml:"session_key"` // Secret that signs UI session cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY.
 }
 
 // RAG configures pushing rendered specs and tasks into an any-rag instance.
 type RAG struct {
 	URL          string        `koanf:"url" yaml:"url"`                     // Base URL of the any-rag instance; required by the worker role and rag push.
-	Token        string        `koanf:"token" yaml:"token"`                 // Bearer token sent to any-rag; normally set through ANY_SDD_RAG__TOKEN. Refused with an http rag.url other than loopback.
+	Token        string        `koanf:"token" yaml:"token"`                 // Bearer token sent to any-rag; normally set through ANY_SKILLS_RAG__TOKEN. Refused with an http rag.url other than loopback.
 	TokenURL     string        `koanf:"token_url" yaml:"token_url"`         // OAuth token endpoint for the client credentials grant; with client_id and client_secret, replaces token.
 	ClientID     string        `koanf:"client_id" yaml:"client_id"`         // OAuth client id for the client credentials grant.
-	ClientSecret string        `koanf:"client_secret" yaml:"client_secret"` // OAuth client secret; normally set through ANY_SDD_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback.
+	ClientSecret string        `koanf:"client_secret" yaml:"client_secret"` // OAuth client secret; normally set through ANY_SKILLS_RAG__CLIENT_SECRET. Exclusive with token; refused with an http rag.url or token_url other than loopback.
 	Collection   string        `koanf:"collection" yaml:"collection"`       // any-rag collection the rendered documents are uploaded to.
 	Interval     time.Duration `koanf:"interval" yaml:"interval"`           // Pause between worker pushes, at least 1s.
 }
@@ -140,16 +140,16 @@ func Default() Config {
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
 		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}},
 		UI:       UI{SessionKey: varOpen + envSessionKey + "}"},
-		RAG:      RAG{Collection: "sdd", Interval: 30 * time.Second},
+		RAG:      RAG{Collection: "skills", Interval: 30 * time.Second},
 	}
 }
 
 func defaultDataDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return filepath.Join(".", "any-sdd")
+		return filepath.Join(".", "any-skills")
 	}
-	return filepath.Join(home, ".local", "share", "any-sdd")
+	return filepath.Join(home, ".local", "share", "any-skills")
 }
 
 // Role is one thing a server instance does.

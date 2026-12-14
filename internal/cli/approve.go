@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func newApproveCmd() *cobra.Command {
@@ -17,11 +17,11 @@ func newApproveCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			verdict, _ := cmd.Flags().GetString("verdict")
 			note, _ := cmd.Flags().GetString("note")
-			if verdict != string(sdd.VerdictApprove) && verdict != string(sdd.VerdictReject) {
+			if verdict != string(skills.VerdictApprove) && verdict != string(skills.VerdictReject) {
 				return usagef("--verdict: want approve or reject, got %q", verdict)
 			}
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
-				a, err := svc.Approve(ctx, p, args[0], sdd.ApprovalInput{Verdict: sdd.Verdict(verdict), Note: note})
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
+				a, err := svc.Approve(ctx, p, args[0], skills.ApprovalInput{Verdict: skills.Verdict(verdict), Note: note})
 				if err != nil {
 					return result{}, err
 				}
@@ -40,12 +40,12 @@ func newApprovalsCmd() *cobra.Command {
 		Short: "List the approvals of a spec, newest first",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return serve(cmd, func(ctx context.Context, svc sdd.Service, p sdd.Principal) (result, error) {
+			return serve(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) (result, error) {
 				as, err := svc.ListApprovals(ctx, p, args[0])
 				if err != nil {
 					return result{}, err
 				}
-				return rows(as, func(a sdd.Approval) []any {
+				return rows(as, func(a skills.Approval) []any {
 					return []any{a.Verdict, a.By, a.At.Format(time.RFC3339), a.Note}
 				}), nil
 			})

@@ -4,16 +4,16 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 func decisionRetire(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "retire")
-	var a, b, c sdd.Decision
+	var a, b, c skills.Decision
 	write(t, s, func(tx *store.Tx) (err error) {
-		in := sdd.DecisionInput{Question: "q", Options: []string{"x", "y"}, Recommended: -1, Chosen: -1, Note: "context"}
+		in := skills.DecisionInput{Question: "q", Options: []string{"x", "y"}, Recommended: -1, Chosen: -1, Note: "context"}
 		if a, err = tx.InsertDecision(ctx, tenantA, sp.ID, 0, in, "alice"); err != nil {
 			return err
 		}
@@ -46,7 +46,7 @@ func decisionRetire(t *testing.T, s *store.Store) {
 		if !got[2].Withdrawn || got[2].ReplacedBy != 0 || got[2].Note != "no longer asked" || got[2].Open() {
 			t.Errorf("withdrawn decision = %+v", got[2])
 		}
-		if err := tx.RetireDecision(ctx, tenantB, a.ID, 0, ""); !errors.Is(err, sdd.ErrNotFound) {
+		if err := tx.RetireDecision(ctx, tenantB, a.ID, 0, ""); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("retiring another tenant's decision: %v", err)
 		}
 		return nil

@@ -6,18 +6,18 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 // ImportOutline builds the tree of in.CardKey from in.Markdown, or from the
 // latest version of the tree's document, in one transaction. A tree that
-// already has cards is sdd.ErrConflict unless in.Replace.
-func (e *Engine) ImportOutline(ctx context.Context, p sdd.Principal, ref string, in sdd.OutlineImport) (out []sdd.Card, err error) {
+// already has cards is skills.ErrConflict unless in.Replace.
+func (e *Engine) ImportOutline(ctx context.Context, p skills.Principal, ref string, in skills.OutlineImport) (out []skills.Card, err error) {
 	if err = in.Validate(); err != nil {
 		return nil, err
 	}
-	err = e.write(ctx, p, sdd.RoleWrite, func(tx *store.Tx) error {
+	err = e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
 		s, err := writableSpec(ctx, tx, p.TenantID, ref)
 		if err != nil {
 			return err
@@ -45,27 +45,27 @@ func (e *Engine) ImportOutline(ctx context.Context, p sdd.Principal, ref string,
 
 // parseTree turns markdown into a valid card tree for key; the root title,
 // when the markdown needs one, defaults to rootTitle.
-func parseTree(s sdd.Spec, key sdd.CardKey, markdown, title string, splitLevel int) (sdd.CardNode, error) {
+func parseTree(s skills.Spec, key skills.CardKey, markdown, title string, splitLevel int) (skills.CardNode, error) {
 	if strings.TrimSpace(title) == "" {
 		title = rootTitle(s, key)
 	}
-	root, err := sdd.ParseOutline(markdown, title, splitLevel)
+	root, err := skills.ParseOutline(markdown, title, splitLevel)
 	if err != nil {
 		return root, err
 	}
-	return root, sdd.ValidateCardTree([]sdd.CardNode{root})
+	return root, skills.ValidateCardTree([]skills.CardNode{root})
 }
 
 // replaceTree swaps the tree of key for root (an existing tree only with
 // replace) and returns the new cards depth first.
-func replaceTree(ctx context.Context, tx *store.Tx, p sdd.Principal, s sdd.Spec, key sdd.CardKey, root sdd.CardNode, replace bool) ([]sdd.Card, error) {
+func replaceTree(ctx context.Context, tx *store.Tx, p skills.Principal, s skills.Spec, key skills.CardKey, root skills.CardNode, replace bool) ([]skills.Card, error) {
 	old, err := tx.ListCards(ctx, p.TenantID, s.ID, key)
 	if err != nil {
 		return nil, err
 	}
 	if len(old) > 0 {
 		if !replace {
-			return nil, fmt.Errorf("%w: the %s tree already has cards; pass replace true to swap it", sdd.ErrConflict, treeName(key))
+			return nil, fmt.Errorf("%w: the %s tree already has cards; pass replace true to swap it", skills.ErrConflict, treeName(key))
 		}
 		ids := make([]int, len(old))
 		for i, c := range old {
@@ -75,7 +75,7 @@ func replaceTree(ctx context.Context, tx *store.Tx, p sdd.Principal, s sdd.Spec,
 			return nil, err
 		}
 	}
-	out, err := insertTree(ctx, tx, p, s, key, 0, 0, []sdd.CardNode{root})
+	out, err := insertTree(ctx, tx, p, s, key, 0, 0, []skills.CardNode{root})
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +85,9 @@ func replaceTree(ctx context.Context, tx *store.Tx, p sdd.Principal, s sdd.Spec,
 // rootTitle names the root card of a document that has no single top
 // heading: the spec title for the plan, the topic for research, else the
 // kind spelled out ("impl_plan" is "Impl plan").
-func rootTitle(s sdd.Spec, key sdd.CardKey) string {
+func rootTitle(s skills.Spec, key skills.CardKey) string {
 	switch {
-	case key.Kind == sdd.DocPlan && s.Title != "":
+	case key.Kind == skills.DocPlan && s.Title != "":
 		return s.Title
 	case key.Topic != "":
 		return key.Topic

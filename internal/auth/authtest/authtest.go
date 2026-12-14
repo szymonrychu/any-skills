@@ -23,7 +23,7 @@ import (
 )
 
 // Audience is the audience Token sets unless the claims override it.
-const Audience = "any-sdd"
+const Audience = "any-skills"
 
 // Issuer is a running test issuer.
 type Issuer struct {

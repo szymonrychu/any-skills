@@ -122,7 +122,7 @@ func (w *Writer) Row(table string, row Row) error {
 	}
 	sp := w.spools[table]
 	if sp == nil {
-		f, err := os.CreateTemp(w.dir, "any-sdd-backup-*"+Ext)
+		f, err := os.CreateTemp(w.dir, "any-skills-backup-*"+Ext)
 		if err != nil {
 			return err
 		}

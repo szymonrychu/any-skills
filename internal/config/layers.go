@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	// DirEnv names the variable that points at one extra .any-sdd directory; it is not a config key.
-	DirEnv = "ANY_SDD_DIR"
+	// DirEnv names the variable that points at one extra .any-skills directory; it is not a config key.
+	DirEnv = "ANY_SKILLS_DIR"
 	// dirName is the per-directory config folder discovered from $HOME down to the working directory.
-	dirName = ".any-sdd"
-	// mainFile is the file of a .any-sdd directory read before its *.config.yaml files.
+	dirName = ".any-skills"
+	// mainFile is the file of a .any-skills directory read before its *.config.yaml files.
 	mainFile = "config.yaml"
 )
 
@@ -26,14 +26,14 @@ type layer struct {
 }
 
 // discover lists the config files that exist, lowest precedence first: the
-// user-level file, then every .any-sdd directory from $HOME down to the start
+// user-level file, then every .any-skills directory from $HOME down to the start
 // directory (only the start directory when it is outside $HOME), then
-// ANY_SDD_DIR. Each directory reads config.yaml and then *.config.yaml in
-// alphabetical order. An empty or unreadable ANY_SDD_DIR is reported through warn.
+// ANY_SKILLS_DIR. Each directory reads config.yaml and then *.config.yaml in
+// alphabetical order. An empty or unreadable ANY_SKILLS_DIR is reported through warn.
 func discover(opts Options, warn func(string)) []string {
 	var files []string
 	if dir, err := UserDir(); err == nil {
-		files = appendIfFile(files, filepath.Join(dir, "any-sdd", fileName))
+		files = appendIfFile(files, filepath.Join(dir, "any-skills", fileName))
 	}
 	for _, d := range walkDirs(opts) {
 		files = append(files, dirFiles(filepath.Join(d, dirName))...)
@@ -117,7 +117,7 @@ func readLayer(path string, sources map[string]bool) (layer, error) {
 }
 
 // readLayers reads the discovered files and then the explicit one (--config,
-// else ANY_SDD_CONFIG), which is required to exist and has the top precedence.
+// else ANY_SKILLS_CONFIG), which is required to exist and has the top precedence.
 func readLayers(opts Options, warn func(string)) ([]layer, map[string]bool, error) {
 	paths := discover(opts, warn)
 	explicit := opts.Path

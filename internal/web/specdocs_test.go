@@ -6,29 +6,29 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 type specDocsService struct {
 	outlineService
-	imported sdd.OutlineImport
+	imported skills.OutlineImport
 }
 
-func (f *specDocsService) GetSpec(_ context.Context, _ sdd.Principal, name string) (sdd.SpecView, error) {
-	return sdd.SpecView{
-		Spec: sdd.Spec{ID: 1, Name: name, Title: "Alpha", Status: sdd.SpecDraft},
-		Docs: []sdd.DocMeta{
-			{Spec: name, Kind: sdd.DocPlan, Version: 3},
-			{Spec: name, Kind: sdd.DocResearch, Topic: "cache & co", Version: 2},
+func (f *specDocsService) GetSpec(_ context.Context, _ skills.Principal, name string) (skills.SpecView, error) {
+	return skills.SpecView{
+		Spec: skills.Spec{ID: 1, Name: name, Title: "Alpha", Status: skills.SpecDraft},
+		Docs: []skills.DocMeta{
+			{Spec: name, Kind: skills.DocPlan, Version: 3},
+			{Spec: name, Kind: skills.DocResearch, Topic: "cache & co", Version: 2},
 			{Spec: name, Kind: "runbook", Version: 1},
 		},
-		Trees: []sdd.CardKey{{Kind: sdd.DocPlan}, {Kind: "adr"}, {Kind: "runbook"}},
+		Trees: []skills.CardKey{{Kind: skills.DocPlan}, {Kind: "adr"}, {Kind: "runbook"}},
 	}, nil
 }
 
-func (f *specDocsService) ImportOutline(_ context.Context, _ sdd.Principal, _ string, in sdd.OutlineImport) ([]sdd.Card, error) {
+func (f *specDocsService) ImportOutline(_ context.Context, _ skills.Principal, _ string, in skills.OutlineImport) ([]skills.Card, error) {
 	f.imported = in
-	return []sdd.Card{{ID: 1}}, nil
+	return []skills.Card{{ID: 1}}, nil
 }
 
 func TestSpecPageListsEveryDocumentKind(t *testing.T) {
@@ -70,7 +70,7 @@ func TestOutlineImportPostsAndRedirects(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/specs/alpha/outline/research?topic=x" {
 		t.Fatalf("status %d location %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	want := sdd.OutlineImport{CardKey: sdd.CardKey{Kind: sdd.DocResearch, Topic: "x"}, SplitLevel: 2, FromDocument: true}
+	want := skills.OutlineImport{CardKey: skills.CardKey{Kind: skills.DocResearch, Topic: "x"}, SplitLevel: 2, FromDocument: true}
 	if f.imported != want {
 		t.Errorf("imported %+v", f.imported)
 	}

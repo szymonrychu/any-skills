@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 const (
-	tenantA sdd.TenantID = "a"
-	tenantB sdd.TenantID = "b"
+	tenantA skills.TenantID = "a"
+	tenantB skills.TenantID = "b"
 )
 
 // Run runs every case against a fresh store from open.
@@ -79,11 +79,11 @@ func read(t *testing.T, s *store.Store, fn func(tx *store.Tx) error) {
 	}
 }
 
-func mkSpec(t *testing.T, s *store.Store, tenant sdd.TenantID, name string) sdd.Spec {
+func mkSpec(t *testing.T, s *store.Store, tenant skills.TenantID, name string) skills.Spec {
 	t.Helper()
-	var sp sdd.Spec
+	var sp skills.Spec
 	write(t, s, func(tx *store.Tx) (err error) {
-		sp, err = tx.InsertSpec(t.Context(), tenant, sdd.SpecInput{Name: name, Title: "T " + name, Labels: []string{"x"}}, "alice")
+		sp, err = tx.InsertSpec(t.Context(), tenant, skills.SpecInput{Name: name, Title: "T " + name, Labels: []string{"x"}}, "alice")
 		return err
 	})
 	return sp
@@ -92,14 +92,14 @@ func mkSpec(t *testing.T, s *store.Store, tenant sdd.TenantID, name string) sdd.
 func specNameUniquePerTenant(t *testing.T, s *store.Store) {
 	a := mkSpec(t, s, tenantA, "same")
 	b := mkSpec(t, s, tenantB, "same")
-	if a.Status != sdd.SpecDraft || a.CreatedBy != "alice" || a.CreatedAt.IsZero() || a.ID == b.ID {
+	if a.Status != skills.SpecDraft || a.CreatedBy != "alice" || a.CreatedAt.IsZero() || a.ID == b.ID {
 		t.Fatalf("inserted %+v and %+v", a, b)
 	}
 	err := s.Tx(t.Context(), func(tx *store.Tx) error {
-		_, err := tx.InsertSpec(t.Context(), tenantA, sdd.SpecInput{Name: "same", Title: "again"}, "bob")
+		_, err := tx.InsertSpec(t.Context(), tenantA, skills.SpecInput{Name: "same", Title: "again"}, "bob")
 		return err
 	})
-	if !errors.Is(err, sdd.ErrExists) {
+	if !errors.Is(err, skills.ErrExists) {
 		t.Fatalf("second insert in one tenant: %v, want ErrExists", err)
 	}
 }
@@ -108,26 +108,26 @@ func tenantScoping(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	a := mkSpec(t, s, tenantA, "secret")
 	write(t, s, func(tx *store.Tx) error {
-		if _, err := tx.InsertDoc(ctx, tenantA, a.ID, sdd.DocInput{Kind: sdd.DocPlan, Body: "b"}, "alice"); err != nil {
+		if _, err := tx.InsertDoc(ctx, tenantA, a.ID, skills.DocInput{Kind: skills.DocPlan, Body: "b"}, "alice"); err != nil {
 			return err
 		}
-		_, err := tx.InsertApproval(ctx, tenantA, a.ID, sdd.Approval{Verdict: sdd.VerdictApprove, By: "alice"})
+		_, err := tx.InsertApproval(ctx, tenantA, a.ID, skills.Approval{Verdict: skills.VerdictApprove, By: "alice"})
 		return err
 	})
 	read(t, s, func(tx *store.Tx) error {
-		if _, err := tx.SpecByName(ctx, tenantB, "secret"); !errors.Is(err, sdd.ErrNotFound) {
+		if _, err := tx.SpecByName(ctx, tenantB, "secret"); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("SpecByName: %v", err)
 		}
-		if _, err := tx.SpecByID(ctx, tenantB, a.ID); !errors.Is(err, sdd.ErrNotFound) {
+		if _, err := tx.SpecByID(ctx, tenantB, a.ID); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("SpecByID: %v", err)
 		}
-		if _, err := tx.GetDoc(ctx, tenantB, a.ID, sdd.DocPlan, 0); !errors.Is(err, sdd.ErrNotFound) {
+		if _, err := tx.GetDoc(ctx, tenantB, a.ID, skills.DocPlan, 0); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("GetDoc: %v", err)
 		}
-		if l, _ := tx.ListSpecs(ctx, tenantB, sdd.SpecFilter{}); len(l) != 0 {
+		if l, _ := tx.ListSpecs(ctx, tenantB, skills.SpecFilter{}); len(l) != 0 {
 			t.Errorf("ListSpecs: %v", l)
 		}
-		if l, _ := tx.ListDocs(ctx, tenantB, a.ID, sdd.DocPlan); len(l) != 0 {
+		if l, _ := tx.ListDocs(ctx, tenantB, a.ID, skills.DocPlan); len(l) != 0 {
 			t.Errorf("ListDocs: %v", l)
 		}
 		if l, _ := tx.LatestDocs(ctx, tenantB, a.ID); len(l) != 0 {
@@ -141,16 +141,16 @@ func tenantScoping(t *testing.T, s *store.Store) {
 	// Writes from tenant B never reach tenant A's rows.
 	err := s.Tx(ctx, func(tx *store.Tx) error {
 		title := "hijacked"
-		if err := tx.UpdateSpecFields(ctx, tenantB, a.ID, &title, nil); !errors.Is(err, sdd.ErrNotFound) {
+		if err := tx.UpdateSpecFields(ctx, tenantB, a.ID, &title, nil); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("UpdateSpecFields: %v", err)
 		}
-		if ok, err := tx.SetSpecStatus(ctx, tenantB, a.ID, sdd.SpecDraft, sdd.SpecReview); ok || err != nil {
+		if ok, err := tx.SetSpecStatus(ctx, tenantB, a.ID, skills.SpecDraft, skills.SpecReview); ok || err != nil {
 			t.Errorf("SetSpecStatus: %v %v", ok, err)
 		}
-		if _, err := tx.InsertDoc(ctx, tenantB, a.ID, sdd.DocInput{Kind: sdd.DocPlan}, "eve"); !errors.Is(err, sdd.ErrNotFound) {
+		if _, err := tx.InsertDoc(ctx, tenantB, a.ID, skills.DocInput{Kind: skills.DocPlan}, "eve"); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("InsertDoc: %v", err)
 		}
-		if _, err := tx.InsertApproval(ctx, tenantB, a.ID, sdd.Approval{Verdict: sdd.VerdictApprove, By: "eve"}); !errors.Is(err, sdd.ErrNotFound) {
+		if _, err := tx.InsertApproval(ctx, tenantB, a.ID, skills.Approval{Verdict: skills.VerdictApprove, By: "eve"}); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("InsertApproval: %v", err)
 		}
 		return nil
@@ -160,7 +160,7 @@ func tenantScoping(t *testing.T, s *store.Store) {
 	}
 	read(t, s, func(tx *store.Tx) error {
 		got, err := tx.SpecByID(ctx, tenantA, a.ID)
-		if err == nil && (got.Title != a.Title || got.Status != sdd.SpecDraft) {
+		if err == nil && (got.Title != a.Title || got.Status != skills.SpecDraft) {
 			t.Errorf("tenant A spec changed: %+v", got)
 		}
 		return err
@@ -171,17 +171,17 @@ func guardedSpecStatus(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "g")
 	write(t, s, func(tx *store.Tx) error {
-		if ok, err := tx.SetSpecStatus(ctx, tenantA, sp.ID, sdd.SpecReview, sdd.SpecApproved); ok || err != nil {
+		if ok, err := tx.SetSpecStatus(ctx, tenantA, sp.ID, skills.SpecReview, skills.SpecApproved); ok || err != nil {
 			t.Errorf("from mismatch: %v %v, want false", ok, err)
 		}
-		if ok, err := tx.SetSpecStatus(ctx, tenantA, sp.ID, sdd.SpecDraft, sdd.SpecReview); !ok || err != nil {
+		if ok, err := tx.SetSpecStatus(ctx, tenantA, sp.ID, skills.SpecDraft, skills.SpecReview); !ok || err != nil {
 			t.Errorf("from match: %v %v, want true", ok, err)
 		}
 		return nil
 	})
 	read(t, s, func(tx *store.Tx) error {
 		got, err := tx.SpecByID(ctx, tenantA, sp.ID)
-		if err == nil && got.Status != sdd.SpecReview {
+		if err == nil && got.Status != skills.SpecReview {
 			t.Errorf("status %q, want review", got.Status)
 		}
 		return err
@@ -197,18 +197,18 @@ func specFieldsAndFilters(t *testing.T, s *store.Store) {
 		if err := tx.UpdateSpecFields(ctx, tenantA, b.ID, &title, &labels); err != nil {
 			return err
 		}
-		_, err := tx.SetSpecStatus(ctx, tenantA, b.ID, sdd.SpecDraft, sdd.SpecReview)
+		_, err := tx.SetSpecStatus(ctx, tenantA, b.ID, skills.SpecDraft, skills.SpecReview)
 		return err
 	})
 	read(t, s, func(tx *store.Tx) error {
 		for _, c := range []struct {
-			f    sdd.SpecFilter
+			f    skills.SpecFilter
 			want []string
 		}{
-			{sdd.SpecFilter{}, []string{"a", "b"}},
-			{sdd.SpecFilter{Status: sdd.SpecReview}, []string{"b"}},
-			{sdd.SpecFilter{Label: "x"}, []string{"a"}},
-			{sdd.SpecFilter{Label: "y", Status: sdd.SpecDraft}, nil},
+			{skills.SpecFilter{}, []string{"a", "b"}},
+			{skills.SpecFilter{Status: skills.SpecReview}, []string{"b"}},
+			{skills.SpecFilter{Label: "x"}, []string{"a"}},
+			{skills.SpecFilter{Label: "y", Status: skills.SpecDraft}, nil},
 		} {
 			l, err := tx.ListSpecs(ctx, tenantA, c.f)
 			if err != nil {
@@ -231,17 +231,17 @@ func specFieldsAndFilters(t *testing.T, s *store.Store) {
 
 func docVersionsAppendAndLatest(t *testing.T, s *store.Store) {
 	ctx := t.Context()
-	ip := &sdd.ImplPlan{Goal: "g", Architecture: "arch", TechStack: "go", Constraints: []string{"c1", "c2"}, ReviewFocus: []string{"r"}}
-	for _, c := range []sdd.DocInput{
-		{Kind: sdd.DocPlan, Body: "plan"},
-		{Kind: sdd.DocResearch, Body: "research", Topic: "topic"},
-		{Kind: sdd.DocImplPlan, Body: "impl", ImplPlan: ip},
-		{Kind: sdd.DocRetro, Body: "retro"},
+	ip := &skills.ImplPlan{Goal: "g", Architecture: "arch", TechStack: "go", Constraints: []string{"c1", "c2"}, ReviewFocus: []string{"r"}}
+	for _, c := range []skills.DocInput{
+		{Kind: skills.DocPlan, Body: "plan"},
+		{Kind: skills.DocResearch, Body: "research", Topic: "topic"},
+		{Kind: skills.DocImplPlan, Body: "impl", ImplPlan: ip},
+		{Kind: skills.DocRetro, Body: "retro"},
 		{Kind: "adr", Body: "custom"},
 	} {
 		t.Run(string(c.Kind), func(t *testing.T) {
 			sp := mkSpec(t, s, tenantA, "d-"+string(c.Kind))
-			var got sdd.Document
+			var got skills.Document
 			write(t, s, func(tx *store.Tx) (err error) {
 				first := c
 				first.Body, first.Note = "v1", "first"
@@ -265,7 +265,7 @@ func docVersionsAppendAndLatest(t *testing.T, s *store.Store) {
 				if latest, err := tx.GetDoc(ctx, tenantA, sp.ID, c.Kind, 0); err != nil || latest.Version != 2 {
 					t.Errorf("latest: %+v %v", latest, err)
 				}
-				if _, err := tx.GetDoc(ctx, tenantA, sp.ID, c.Kind, 3); !errors.Is(err, sdd.ErrNotFound) {
+				if _, err := tx.GetDoc(ctx, tenantA, sp.ID, c.Kind, 3); !errors.Is(err, skills.ErrNotFound) {
 					t.Errorf("version 3: %v", err)
 				}
 				if l, err := tx.ListDocs(ctx, tenantA, sp.ID, c.Kind); err != nil || len(l) != 2 || l[0].Version != 2 {
@@ -289,10 +289,10 @@ func customDocKindsVersionApart(t *testing.T, s *store.Store) {
 	other := mkSpec(t, s, tenantA, "custom-other")
 	write(t, s, func(tx *store.Tx) error {
 		for _, in := range []struct {
-			spec sdd.SpecID
-			kind sdd.DocKind
-		}{{sp.ID, "runbook"}, {sp.ID, "adr"}, {sp.ID, "adr"}, {other.ID, "adr"}, {sp.ID, sdd.DocRetro}} {
-			if _, err := tx.InsertDoc(ctx, tenantA, in.spec, sdd.DocInput{Kind: in.kind, Body: string(in.kind)}, "alice"); err != nil {
+			spec skills.SpecID
+			kind skills.DocKind
+		}{{sp.ID, "runbook"}, {sp.ID, "adr"}, {sp.ID, "adr"}, {other.ID, "adr"}, {sp.ID, skills.DocRetro}} {
+			if _, err := tx.InsertDoc(ctx, tenantA, in.spec, skills.DocInput{Kind: in.kind, Body: string(in.kind)}, "alice"); err != nil {
 				return err
 			}
 		}
@@ -310,10 +310,10 @@ func customDocKindsVersionApart(t *testing.T, s *store.Store) {
 		if d, err := tx.GetDoc(ctx, tenantA, other.ID, "adr", 0); err != nil || d.Version != 1 || d.Kind != "adr" {
 			t.Errorf("other spec adr = %+v %v", d, err)
 		}
-		if _, err := tx.GetDoc(ctx, tenantA, sp.ID, "nope", 0); !errors.Is(err, sdd.ErrNotFound) {
+		if _, err := tx.GetDoc(ctx, tenantA, sp.ID, "nope", 0); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("missing kind: %v", err)
 		}
-		if _, err := tx.GetDoc(ctx, tenantA, sp.ID, "Bad Kind", 0); !errors.Is(err, sdd.ErrInvalid) {
+		if _, err := tx.GetDoc(ctx, tenantA, sp.ID, "Bad Kind", 0); !errors.Is(err, skills.ErrInvalid) {
 			t.Errorf("bad kind: %v", err)
 		}
 		return nil
@@ -323,7 +323,7 @@ func customDocKindsVersionApart(t *testing.T, s *store.Store) {
 func concurrentDocInsertConflicts(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "race")
-	in := sdd.DocInput{Kind: sdd.DocPlan, Body: "x"}
+	in := skills.DocInput{Kind: skills.DocPlan, Body: "x"}
 	inserted, done := make(chan struct{}), make(chan error, 1)
 	go func() {
 		var once sync.Once
@@ -346,14 +346,14 @@ func concurrentDocInsertConflicts(t *testing.T, s *store.Store) {
 	if first := <-done; first != nil {
 		t.Fatal(first)
 	}
-	if !errors.Is(err, sdd.ErrConflict) {
+	if !errors.Is(err, skills.ErrConflict) {
 		t.Fatalf("second concurrent insert: %v, want ErrConflict", err)
 	}
 }
 
 // waitForLockWaiter polls, on a separate connection, until some backend waits on a lock.
 func waitForLockWaiter(ctx context.Context) error {
-	db, err := sql.Open("pgx", os.Getenv("ANY_SDD_TEST_POSTGRES_URL"))
+	db, err := sql.Open("pgx", os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL"))
 	if err != nil {
 		return err
 	}
@@ -375,14 +375,14 @@ func waitForLockWaiter(ctx context.Context) error {
 func approvalsNewestFirst(t *testing.T, s *store.Store) {
 	ctx := t.Context()
 	sp := mkSpec(t, s, tenantA, "ap")
-	var first sdd.Approval
+	var first skills.Approval
 	write(t, s, func(tx *store.Tx) (err error) {
-		first, err = tx.InsertApproval(ctx, tenantA, sp.ID, sdd.Approval{Verdict: sdd.VerdictReject, Note: "no", By: "alice"})
+		first, err = tx.InsertApproval(ctx, tenantA, sp.ID, skills.Approval{Verdict: skills.VerdictReject, Note: "no", By: "alice"})
 		if err != nil {
 			return err
 		}
-		_, err = tx.InsertApproval(ctx, tenantA, sp.ID, sdd.Approval{Verdict: sdd.VerdictApprove, By: "bob",
-			Versions: map[sdd.DocKind]int{sdd.DocPlan: 3}})
+		_, err = tx.InsertApproval(ctx, tenantA, sp.ID, skills.Approval{Verdict: skills.VerdictApprove, By: "bob",
+			Versions: map[skills.DocKind]int{skills.DocPlan: 3}})
 		return err
 	})
 	if first.ID == 0 || first.Spec != "ap" || first.At.IsZero() || first.Note != "no" {
@@ -390,7 +390,7 @@ func approvalsNewestFirst(t *testing.T, s *store.Store) {
 	}
 	read(t, s, func(tx *store.Tx) error {
 		l, err := tx.ListApprovals(ctx, tenantA, sp.ID)
-		if err != nil || len(l) != 2 || l[0].Verdict != sdd.VerdictApprove || l[0].Versions[sdd.DocPlan] != 3 || l[1].ID != first.ID {
+		if err != nil || len(l) != 2 || l[0].Verdict != skills.VerdictApprove || l[0].Versions[skills.DocPlan] != 3 || l[1].ID != first.ID {
 			t.Errorf("ListApprovals: %+v %v", l, err)
 		}
 		return nil
@@ -402,8 +402,8 @@ func eventSeqIncreases(t *testing.T, s *store.Store) {
 	sp := mkSpec(t, s, tenantA, "ev")
 	var seqs []int64
 	write(t, s, func(tx *store.Tx) error {
-		for _, tenant := range []sdd.TenantID{tenantA, tenantB, tenantA} {
-			seq, err := tx.AppendEvent(ctx, tenant, sp.ID, sdd.Event{Entity: sp.Ref(), Kind: sdd.EvSpecCreated,
+		for _, tenant := range []skills.TenantID{tenantA, tenantB, tenantA} {
+			seq, err := tx.AppendEvent(ctx, tenant, sp.ID, skills.Event{Entity: sp.Ref(), Kind: skills.EvSpecCreated,
 				Actor: "alice", Detail: map[string]string{"k": "v"}})
 			if err != nil {
 				return err

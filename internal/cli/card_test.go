@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/cli"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func TestCardEditsShowInOutlineAndPublish(t *testing.T) {
@@ -28,7 +28,7 @@ func TestCardEditsShowInOutlineAndPublish(t *testing.T) {
 	if out := s.mustRun("outline", "get", "alpha", "plan"); out != want {
 		t.Fatalf("outline %q want %q", out, want)
 	}
-	var nodes []sdd.OutlineNode
+	var nodes []skills.OutlineNode
 	if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "outline", "get", "alpha", "plan")), &nodes); err != nil || len(nodes) != 1 || len(nodes[0].Children) != 3 {
 		t.Fatalf("json %+v err %v", nodes, err)
 	}

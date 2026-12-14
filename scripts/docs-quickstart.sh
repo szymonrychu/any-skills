@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the fenced code blocks tagged "sh ci" (or "sh $QUICKSTART_TAG") of the
 # given Markdown files, in order, so the docs cannot drift from the CLI.
-# Blocks run in a scratch directory with any-sdd on PATH, so databases never
+# Blocks run in a scratch directory with any-skills on PATH, so databases never
 # land in the repo. Every command of a block counts, not only the last one of
 # a pipeline (pipefail, inherit_errexit).
-# Usage: scripts/docs-quickstart.sh <any-sdd binary> <file.md>...
+# Usage: scripts/docs-quickstart.sh <any-skills binary> <file.md>...
 set -euo pipefail
 tag=${QUICKSTART_TAG:-ci}
 bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -15,7 +15,7 @@ done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
-ln -s "$bin" "$work/bin/any-sdd"
+ln -s "$bin" "$work/bin/any-skills"
 export PATH="$work/bin:$PATH"
 for md in "$@"; do
   md=$(cd "$(dirname "$md")" && pwd)/$(basename "$md")

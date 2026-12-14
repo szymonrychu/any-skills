@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
+	"github.com/szymonrychu/any-skills/internal/config"
 )
 
 func TestValidateRejects(t *testing.T) {
@@ -66,7 +66,7 @@ tenancy:
 
 func TestValidateAcceptsClientCredentials(t *testing.T) {
 	path := writeYAML(t, `
-rag: {url: "https://rag.example.com", client_id: sdd, client_secret: s, token_url: "https://idp.example.com/token"}
+rag: {url: "https://rag.example.com", client_id: skills, client_secret: s, token_url: "https://idp.example.com/token"}
 `)
 	if _, _, err := config.Load(config.Options{Path: path}); err != nil {
 		t.Fatalf("valid client credentials rejected: %v", err)
@@ -83,8 +83,8 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 func TestValidateServe(t *testing.T) {
 	okAuth := func() config.Config {
 		c := config.Default()
-		c.Auth.OIDC = config.OIDC{Issuer: "https://idp.example.com", Audience: "sdd", ClientID: "cid"}
-		c.Server.PublicURL = "https://sdd.example.com"
+		c.Auth.OIDC = config.OIDC{Issuer: "https://idp.example.com", Audience: "skills", ClientID: "cid"}
+		c.Server.PublicURL = "https://skills.example.com"
 		c.UI.SessionKey = strings.Repeat("k", 32)
 		c.RAG.URL = "https://rag.example.com"
 		return c

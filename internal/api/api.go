@@ -1,5 +1,5 @@
-// Package api is the HTTP front end of sdd.Service: the /api/v1 routes, health
-// and readiness, and the server lifecycle. It depends on sdd only.
+// Package api is the HTTP front end of skills.Service: the /api/v1 routes, health
+// and readiness, and the server lifecycle. It depends on skills only.
 package api
 
 import (
@@ -12,16 +12,16 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
-// Authenticator derives the principal of a request: sdd.ErrUnauthenticated
-// gives 401, sdd.ErrForbidden 403.
-type Authenticator func(r *http.Request) (sdd.Principal, error)
+// Authenticator derives the principal of a request: skills.ErrUnauthenticated
+// gives 401, skills.ErrForbidden 403.
+type Authenticator func(r *http.Request) (skills.Principal, error)
 
 // Local authenticates every request as p (local, unauthenticated mode).
-func Local(p sdd.Principal) Authenticator {
-	return func(*http.Request) (sdd.Principal, error) { return p, nil }
+func Local(p skills.Principal) Authenticator {
+	return func(*http.Request) (skills.Principal, error) { return p, nil }
 }
 
 // MaxBody bounds one request body.
@@ -38,7 +38,7 @@ const metadataPath = "/.well-known/oauth-protected-resource"
 
 // Options configure New.
 type Options struct {
-	Service sdd.Service
+	Service skills.Service
 	// Auth derives the principal; required.
 	Auth Authenticator
 	// Resource, when set (token authentication), is served as RFC 9728
@@ -55,7 +55,7 @@ type Options struct {
 	Log   *slog.Logger
 }
 
-// ProtectedResource is the RFC 9728 metadata of this resource server. any-sdd
+// ProtectedResource is the RFC 9728 metadata of this resource server. any-skills
 // is never an authorization server: it only points at the issuer.
 type ProtectedResource struct {
 	Resource               string   `json:"resource"`
@@ -96,7 +96,7 @@ func (p *ProtectedResource) ForPath(path string) *ProtectedResource {
 		BearerMethodsSupported: p.BearerMethodsSupported, ScopesSupported: p.ScopesSupported, path: path}
 }
 
-// Server is the HTTP server of one any-sdd instance.
+// Server is the HTTP server of one any-skills instance.
 type Server struct {
 	o        Options
 	mux      *http.ServeMux
@@ -135,8 +135,8 @@ type principalKey struct{}
 
 // PrincipalFrom returns the principal authenticated handlers (Options.MCP)
 // run as; ok is false outside one.
-func PrincipalFrom(ctx context.Context) (p sdd.Principal, ok bool) {
-	p, ok = ctx.Value(principalKey{}).(sdd.Principal)
+func PrincipalFrom(ctx context.Context) (p skills.Principal, ok bool) {
+	p, ok = ctx.Value(principalKey{}).(skills.Principal)
 	return p, ok
 }
 

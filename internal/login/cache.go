@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/config"
+	"github.com/szymonrychu/any-skills/internal/config"
 )
 
 // Entry is the cached credential of one remote.
@@ -31,13 +31,13 @@ type Cache struct{ path string }
 // NewCache returns the cache stored at path.
 func NewCache(path string) *Cache { return &Cache{path: path} }
 
-// DefaultCache is <config.UserDir>/any-sdd/tokens.json.
+// DefaultCache is <config.UserDir>/any-skills/tokens.json.
 func DefaultCache() (*Cache, error) {
 	dir, err := config.UserDir()
 	if err != nil {
 		return nil, fmt.Errorf("token cache: %w", err)
 	}
-	return NewCache(filepath.Join(dir, "any-sdd", "tokens.json")), nil
+	return NewCache(filepath.Join(dir, "any-skills", "tokens.json")), nil
 }
 
 // trimURL is the canonical form of a remote or issuer URL (no trailing slash).

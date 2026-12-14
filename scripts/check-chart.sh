@@ -4,7 +4,7 @@
 # refuse unsafe combinations. Needs helm only (no cluster).
 set -euo pipefail
 
-chart=charts/any-sdd
+chart=charts/any-skills
 pg=$chart/ci/postgres-ingress-values.yaml
 base="--set insecure=true"
 

@@ -1,4 +1,4 @@
-# any-sdd agent instructions
+# any-skills agent instructions
 
 Single Go binary: CLI, MCP server (stdio and streamable HTTP), HTTP API and web UI for spec-driven development (specs, versioned documents, tasks, guarded status transitions, approvals, a deliverable graph).
 Read `MEMORY.md` (decisions, with dates and reasons) before working. `ROADMAP.md` is human-owned: do not edit it.
@@ -7,24 +7,24 @@ Read `MEMORY.md` (decisions, with dates and reasons) before working. `ROADMAP.md
 
 All packages are under `internal/` except `cmd/`. Packages marked (planned) arrive in later steps of S-296.
 
-- `cmd/any-sdd`: main; maps errors to exit codes (78 config, 1 runtime, 2 usage)
-- `internal/cli`: cobra commands; data commands call `sdd.Service`
+- `cmd/any-skills`: main; maps errors to exit codes (78 config, 1 runtime, 2 usage)
+- `internal/cli`: cobra commands; data commands call `skills.Service`
 - `internal/config`: typed config, loaders, validation
-- `internal/sdd`: the `Service` interface (the one seam every frontend uses) and domain types
+- `internal/skills`: the `Service` interface (the one seam every frontend uses) and domain types
 - `internal/engine`: local `Service` implementation
 - `internal/migrations`: goose migrations for SQLite and Postgres
 - `internal/backup`: the admin backup archive format (copied from any-rag)
 - `internal/store`: persistence (SQLite and Postgres)
-- `internal/api`: HTTP API over sdd.Service (routes, health, readiness, server lifecycle)
+- `internal/api`: HTTP API over skills.Service (routes, health, readiness, server lifecycle)
 - `internal/auth`: OIDC bearer verifier and tenants from groups
-- `internal/client`: remote `sdd.Service` over the HTTP API
+- `internal/client`: remote `skills.Service` over the HTTP API
 - `internal/login`: CLI login (browser PKCE, device grant) and the token cache
 - `internal/mcpserver`, `internal/skills`: MCP server and skill installer
 - `internal/ragpush`: render specs to Markdown and push them to any-rag (cursor on the engine)
 - `internal/web`: web UI
 - `internal/version`: build info injected via ldflags
 
-Dependency direction: `cli`, `api`, `mcpserver` and `web` depend on `sdd` (plus `config` and `auth`); `engine` and `client` implement `sdd.Service`. Nothing outside `engine` imports `store`, except the `migrate` CLI command, which imports it only to open and migrate. The one other exception is `cli`, which imports `engine` only in data.go's `openService` (local mode), serve.go and admin.go (the admin backup commands, local only, like any-rag's).
+Dependency direction: `cli`, `api`, `mcpserver` and `web` depend on `skills` (plus `config` and `auth`); `engine` and `client` implement `skills.Service`. Nothing outside `engine` imports `store`, except the `migrate` CLI command, which imports it only to open and migrate. The one other exception is `cli`, which imports `engine` only in data.go's `openService` (local mode), serve.go and admin.go (the admin backup commands, local only, like any-rag's).
 
 ## Commands
 

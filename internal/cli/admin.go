@@ -14,8 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/szymonrychu/any-sdd/internal/engine"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/engine"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 func newAdminCmd() *cobra.Command {
@@ -31,7 +31,7 @@ never a remote, and need a local principal with the admin role in every tenant.`
 
 // adminRun checks the admin gate from config alone (so a refused run never
 // opens or creates the database), opens the local engine and runs f.
-func adminRun(cmd *cobra.Command, f func(ctx context.Context, e *engine.Engine, p sdd.Principal) (engine.BackupReport, error)) (err error) {
+func adminRun(cmd *cobra.Command, f func(ctx context.Context, e *engine.Engine, p skills.Principal) (engine.BackupReport, error)) (err error) {
 	cfg, err := loadConfig(cmd)
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func adminRun(cmd *cobra.Command, f func(ctx context.Context, e *engine.Engine, 
 	}
 	defer func() { err = errors.Join(err, e.Close()) }()
 	rep, err := f(ctx, e, p)
-	if errors.Is(err, sdd.ErrExists) {
+	if errors.Is(err, skills.ErrExists) {
 		return fmt.Errorf("the database already holds specs: import into an empty database, or pass --replace to wipe it and restore: %w", err)
 	}
 	if err != nil {
@@ -96,10 +96,10 @@ the uncompressed data. The file appears only when the export succeeded.`,
 				return usagef("--out is required")
 			}
 			dir := filepath.Dir(out)
-			return adminRun(cmd, func(ctx context.Context, e *engine.Engine, p sdd.Principal) (rep engine.BackupReport, err error) {
+			return adminRun(cmd, func(ctx context.Context, e *engine.Engine, p skills.Principal) (rep engine.BackupReport, err error) {
 				// Write beside --out and rename on success, so a failed export
 				// never touches an existing --out file.
-				f, err := os.CreateTemp(dir, ".any-sdd-export-*")
+				f, err := os.CreateTemp(dir, ".any-skills-export-*")
 				if err != nil {
 					return rep, err
 				}
@@ -133,7 +133,7 @@ Admin only. Stop the server first.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			replace, _ := cmd.Flags().GetBool("replace")
-			return adminRun(cmd, func(ctx context.Context, e *engine.Engine, p sdd.Principal) (engine.BackupReport, error) {
+			return adminRun(cmd, func(ctx context.Context, e *engine.Engine, p skills.Principal) (engine.BackupReport, error) {
 				f, err := os.Open(args[0])
 				if err != nil {
 					return engine.BackupReport{}, err

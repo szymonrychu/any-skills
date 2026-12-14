@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 // Row is one exported row with its table.
@@ -20,19 +20,19 @@ type Row struct {
 func Fill(t *testing.T, s *store.Store) {
 	t.Helper()
 	ctx := t.Context()
-	for _, tenant := range []sdd.TenantID{tenantA, tenantB} {
-		var sp sdd.Spec
+	for _, tenant := range []skills.TenantID{tenantA, tenantB} {
+		var sp skills.Spec
 		write(t, s, func(tx *store.Tx) (err error) {
-			sp, err = tx.InsertSpec(ctx, tenant, sdd.SpecInput{Name: "spec-" + string(tenant), Title: "T", Labels: []string{"x"}, ExternalRef: "ext-spec"}, "alice")
+			sp, err = tx.InsertSpec(ctx, tenant, skills.SpecInput{Name: "spec-" + string(tenant), Title: "T", Labels: []string{"x"}, ExternalRef: "ext-spec"}, "alice")
 			return err
 		})
 		write(t, s, func(tx *store.Tx) error {
-			for _, in := range []sdd.DocInput{
-				{Kind: sdd.DocPlan, Body: "plan <b> & \"q\"", Note: "n"},
-				{Kind: sdd.DocResearch, Topic: "topic", Body: "r"},
-				{Kind: sdd.DocImplPlan, Body: "i", ImplPlan: &sdd.ImplPlan{Goal: "g", Constraints: []string{"c1"}, ReviewFocus: []string{"f"}}},
-				{Kind: sdd.DocRetro, Body: "retro"},
-				{Kind: sdd.DocPlan, Body: "plan v2"},
+			for _, in := range []skills.DocInput{
+				{Kind: skills.DocPlan, Body: "plan <b> & \"q\"", Note: "n"},
+				{Kind: skills.DocResearch, Topic: "topic", Body: "r"},
+				{Kind: skills.DocImplPlan, Body: "i", ImplPlan: &skills.ImplPlan{Goal: "g", Constraints: []string{"c1"}, ReviewFocus: []string{"f"}}},
+				{Kind: skills.DocRetro, Body: "retro"},
+				{Kind: skills.DocPlan, Body: "plan v2"},
 				{Kind: "adr", Body: "adr v1"},
 				{Kind: "adr", Body: "adr v2"},
 			} {
@@ -40,49 +40,49 @@ func Fill(t *testing.T, s *store.Store) {
 					return err
 				}
 			}
-			if _, err := tx.InsertApproval(ctx, tenant, sp.ID, sdd.Approval{Verdict: sdd.VerdictApprove, By: "bob", Versions: map[sdd.DocKind]int{sdd.DocPlan: 2}}); err != nil {
+			if _, err := tx.InsertApproval(ctx, tenant, sp.ID, skills.Approval{Verdict: skills.VerdictApprove, By: "bob", Versions: map[skills.DocKind]int{skills.DocPlan: 2}}); err != nil {
 				return err
 			}
-			a, err := tx.InsertTask(ctx, tenant, sp.ID, sdd.TaskInput{Title: "a", Assignee: "carol", Labels: []string{"l1", "l2"}, ExternalRef: "ext-task"}, "alice")
+			a, err := tx.InsertTask(ctx, tenant, sp.ID, skills.TaskInput{Title: "a", Assignee: "carol", Labels: []string{"l1", "l2"}, ExternalRef: "ext-task"}, "alice")
 			if err != nil {
 				return err
 			}
-			b, err := tx.InsertTask(ctx, tenant, sp.ID, sdd.TaskInput{Title: "b", Kind: sdd.KindBlocker}, "alice")
+			b, err := tx.InsertTask(ctx, tenant, sp.ID, skills.TaskInput{Title: "b", Kind: skills.KindBlocker}, "alice")
 			if err != nil {
 				return err
 			}
-			e := sdd.Edge{From: sdd.Ref{Type: sdd.NodeTask, ID: int64(b.ID)}, Relation: sdd.RelPartOf, To: sdd.Ref{Type: sdd.NodeTask, ID: int64(a.ID)}}
+			e := skills.Edge{From: skills.Ref{Type: skills.NodeTask, ID: int64(b.ID)}, Relation: skills.RelPartOf, To: skills.Ref{Type: skills.NodeTask, ID: int64(a.ID)}}
 			if err := tx.InsertEdge(ctx, tenant, e, "alice"); err != nil {
 				return err
 			}
-			if _, err := tx.InsertCard(ctx, tenant, sp.ID, sdd.CardInput{Kind: sdd.DocResearch, Topic: "topic", Title: "card", Body: "card body"}, "alice"); err != nil {
+			if _, err := tx.InsertCard(ctx, tenant, sp.ID, skills.CardInput{Kind: skills.DocResearch, Topic: "topic", Title: "card", Body: "card body"}, "alice"); err != nil {
 				return err
 			}
 			if _, err := tx.InsertComment(ctx, tenant, sp.ID, a.ID, "a comment", "bob"); err != nil {
 				return err
 			}
-			if _, err := tx.InsertDecision(ctx, tenant, sp.ID, 0, sdd.DecisionInput{Question: "open?", Options: []string{"x", "y"}, Recommended: 1, Chosen: -1}, "alice"); err != nil {
+			if _, err := tx.InsertDecision(ctx, tenant, sp.ID, 0, skills.DecisionInput{Question: "open?", Options: []string{"x", "y"}, Recommended: 1, Chosen: -1}, "alice"); err != nil {
 				return err
 			}
-			chosen, err := tx.InsertDecision(ctx, tenant, sp.ID, a.ID, sdd.DecisionInput{Question: "chosen?", Options: []string{"x", "y"}, Recommended: 0, Chosen: 0, Note: "n"}, "bob")
+			chosen, err := tx.InsertDecision(ctx, tenant, sp.ID, a.ID, skills.DecisionInput{Question: "chosen?", Options: []string{"x", "y"}, Recommended: 0, Chosen: 0, Note: "n"}, "bob")
 			if err != nil {
 				return err
 			}
-			replaced, err := tx.InsertDecision(ctx, tenant, sp.ID, 0, sdd.DecisionInput{Question: "replaced?", Options: []string{"x", "y"}, Recommended: -1, Chosen: -1}, "alice")
+			replaced, err := tx.InsertDecision(ctx, tenant, sp.ID, 0, skills.DecisionInput{Question: "replaced?", Options: []string{"x", "y"}, Recommended: -1, Chosen: -1}, "alice")
 			if err != nil {
 				return err
 			}
 			if err := tx.RetireDecision(ctx, tenant, replaced.ID, chosen.ID, ""); err != nil {
 				return err
 			}
-			withdrawn, err := tx.InsertDecision(ctx, tenant, sp.ID, 0, sdd.DecisionInput{Question: "withdrawn?", Options: []string{"x", "y"}, Recommended: -1, Chosen: -1}, "alice")
+			withdrawn, err := tx.InsertDecision(ctx, tenant, sp.ID, 0, skills.DecisionInput{Question: "withdrawn?", Options: []string{"x", "y"}, Recommended: -1, Chosen: -1}, "alice")
 			if err != nil {
 				return err
 			}
 			if err := tx.RetireDecision(ctx, tenant, withdrawn.ID, 0, "why"); err != nil {
 				return err
 			}
-			if _, err := tx.AppendEvent(ctx, tenant, sp.ID, sdd.Event{Entity: sp.Ref(), Kind: "spec_created", Actor: "alice", Detail: map[string]string{"k": "v"}}); err != nil {
+			if _, err := tx.AppendEvent(ctx, tenant, sp.ID, skills.Event{Entity: sp.Ref(), Kind: "spec_created", Actor: "alice", Detail: map[string]string{"k": "v"}}); err != nil {
 				return err
 			}
 			return tx.SetRAGCursor(ctx, tenant, 1)
@@ -151,10 +151,10 @@ func backupRoundTrip(t *testing.T, s *store.Store) {
 	}
 	Equal(t, Dump(t, s), want)
 	// Identity counters restart after the imported ids.
-	var last sdd.SpecID
+	var last skills.SpecID
 	for _, r := range want {
 		if r.Table == "specs" {
-			last = max(last, sdd.SpecID(r.Row["id"].(int64)))
+			last = max(last, skills.SpecID(r.Row["id"].(int64)))
 		}
 	}
 	if sp := mkSpec(t, s, tenantA, "after"); sp.ID != last+1 {
@@ -165,7 +165,7 @@ func backupRoundTrip(t *testing.T, s *store.Store) {
 func backupNeedsReplace(t *testing.T, s *store.Store) {
 	Fill(t, s)
 	want := Dump(t, s)
-	if err := Load(t, s, want[:1], false); !errors.Is(err, sdd.ErrExists) {
+	if err := Load(t, s, want[:1], false); !errors.Is(err, skills.ErrExists) {
 		t.Fatalf("import into a non-empty store: %v", err)
 	}
 	Equal(t, Dump(t, s), want)
@@ -179,7 +179,7 @@ func backupRejectsBadRows(t *testing.T, s *store.Store) {
 		"tables reversed": {{"rag_cursor", map[string]any{"tenant_id": "a", "seq": int64(1), "updated_at": "2026-12-12T00:00:00.000000Z"}}, {"specs", map[string]any{}}},
 	}
 	for name, rows := range cases {
-		if err := Load(t, s, rows, false); !errors.Is(err, sdd.ErrInvalid) {
+		if err := Load(t, s, rows, false); !errors.Is(err, skills.ErrInvalid) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

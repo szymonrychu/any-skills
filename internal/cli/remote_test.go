@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/szymonrychu/any-sdd/internal/api"
-	"github.com/szymonrychu/any-sdd/internal/cli"
-	"github.com/szymonrychu/any-sdd/internal/client"
-	"github.com/szymonrychu/any-sdd/internal/config"
-	"github.com/szymonrychu/any-sdd/internal/engine"
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/client"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/engine"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // remoteSession serves a real engine through the api and returns a session
@@ -48,10 +48,10 @@ func TestRemoteSpecListAgainstServer(t *testing.T) {
 	if out := s.mustRun("spec", "list"); !strings.Contains(out, "alpha") {
 		t.Fatalf("list %q", out)
 	}
-	if _, err := s.run("spec", "create", "alpha", "--title", "Again"); !errors.Is(err, sdd.ErrExists) {
+	if _, err := s.run("spec", "create", "alpha", "--title", "Again"); !errors.Is(err, skills.ErrExists) {
 		t.Fatalf("duplicate create err %v", err)
 	}
-	if _, err := s.run("spec", "get", "missing"); !errors.Is(err, sdd.ErrNotFound) {
+	if _, err := s.run("spec", "get", "missing"); !errors.Is(err, skills.ErrNotFound) {
 		t.Fatalf("missing get err %v", err)
 	}
 }

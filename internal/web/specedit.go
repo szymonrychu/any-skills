@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 // registerSpecEdit adds creating, editing, status changes and approvals.
@@ -25,12 +25,12 @@ func formError(err error) (code int, msg string, ok bool) {
 	for _, c := range []struct {
 		sentinel error
 		code     int
-	}{{sdd.ErrInvalid, http.StatusBadRequest}, {sdd.ErrConflict, http.StatusConflict}, {sdd.ErrExists, http.StatusConflict}} {
+	}{{skills.ErrInvalid, http.StatusBadRequest}, {skills.ErrConflict, http.StatusConflict}, {skills.ErrExists, http.StatusConflict}} {
 		if errors.Is(err, c.sentinel) {
 			return c.code, strings.TrimPrefix(err.Error(), c.sentinel.Error()+": "), true
 		}
 	}
-	if errors.Is(err, sdd.ErrForbidden) {
+	if errors.Is(err, skills.ErrForbidden) {
 		return http.StatusForbidden, "you are not allowed to do that", true
 	}
 	return 0, "", false
@@ -51,11 +51,11 @@ func splitLabels(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
 }
 
-func editData(p sdd.Principal, s sdd.Spec, title string, labels string) map[string]any {
+func editData(p skills.Principal, s skills.Spec, title string, labels string) map[string]any {
 	d := map[string]any{"Title": "Edit " + s.Name, "Subject": p.Subject, "Edit": true, "Spec": s, "FormTitle": title, "FormLabels": labels}
-	var targets []sdd.SpecStatus
+	var targets []skills.SpecStatus
 	for _, t := range specStatuses {
-		if sdd.SpecTransition(s.Status, t) == nil {
+		if skills.SpecTransition(s.Status, t) == nil {
 			targets = append(targets, t)
 		}
 	}
@@ -63,13 +63,13 @@ func editData(p sdd.Principal, s sdd.Spec, title string, labels string) map[stri
 	return d
 }
 
-func (h *handler) specNewForm(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) specNewForm(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	h.render(w, r, http.StatusOK, "specform.html", map[string]any{"Title": "New spec", "Subject": p.Subject})
 	return nil
 }
 
-func (h *handler) specCreate(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
-	in := sdd.SpecInput{Name: r.PostFormValue("name"), Title: r.PostFormValue("title"), Labels: splitLabels(r.PostFormValue("labels"))}
+func (h *handler) specCreate(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
+	in := skills.SpecInput{Name: r.PostFormValue("name"), Title: r.PostFormValue("title"), Labels: splitLabels(r.PostFormValue("labels"))}
 	s, err := h.o.Service.CreateSpec(r.Context(), p, in)
 	if err != nil {
 		return h.formFail(w, r, err, "specform.html", map[string]any{
@@ -80,7 +80,7 @@ func (h *handler) specCreate(p sdd.Principal, w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-func (h *handler) specEditForm(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) specEditForm(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	v, err := h.o.Service.GetSpec(r.Context(), p, r.PathValue("spec"))
 	if err != nil {
 		return err
@@ -91,7 +91,7 @@ func (h *handler) specEditForm(p sdd.Principal, w http.ResponseWriter, r *http.R
 
 // specMutate applies patch to the spec and redirects to its page; a service
 // refusal re-renders the edit form with the message.
-func (h *handler) specMutate(p sdd.Principal, w http.ResponseWriter, r *http.Request, patch sdd.SpecPatch) error {
+func (h *handler) specMutate(p skills.Principal, w http.ResponseWriter, r *http.Request, patch skills.SpecPatch) error {
 	name := r.PathValue("spec")
 	if _, err := h.o.Service.UpdateSpec(r.Context(), p, name, patch); err != nil {
 		v, gerr := h.o.Service.GetSpec(r.Context(), p, name)
@@ -104,17 +104,17 @@ func (h *handler) specMutate(p sdd.Principal, w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-func (h *handler) specUpdate(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) specUpdate(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	title, labels := r.PostFormValue("title"), splitLabels(r.PostFormValue("labels"))
-	return h.specMutate(p, w, r, sdd.SpecPatch{Title: &title, Labels: &labels})
+	return h.specMutate(p, w, r, skills.SpecPatch{Title: &title, Labels: &labels})
 }
 
-func (h *handler) specStatus(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
-	st := sdd.SpecStatus(r.PostFormValue("status"))
-	return h.specMutate(p, w, r, sdd.SpecPatch{Status: &st})
+func (h *handler) specStatus(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
+	st := skills.SpecStatus(r.PostFormValue("status"))
+	return h.specMutate(p, w, r, skills.SpecPatch{Status: &st})
 }
 
-func (h *handler) approvalsData(p sdd.Principal, r *http.Request) (map[string]any, error) {
+func (h *handler) approvalsData(p skills.Principal, r *http.Request) (map[string]any, error) {
 	name := r.PathValue("spec")
 	v, err := h.o.Service.GetSpec(r.Context(), p, name)
 	if err != nil {
@@ -124,11 +124,11 @@ func (h *handler) approvalsData(p sdd.Principal, r *http.Request) (map[string]an
 	if err != nil {
 		return nil, err
 	}
-	ds, err := h.o.Service.ListDecisions(r.Context(), p, sdd.DecisionFilter{Spec: v.Spec.Name})
+	ds, err := h.o.Service.ListDecisions(r.Context(), p, skills.DecisionFilter{Spec: v.Spec.Name})
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[int64]sdd.Decision, len(ds))
+	byID := make(map[int64]skills.Decision, len(ds))
 	for _, d := range ds {
 		byID[d.ID] = d
 	}
@@ -136,7 +136,7 @@ func (h *handler) approvalsData(p sdd.Principal, r *http.Request) (map[string]an
 	for _, d := range ds {
 		view := newDecisionView(d)
 		if !d.Retired() {
-			_, view.Replaces, _ = sdd.ResolveDecision(byID, d.ID)
+			_, view.Replaces, _ = skills.ResolveDecision(byID, d.ID)
 		}
 		switch {
 		case d.Retired():
@@ -147,11 +147,11 @@ func (h *handler) approvalsData(p sdd.Principal, r *http.Request) (map[string]an
 			answered = append(answered, view)
 		}
 	}
-	return map[string]any{"Title": "Review of " + name, "Subject": p.Subject, "Spec": v.Spec, "Approvals": list, "CanDecide": v.Spec.Status == sdd.SpecReview,
+	return map[string]any{"Title": "Review of " + name, "Subject": p.Subject, "Spec": v.Spec, "Approvals": list, "CanDecide": v.Spec.Status == skills.SpecReview,
 		"Docs": v.Docs, "OpenDecisions": open, "AnsweredDecisions": answered, "RetiredDecisions": retired}, nil
 }
 
-func (h *handler) approvalsPage(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
+func (h *handler) approvalsPage(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	d, err := h.approvalsData(p, r)
 	if err != nil {
 		return err
@@ -160,8 +160,8 @@ func (h *handler) approvalsPage(p sdd.Principal, w http.ResponseWriter, r *http.
 	return nil
 }
 
-func (h *handler) approvalsPost(p sdd.Principal, w http.ResponseWriter, r *http.Request) error {
-	in := sdd.ApprovalInput{Verdict: sdd.Verdict(r.PostFormValue("verdict")), Note: r.PostFormValue("note")}
+func (h *handler) approvalsPost(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
+	in := skills.ApprovalInput{Verdict: skills.Verdict(r.PostFormValue("verdict")), Note: r.PostFormValue("note")}
 	if _, err := h.o.Service.Approve(r.Context(), p, r.PathValue("spec"), in); err != nil {
 		d, derr := h.approvalsData(p, r)
 		if derr != nil {

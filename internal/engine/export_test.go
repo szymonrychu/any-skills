@@ -4,13 +4,13 @@ import (
 	"context"
 	"time"
 
-	"github.com/szymonrychu/any-sdd/internal/sdd"
-	"github.com/szymonrychu/any-sdd/internal/store"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 // SetStatusFrom moves task t (as observed earlier) to to in one transaction,
 // so a stale observed status reaches the guarded store update.
-func SetStatusFrom(ctx context.Context, e *Engine, p sdd.Principal, t sdd.Task, to sdd.TaskStatus) error {
+func SetStatusFrom(ctx context.Context, e *Engine, p skills.Principal, t skills.Task, to skills.TaskStatus) error {
 	return e.st.Tx(ctx, func(tx *store.Tx) error {
 		s, err := tx.SpecByName(ctx, p.TenantID, t.Spec)
 		if err != nil {

@@ -1,6 +1,6 @@
 /dist/
-/any-sdd
-/any-sdd.exe
+/any-skills
+/any-skills.exe
 *.test
 *.migrate-lock
 *.db
