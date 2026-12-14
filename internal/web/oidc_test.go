@@ -52,8 +52,10 @@ func (s *principalService) principal() skills.Principal {
 type loginOpt struct {
 	now     func() time.Time
 	tenancy config.Tenancy
-	groups  []string // alice's groups; eng when nil
-	https   bool     // the public URL is https (the callback is then called by hand)
+	groups  []string          // alice's groups; eng when nil
+	https   bool              // the public URL is https (the callback is then called by hand)
+	login   map[string]any    // extra claims of the login ID token
+	clients map[string]string // auth.agent_clients
 }
 
 type loginEnv struct {
@@ -74,10 +76,14 @@ func startLogin(t *testing.T, o loginOpt) *loginEnv {
 		o.groups = []string{"eng"}
 	}
 	iss := authtest.New(t)
-	iss.SetLogin(map[string]any{"sub": "alice", "groups": o.groups})
+	claims := map[string]any{"sub": "alice", "groups": o.groups}
+	for k, v := range o.login {
+		claims[k] = v
+	}
+	iss.SetLogin(claims)
 	ctx := context.Background()
 	id := func(p skills.Principal) skills.Principal { return p }
-	v, err := auth.New(ctx, config.Auth{OIDC: config.OIDC{Issuer: iss.URL, Audience: authtest.Audience}, Claims: config.Claims{Groups: "groups"}}, o.tenancy, id)
+	v, err := auth.New(ctx, config.Auth{OIDC: config.OIDC{Issuer: iss.URL, Audience: authtest.Audience}, Claims: config.Claims{Groups: "groups"}, AgentClients: o.clients}, o.tenancy, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,5 +394,33 @@ func TestUnauthenticatedHTMXRequestIsToldToRedirect(t *testing.T) {
 	resp, _ := e.get(t, e.base+"/", "HX-Request", "true")
 	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("HX-Redirect") != "/auth/login?next=%2F" {
 		t.Errorf("= %d HX-Redirect %q", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+	}
+}
+
+func TestWebSessionIgnoresAgentHeader(t *testing.T) {
+	// The login's own client is listed, and the header is forged: neither counts for a session.
+	e := startLogin(t, loginOpt{
+		login:   map[string]any{"azp": "kagent-mcp-login", "preferred_username": "alice.liddell"},
+		clients: map[string]string{"kagent-mcp-login": "kagent-agents"},
+	})
+	resp, _ := e.follow(t, e.base+"/")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login = %d", resp.StatusCode)
+	}
+	if p := e.svc.principal(); p.Name != "alice.liddell" || p.Agent != "" || p.AgentClient {
+		t.Fatalf("session principal = %+v", p)
+	}
+	resp, _ = e.get(t, e.base+"/", skills.AgentHeader, "implementor")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET with header = %d", resp.StatusCode)
+	}
+	if p := e.svc.principal(); p.Name != "alice.liddell" || p.Agent != "" || p.AgentClient {
+		t.Fatalf("session principal with forged header = %+v", p)
+	}
+	// A bearer request of a listed client does count.
+	tok := e.issuer.Token(t, map[string]any{"azp": "kagent-mcp-login"})
+	e.get(t, e.base+"/", "Authorization", "Bearer "+tok, skills.AgentHeader, "implementor")
+	if p := e.svc.principal(); p.Agent != "implementor" || !p.AgentClient || p.Name != "kagent-agents" {
+		t.Fatalf("bearer principal = %+v", p)
 	}
 }

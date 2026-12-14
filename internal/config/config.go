@@ -20,7 +20,14 @@ type Config struct {
 	Remote   Remote   `koanf:"remote" yaml:"remote"`     // Remote instance.
 	Server   Server   `koanf:"server" yaml:"server"`     // HTTP server.
 	UI       UI       `koanf:"ui" yaml:"ui"`             // Web UI.
+	Import   Import   `koanf:"import" yaml:"import"`     // Import from GitHub.
 }
+
+// DefaultInstructionsLimit is server.instructions_limit when unset, and MinInstructionsLimit its floor.
+const (
+	DefaultInstructionsLimit = 2048
+	MinInstructionsLimit     = 512
+)
 
 // ErrInvalid marks an error caused by invalid configuration; the CLI maps it to
 // the config exit code (78) wherever it surfaces.
@@ -42,6 +49,8 @@ type Log struct {
 type Auth struct {
 	OIDC   OIDC   `koanf:"oidc" yaml:"oidc"`     // OIDC identity provider.
 	Claims Claims `koanf:"claims" yaml:"claims"` // Claim mapping.
+	// AgentClients lists the OIDC clients that act for agents.
+	AgentClients map[string]string `koanf:"agent_clients" yaml:"agent_clients"` // Token clients (the azp claim) that run agents, as client id to the name shown, for example kagent-mcp-login: kagent-agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty.
 }
 
 // OIDC identifies the identity provider.
@@ -105,6 +114,13 @@ type Server struct {
 	Listen    string   `koanf:"listen" yaml:"listen"`         // HTTP listen address.
 	Roles     []string `koanf:"roles" yaml:"roles"`           // Roles the server runs: api, mcp, ui.
 	PublicURL string   `koanf:"public_url" yaml:"public_url"` // Externally visible base URL, used in OAuth metadata and links.
+	// InstructionsLimit bounds the size of the generated MCP instructions.
+	InstructionsLimit int `koanf:"instructions_limit" yaml:"instructions_limit"` // Most characters of the MCP instructions that list the skills, at least 512.
+}
+
+// Import configures the import of skills from GitHub.
+type Import struct {
+	AgentRepos []string `koanf:"agent_repos" yaml:"agent_repos"` // Repositories an agent client may scan and import, lower case: owner/name, owner/* (every repository of that owner) or * (any public repository). Empty means agents import from none; people and the owner's own login are not limited.
 }
 
 // Has reports whether the server runs role r.
@@ -124,7 +140,7 @@ func Default() Config {
 		Auth:     Auth{Claims: Claims{Groups: "groups"}},
 		Tenancy:  Tenancy{DefaultTenant: "default"},
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
-		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}},
+		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}, InstructionsLimit: DefaultInstructionsLimit},
 		UI:       UI{SessionKey: varOpen + envSessionKey + "}"},
 	}
 }

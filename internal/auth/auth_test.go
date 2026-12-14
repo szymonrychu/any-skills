@@ -277,3 +277,158 @@ func TestJWKSRefetchFloor(t *testing.T) {
 		})
 	}
 }
+
+// agentVerifier builds a verifier whose auth.agent_clients lists the given map.
+func agentVerifier(t *testing.T, iss *authtest.Issuer, clients map[string]string, ten config.Tenancy, resolve func(skills.Principal) skills.Principal) *auth.Verifier {
+	t.Helper()
+	v, err := auth.New(context.Background(), config.Auth{
+		OIDC:         config.OIDC{Issuer: iss.URL, Audience: authtest.Audience},
+		Claims:       config.Claims{Groups: "groups"},
+		AgentClients: clients,
+	}, ten, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func withAgent(t *testing.T, v *auth.Verifier, tok string, agent []string, tenant string) (skills.Principal, error) {
+	t.Helper()
+	r, _ := http.NewRequest("GET", "http://example.com/", nil)
+	r.Header.Set("Authorization", "Bearer "+tok)
+	for _, a := range agent {
+		r.Header.Add(skills.AgentHeader, a)
+	}
+	if tenant != "" {
+		r.Header.Set(skills.TenantHeader, tenant)
+	}
+	return v.Authenticate(r)
+}
+
+var listed = map[string]string{"kagent-mcp-login": "kagent-agents"}
+
+func TestAgentHeader(t *testing.T) {
+	iss := authtest.New(t)
+	tests := []struct {
+		name      string
+		clients   map[string]string
+		claims    map[string]any
+		header    []string
+		wantAgent string
+		wantName  string
+	}{
+		{"listed azp", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"implementor"}, "implementor", "kagent-agents"},
+		{"listed azp, digits and hyphens", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"a1-b2"}, "a1-b2", "kagent-agents"},
+		{"unlisted azp", listed, map[string]any{"azp": "other"}, []string{"implementor"}, "", "alice"},
+		{"azp missing", listed, map[string]any{}, []string{"implementor"}, "", "alice"},
+		{"azp not a string", listed, map[string]any{"azp": []any{"kagent-mcp-login"}}, []string{"implementor"}, "", "alice"},
+		{"empty map", map[string]string{}, map[string]any{"azp": "kagent-mcp-login"}, []string{"implementor"}, "", "alice"},
+		{"nil map", nil, map[string]any{"azp": "kagent-mcp-login"}, []string{"implementor"}, "", "alice"},
+		{"space and capital", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"Bad Name"}, "", "kagent-agents"},
+		{"capital", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"Implementor"}, "", "kagent-agents"},
+		{"leading hyphen", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"-x"}, "", "kagent-agents"},
+		{"64 characters", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{strings.Repeat("a", 64)}, "", "kagent-agents"},
+		{"63 characters", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{strings.Repeat("a", 63)}, strings.Repeat("a", 63), "kagent-agents"},
+		{"empty header", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{""}, "", "kagent-agents"},
+		{"no header", listed, map[string]any{"azp": "kagent-mcp-login"}, nil, "", "kagent-agents"},
+		{"two headers", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"one", "two"}, "", "kagent-agents"},
+		{"newline", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"a\nb"}, "", "kagent-agents"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := agentVerifier(t, iss, tt.clients, config.Tenancy{DefaultTenant: "default"}, same)
+			p, err := withAgent(t, v, iss.Token(t, tt.claims), tt.header, "")
+			if err != nil {
+				t.Fatalf("a bad or forged header must not be an error: %v", err)
+			}
+			if p.Agent != tt.wantAgent || p.Name != tt.wantName {
+				t.Fatalf("agent %q name %q, want agent %q name %q", p.Agent, p.Name, tt.wantAgent, tt.wantName)
+			}
+		})
+	}
+}
+
+func TestAgentHeaderChangesNoRights(t *testing.T) {
+	iss := authtest.New(t)
+	ten := config.Tenancy{Tenants: []config.TenantConfig{{Name: "acme", Groups: []string{"eng"}}, {Name: "beta", Groups: []string{"ops"}}}}
+	resolve := func(p skills.Principal) skills.Principal { p.Admin = slices.Contains(p.Groups, "admins"); return p }
+	v := agentVerifier(t, iss, listed, ten, resolve)
+	for _, groups := range [][]string{{"eng"}, {"eng", "admins"}, {"ops", "eng"}} {
+		tok := iss.Token(t, map[string]any{"azp": "kagent-mcp-login", "groups": groups})
+		tenant := ""
+		if len(groups) == 2 && groups[0] == "ops" {
+			tenant = "beta"
+		}
+		with, err1 := withAgent(t, v, tok, []string{"implementor"}, tenant)
+		without, err2 := withAgent(t, v, tok, nil, tenant)
+		if err1 != nil || err2 != nil {
+			t.Fatalf("errors %v, %v", err1, err2)
+		}
+		if with.TenantID != without.TenantID || with.Admin != without.Admin || !slices.Equal(with.Groups, without.Groups) || with.AllGroups != without.AllGroups || with.Subject != without.Subject {
+			t.Fatalf("with %+v, without %+v", with, without)
+		}
+	}
+	// The header cannot pick a tenant or fix a missing selection.
+	tok := iss.Token(t, map[string]any{"azp": "kagent-mcp-login", "groups": []string{"eng", "ops"}})
+	if _, err := withAgent(t, v, tok, []string{"implementor"}, ""); !errors.Is(err, skills.ErrForbidden) {
+		t.Fatalf("several tenants without selection: %v, want ErrForbidden", err)
+	}
+	if _, err := withAgent(t, v, iss.Token(t, map[string]any{"azp": "kagent-mcp-login", "groups": []string{"eng"}}), []string{"implementor"}, "beta"); !errors.Is(err, skills.ErrForbidden) {
+		t.Fatalf("ungranted tenant: %v, want ErrForbidden", err)
+	}
+	// A forged header on an unverified token gets nothing: the token is rejected.
+	if _, err := withAgent(t, v, "not.a.token", []string{"implementor"}, ""); !errors.Is(err, skills.ErrUnauthenticated) {
+		t.Fatalf("bad token: %v", err)
+	}
+}
+
+func TestAgentClientFlag(t *testing.T) {
+	iss := authtest.New(t)
+	tests := []struct {
+		name    string
+		clients map[string]string
+		claims  map[string]any
+		header  []string
+		want    bool
+	}{
+		{"listed with header", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"implementor"}, true},
+		{"listed without header", listed, map[string]any{"azp": "kagent-mcp-login"}, nil, true},
+		{"listed with bad header", listed, map[string]any{"azp": "kagent-mcp-login"}, []string{"Bad Name"}, true},
+		{"unlisted azp", listed, map[string]any{"azp": "other"}, []string{"implementor"}, false},
+		{"missing azp", listed, map[string]any{}, []string{"implementor"}, false},
+		{"empty map", map[string]string{}, map[string]any{"azp": "kagent-mcp-login"}, []string{"implementor"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := agentVerifier(t, iss, tt.clients, config.Tenancy{DefaultTenant: "default"}, same)
+			p, err := withAgent(t, v, iss.Token(t, tt.claims), tt.header, "")
+			if err != nil || p.AgentClient != tt.want {
+				t.Fatalf("AgentClient = %v, %v; want %v", p.AgentClient, err, tt.want)
+			}
+		})
+	}
+	// A web login maps claims through MapClaims, which never sets the flag.
+	v := agentVerifier(t, iss, listed, config.Tenancy{DefaultTenant: "default"}, same)
+	if p := v.MapClaims(map[string]any{"azp": "kagent-mcp-login", "groups": []any{"eng"}}, "alice"); p.AgentClient || p.Agent != "" || p.Name != "alice" {
+		t.Fatalf("MapClaims = %+v", p)
+	}
+}
+
+func TestPrincipalName(t *testing.T) {
+	iss := authtest.New(t)
+	v := agentVerifier(t, iss, nil, config.Tenancy{DefaultTenant: "default"}, same)
+	for _, tt := range []struct {
+		claims map[string]any
+		want   string
+	}{
+		{map[string]any{"preferred_username": "alice.liddell"}, "alice.liddell"},
+		{map[string]any{}, "alice"},
+		{map[string]any{"preferred_username": ""}, "alice"},
+		{map[string]any{"preferred_username": 5}, "alice"},
+	} {
+		p, err := authenticate(v, "Bearer "+iss.Token(t, tt.claims), "")
+		if err != nil || p.Name != tt.want {
+			t.Errorf("claims %v: name %q, %v; want %q", tt.claims, p.Name, err, tt.want)
+		}
+	}
+}
