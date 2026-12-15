@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -151,4 +152,15 @@ func putFile(t *testing.T, e *engine.Engine, p skills.Principal, name, path stri
 	t.Helper()
 	d := must(e.GetDraft(t.Context(), p, name))
 	must(e.PutFile(t.Context(), p, name, skills.FileInput{Path: path, Content: content, DraftRev: d.DraftRev}))
+}
+
+// fill replaces the draft text of name with markdown, as an import of an
+// outline does.
+func fill(e *engine.Engine, p skills.Principal, name, markdown string) error {
+	d, err := e.GetDraft(context.Background(), p, name)
+	if err != nil {
+		return err
+	}
+	_, err = e.ImportOutline(context.Background(), p, name, "SKILL.md", markdown, d.DraftRev)
+	return err
 }
