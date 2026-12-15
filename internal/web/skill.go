@@ -4,7 +4,6 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -57,7 +56,15 @@ type skillView struct {
 	Write bool
 }
 
-var headingLine = regexp.MustCompile(`(?m)^ {0,3}#{1,6}[ \t]`)
+// hasHeadings reports whether a body holds a heading the parser reads as one
+// (not inside a code block), which is what explode turns into cards.
+func hasHeadings(body string) bool {
+	if !strings.Contains(body, "#") {
+		return false
+	}
+	d, err := skillmd.Parse("x\n\n"+body, "x")
+	return err == nil && d.Root != nil && len(d.Root.Children) > 0
+}
 
 // textArea is text as the content of a text area: escaped, a CR written as a
 // character reference (the HTML parser would turn a literal CR into LF), and a
@@ -168,14 +175,14 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 
 // draftCards lists the cards of a draft in tree order with what each may do.
 func draftCards(d skills.Draft, o pageOpts) []cardView {
-	sibs := map[skills.CardID]int{}
+	sibs := map[skills.CardID]int{} // children of each card, by parent
 	for _, c := range d.Cards {
 		sibs[c.Parent]++
 	}
 	out := make([]cardView, len(d.Cards))
 	for i, c := range d.Cards {
 		below := 0
-		for _, n := range d.Cards[i+1:] {
+		for _, n := range d.Cards[i+1:] { // depth is at most 6, so each card is passed at most 6 times
 			if n.Depth <= c.Depth {
 				break
 			}
@@ -184,11 +191,7 @@ func draftCards(d skills.Draft, o pageOpts) []cardView {
 		v := cardView{ID: c.ID, Parent: c.Parent, Position: c.Position, Depth: c.Depth, Rev: c.Rev,
 			Title: titleHTML(c.Title), RawTitle: c.Title, BodyHTML: draftBodyHTML(c.Body), BodyField: textArea(c.Body),
 			Top: c.Parent == 0, Open: c.ID == o.open, Below: below, Href: "?card=" + strconv.FormatInt(int64(c.ID), 10)}
-		for _, n := range d.Cards {
-			if n.Parent == c.ID {
-				v.Kids++
-			}
-		}
+		v.Kids = sibs[c.ID]
 		v.Editing = v.Open && o.edit
 		if v.Editing && o.mine != nil {
 			v.RawTitle, v.BodyField = o.mine.Title, textArea(o.mine.Body)
@@ -197,7 +200,7 @@ func draftCards(d skills.Draft, o pageOpts) []cardView {
 			v.CanUp, v.CanDown = c.Position > 0, c.Position < sibs[c.Parent]-1
 			v.CanIn, v.CanOut, v.CanJoin = c.Position > 0, c.Depth > 2, c.Position > 0
 		}
-		v.CanExplode = headingLine.MatchString(c.Body)
+		v.CanExplode = hasHeadings(c.Body)
 		out[i] = v
 	}
 	return out

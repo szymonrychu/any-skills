@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -115,11 +116,26 @@ func TestCardForms(t *testing.T) {
 	if c := s.card("deploy", "Notes"); c.Depth != 2 {
 		t.Errorf("after out: %+v", c)
 	}
-	// drag and drop: parent and position
+	// drag and drop: after a card, or first under a parent
 	deep := s.card("deploy", "Deep")
-	post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "parent": {idStr(steps)}, "position": {"0"}}, http.StatusSeeOther)
+	post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "first_under": {idStr(steps)}}, http.StatusSeeOther)
 	if c := s.card("deploy", "Deep"); c.Parent != steps.ID || c.Position != 0 {
-		t.Errorf("after drop: %+v", c)
+		t.Errorf("after drop first under: %+v", c)
+	}
+	nt := s.card("deploy", "Notes")
+	deep = s.card("deploy", "Deep")
+	post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {strconv.FormatInt(int64(nt.Parent), 10)}}, http.StatusSeeOther)
+	if c := s.card("deploy", "Deep"); c.Parent != nt.Parent || c.Position != nt.Position+1 {
+		t.Errorf("after drop after: %+v, notes %+v", c, nt)
+	}
+	// the neighbour is no longer under that parent: stale, nothing moved
+	deep = s.card("deploy", "Deep")
+	before := s.text("deploy")
+	resp, body := u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {idStr(steps)}})
+	wantStatus(t, resp, body, http.StatusConflict)
+	wantAll(t, fullMain(body), "so nothing was saved. Current text:")
+	if s.text("deploy") != before {
+		t.Errorf("a stale drop moved the card")
 	}
 
 	// split at an offset, join back, explode, delete
@@ -149,7 +165,7 @@ func TestCardForms(t *testing.T) {
 	// the page shows the forms with the new revisions
 	_, page = u.get("/skills/deploy")
 	for _, c := range s.draft("deploy").Cards {
-		wantAll(t, page, `id="card-`+idStr(c)+`"`, `name="rev" value="`+revStr(c)+`"`)
+		wantAll(t, page, `id="card-`+idStr(c)+`"`, `data-rev="`+revStr(c)+`"`)
 	}
 }
 
@@ -412,5 +428,94 @@ func TestSplitOffsetCountsLineBreaksOnce(t *testing.T) {
 	wantStatus(t, resp, body, http.StatusSeeOther)
 	if got := s.card("crlf", "C").Body; got != "xyz" {
 		t.Errorf("first part %q", got)
+	}
+}
+
+func TestSplitNeedsAnOffsetAndATitle(t *testing.T) {
+	s := newSite(t)
+	s.seedDeploy()
+	u := s.as("w")
+	_, page := u.get("/skills/deploy?edit=1&card=" + idStr(s.card("deploy", "Steps")))
+	if !regexp.MustCompile(`<input type="number" name="at"[^>]*required`).MatchString(page) || regexp.MustCompile(`name="at"[^>]*value=`).MatchString(page) {
+		t.Errorf("the offset field has a default or is not required:\n%s", mainOf(page))
+	}
+	wantAll(t, page, `name="split_title" maxlength="200" required`)
+	c := s.card("deploy", "Steps")
+	size := len([]rune(c.Body))
+	for name, v := range map[string]url.Values{
+		"empty":    {"at": {""}, "split_title": {"x"}},
+		"zero":     {"at": {"0"}, "split_title": {"x"}},
+		"past end": {"at": {strconv.Itoa(size + 5)}, "split_title": {"x"}},
+		"at end":   {"at": {strconv.Itoa(size)}, "split_title": {"x"}},
+		"no title": {"at": {"3"}, "split_title": {" "}},
+	} {
+		before := s.text("deploy")
+		v.Set("rev", revStr(c))
+		resp, body := u.post("/cards/"+idStr(c)+"/split", v)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d\n%s", name, resp.StatusCode, mainOf(body))
+		}
+		if s.text("deploy") != before {
+			t.Errorf("%s: the text changed", name)
+		}
+	}
+}
+
+func TestRefusedSplitPutsTheCardBack(t *testing.T) {
+	s := newSite(t)
+	s.seedDeploy()
+	c := s.card("deploy", "Steps") // "Do [[skill:other]] first."
+	before := s.text("deploy")
+	u := s.as("w")
+	typed := "Do [[skill:other]] first. Typed."
+	resp, body := u.post("/cards/"+idStr(c)+"/split", url.Values{"rev": {revStr(c)}, "at": {"8"}, "split_title": {"Cut"}, "title": {"Steps"}, "body": {typed}})
+	wantStatus(t, resp, body, http.StatusBadRequest)
+	wantAll(t, html.UnescapeString(fullMain(body)), "inside a reference", typed, "data-editor")
+	if s.text("deploy") != before {
+		t.Errorf("a refused split left the typed text saved")
+	}
+	if got := s.card("deploy", "Steps"); got.Body != c.Body {
+		t.Errorf("body %q", got.Body)
+	}
+}
+
+func TestExplodeIgnoresHeadingsInCode(t *testing.T) {
+	s := newSite(t)
+	s.mk("w", "fence", "git", "# F\n\n## Code\n\n```\n# not a heading\n```\n\n## Real\n\ntext\n\n### Sub\n\nbody\n")
+	s.mk("w", "fence2", "git", "# F\n\nA\n\n```\n# comment\n```\n")
+	_, page := s.as("w").get("/skills/fence2")
+	lacks(t, fullMain(page), "Explode headings")
+	// a card whose text holds a heading offers explode
+	c := s.draft("fence2").Cards[0]
+	body := "A\n\n## Sub\n\nx\n"
+	if _, err := s.e.UpdateCard(t.Context(), s.who("w"), c.ID, skills.CardPatch{Rev: c.Rev, Body: &body}); err != nil {
+		t.Fatal(err)
+	}
+	_, page = s.as("w").get("/skills/fence2")
+	wantAll(t, fullMain(page), "Explode headings")
+}
+
+func TestBigSkillRendersFast(t *testing.T) {
+	s := newSite(t)
+	s.mk("w", "big", "git", "# Big\n")
+	top := s.draft("big").Cards[0]
+	for batch := 0; batch < 6; batch++ {
+		nodes := make([]skills.CardNode, 500)
+		for i := range nodes {
+			nodes[i] = skills.CardNode{Title: "Card " + strconv.Itoa(batch*500+i), Body: "text"}
+		}
+		if _, err := s.e.AddCardTree(t.Context(), s.who("w"), "big", top.ID, nodes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(s.draft("big").Cards); n < 3000 {
+		t.Fatalf("%d cards", n)
+	}
+	u := s.as("w")
+	start := time.Now()
+	resp, body := u.get("/skills/big")
+	wantStatus(t, resp, body, http.StatusOK)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("3000 cards took %v", d)
 	}
 }

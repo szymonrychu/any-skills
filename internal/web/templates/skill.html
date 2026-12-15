@@ -8,7 +8,7 @@
 <div class="skill-page">
 <section class="cards-col" aria-label="Cards">
 {{if .Write}}<form method="post" action="/cards/0/move" id="form-move" hidden>
-<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev"><input type="hidden" name="parent"><input type="hidden" name="position">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev"><input type="hidden" name="after"><input type="hidden" name="after_rev"><input type="hidden" name="parent"><input type="hidden" name="first_under">
 </form>{{end}}
 <div id="outline" class="outline">
 {{range .Cards}}{{template "card" (ctx $ .)}}{{end}}
