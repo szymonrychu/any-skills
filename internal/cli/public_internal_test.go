@@ -71,7 +71,7 @@ func undoFixture(t *testing.T) (*engine.Engine, skills.Principal, skills.PutInpu
 	return e, p, in
 }
 
-var refusedFiles = []putFile{{path: "run.sh", content: []byte("echo​ new\n")}, {path: "extra.txt", content: []byte("x")}}
+var refusedFiles = []putFile{{path: "run.sh", content: []byte("echo\u200b new\n")}, {path: "extra.txt", content: []byte("x")}}
 
 func TestUndoRestoresTheExecutableFlagOfAReplacedFile(t *testing.T) {
 	e, p, in := undoFixture(t)
