@@ -27,9 +27,12 @@ var blocks = parser.NewParser(
 // to refuse.
 func Parse(src, fallbackTitle string) (Doc, error) {
 	if !utf8.ValidString(src) || strings.ContainsRune(src, 0) {
-		return Doc{}, fmt.Errorf("%w: the markdown is not valid UTF-8 text", skills.ErrInvalid)
+		return Doc{}, skills.Refused(skills.ErrInvalid, "the markdown is not valid UTF-8 text")
 	}
 	n := headerLen(src)
+	if err := checkMarkers(src[n:], lineOf(src, n)); err != nil {
+		return Doc{}, err
+	}
 	d := Doc{Header: src[:n], EOL: mainEOL(src)}
 	body := src[n:]
 	hs := headings(body)
@@ -66,6 +69,54 @@ func Parse(src, fallbackTitle string) (Doc, error) {
 		path, levels = append(path, card), append(levels, h.level)
 	}
 	return d, nil
+}
+
+// MaxMarkers is the longest run of quote and list markers that a line may
+// start with. goldmark takes time that grows with the square of it.
+const MaxMarkers = 256
+
+// CheckMarkers refuses text with a line that starts with more than MaxMarkers
+// bytes of quote or list markers: ">", "-", "+", "*", digits followed by "." or
+// ")", and the spaces and tabs between them. Parse calls it; text that goes into
+// a card without Parse must pass it too.
+func CheckMarkers(text string) error { return checkMarkers(text, 1) }
+
+// checkMarkers is CheckMarkers for text whose first line is line first.
+func checkMarkers(text string, first int) error {
+	for i, l := range splitLines(text) {
+		if markers(l.text) > MaxMarkers {
+			return skills.Refused(skills.ErrInvalid, fmt.Sprintf("line %d starts with more than %d characters of quote or list markers", first+i, MaxMarkers))
+		}
+	}
+	return nil
+}
+
+// markers is the length of the run of markers that s starts with, up to its last
+// marker.
+func markers(s string) int {
+	run := 0
+	for i := 0; i < len(s); {
+		switch c := s[i]; {
+		case c == ' ' || c == '\t':
+			i++
+			continue
+		case c == '>' || c == '-' || c == '+' || c == '*':
+			i++
+		case c >= '0' && c <= '9':
+			j := i
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			if j == len(s) || s[j] != '.' && s[j] != ')' {
+				return run
+			}
+			i = j + 1
+		default:
+			return run
+		}
+		run = i
+	}
+	return run
 }
 
 // singleRoot reports whether the text starts with a heading and every other

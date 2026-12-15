@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -117,6 +118,51 @@ func TestParseRefusesWhatIsNotText(t *testing.T) {
 	for _, src := range []string{"a\x00b", "a\xffb"} {
 		if _, err := Parse(src, "x"); !errors.Is(err, skills.ErrInvalid) {
 			t.Errorf("Parse(%q) = %v, want ErrInvalid", src, err)
+		}
+	}
+}
+
+func TestMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		ok   bool
+	}{
+		{strings.Repeat(">", 256) + " x", true},
+		{strings.Repeat(">", 257) + " x", false},
+		{strings.Repeat("> ", 128) + "x", true},
+		{strings.Repeat("> ", 128) + "> x", false},
+		{strings.Repeat("1. ", 85) + "- x", true},
+		{strings.Repeat("1. ", 85) + "-- x", false},
+		{strings.Repeat("1) - + * ", 28) + "1)++x", true},
+		{strings.Repeat("1) - + * ", 28) + "1)+++x", false},
+		{strings.Repeat(" ", 1000) + "x", true},
+		{strings.Repeat("1", 300) + " x", true},
+	} {
+		_, err := Parse("---\nname: a\n---\n\n# A\n\n"+tc.line+"\n", "x")
+		if tc.ok != (err == nil) {
+			t.Errorf("%.20q... (%d bytes): err = %v", tc.line, len(tc.line), err)
+		}
+		if err != nil && (!errors.Is(err, skills.ErrInvalid) || err.Error() != "line 7 starts with more than 256 characters of quote or list markers") {
+			t.Errorf("err = %v", err)
+		}
+		if (CheckMarkers(tc.line) == nil) != tc.ok {
+			t.Errorf("CheckMarkers disagrees with Parse on %.20q", tc.line)
+		}
+	}
+}
+
+// TestParseTime: the worst texts of the largest size Parse may get take
+// seconds at most.
+func TestParseTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip()
+	}
+	for _, line := range []string{strings.Repeat(">", 256), strings.Repeat("> ", 128), strings.Repeat("1. ", 85), strings.Repeat("- ", 128)} {
+		src := strings.Repeat(line+"\n", skills.MaxMarkdown/(len(line)+1))
+		start := time.Now()
+		parse(t, src)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%.10q...: %v", line, d)
 		}
 	}
 }

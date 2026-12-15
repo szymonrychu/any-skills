@@ -2,8 +2,10 @@ package skillmd
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -12,7 +14,7 @@ func header(t testing.TB, raw string) Header {
 	t.Helper()
 	h, err := ReadHeader(raw)
 	if err != nil {
-		t.Fatalf("ReadHeader(%q): %v", raw, err)
+		t.Fatalf("ReadHeader(%.300q): %v", raw, err)
 	}
 	if h.Raw != raw {
 		t.Fatalf("Raw = %q, want %q", h.Raw, raw)
@@ -112,21 +114,94 @@ func TestHeaderWithoutABlock(t *testing.T) {
 }
 
 func TestHeaderRefused(t *testing.T) {
-	for name, body := range map[string]string{
-		"broken YAML":          "name: [a\n",
-		"colon in plain text":  "name: a\ndescription: Use when: tidy\n",
-		"a list":               "- name\n",
-		"text":                 "name\n",
-		"the same key twice":   "name: a\nname: b\n",
-		"a second document":    "name: a\n...\nx\n",
-		"a name that is a map": "name: {a: b}\n",
-		"a description list":   "description: [a]\n",
-		"an alias as the name": "x: &n a\nname: *n\n",
-		"keys in braces":       "{name: a}\n",
-		"an anchor in use":     "name: &n a\nx: *n\n",
+	for _, tc := range []struct{ name, body, want string }{
+		{"a list", "- name\n", `line 2: "- name" is not a key and a value on one line`},
+		{"text", "name: a\nnot a key\n", `line 3: "not a key" is not a key and a value on one line`},
+		{"a line that goes on", "name: a: b\ndescription: x\n  y\n", `line 4: "  y" is not a key and a value on one line`},
+		{"the same key twice", "name: a\nname: b\n", "line 3: the key name is there twice"},
+		{"a second document", "name: a\n...\nx\n", `line 3: "..." is not a key and a value on one line`},
+		{"keys in braces", "{name: a}\n", "line 2: the name cannot be edited here"},
+		{"a name that is a map", "name: {a: b}\n", "line 2: the name is not text"},
+		{"a description list", "x: 1\ndescription: [a]\n", "line 3: the description is not text"},
+		{"an alias as the name", "x: &n a\nname: *n\n", "line 3: the name is not text"},
+		{"an anchor in use", "name: &n a\nx: *n\n", "line 2: the name cannot be edited here"},
+		{"an alias when not strict", "x: a: b\nname: *n\n", "line 3: anchors and aliases are not allowed"},
+		{"a list that is not closed", "name: [a\n", "line 2: the value of name is not closed"},
+		{"a quote that is not closed", "x: 1\ndescription: \"open\n", "line 3: the value of description is not closed"},
+		{"a block that is not closed", "x: a: b\ndescription: |\n  text\n", `line 4: "  text" is not a key`},
 	} {
-		if _, err := ReadHeader("---\n" + body + "---\n"); !errors.Is(err, skills.ErrInvalid) {
-			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		_, err := ReadHeader("\ufeff---\r\n" + strings.ReplaceAll(tc.body, "\n", "\r\n") + "---\r\n")
+		if !errors.Is(err, skills.ErrInvalid) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want ErrInvalid with %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+// keys is a header body of n lines, each line a different key: k0001: v.
+func keys(n int, value string) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "k%04d: %s\n", i, value)
+	}
+	return b.String()
+}
+
+func TestHeaderTooLarge(t *testing.T) {
+	body := keys(MaxHeader/10, "v")
+	body += strings.Repeat("#", MaxHeader-len(body)-1) + "\n"
+	header(t, "---\n"+body+"---\n")
+	_, err := ReadHeader("---\n" + body + "\n---\n")
+	if !errors.Is(err, skills.ErrInvalid) || err.Error() != "the header is larger than 16 KiB" {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// The header of a real skill that Claude Code reads although it is not strict
+// YAML: the description holds ": ".
+const lenientSkill = "---\nname: flow\ndescription: Orchestrating-agent rules: the flow amendments, concise output. Load when you lead.\n---\n\n"
+
+func TestHeaderLenient(t *testing.T) {
+	h := header(t, lenientSkill)
+	if !h.Lenient || h.Name != "flow" || h.Description != "Orchestrating-agent rules: the flow amendments, concise output. Load when you lead." {
+		t.Fatalf("read %+v", h)
+	}
+	if got, want := h.WithName("flow-2"), strings.Replace(lenientSkill, "name: flow", "name: flow-2", 1); got != want {
+		t.Errorf("rename:\n got %q\nwant %q", got, want)
+	}
+	got := h.WithDescription("Rules: new.")
+	if want := "---\nname: flow\ndescription: \"Rules: new.\"\n---\n\n"; got != want {
+		t.Errorf("description:\n got %q\nwant %q", got, want)
+	}
+	if back := header(t, got); back.Lenient || back.Description != "Rules: new." {
+		t.Errorf("read back %+v", back)
+	}
+
+	const other = "---\r\nname: 'flow' # c\r\n\r\n# note\r\nwhen: a: b \r\ndisable-model-invocation: true\r\n---\r\n"
+	h = header(t, other)
+	if !h.Lenient || h.Name != "flow" || h.Description != "" || !h.ManualOnly {
+		t.Fatalf("read %+v", h)
+	}
+	for _, tc := range []struct{ got, want string }{
+		{h.WithName("b"), strings.Replace(other, "'flow' # c", "'b'", 1)},
+		{h.WithDescription("d: e"), strings.Replace(other, "# c\r\n", "# c\r\ndescription: \"d: e\"\r\n", 1)},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("\n got %q\nwant %q", tc.got, tc.want)
+		}
+		if back := header(t, tc.got); !back.Lenient {
+			t.Errorf("%q is not read leniently", tc.got)
+		}
+	}
+}
+
+func TestHeaderIsLinear(t *testing.T) {
+	for _, body := range []string{keys(MaxHeader/9, "v"), keys(MaxHeader/12, "a: b")} {
+		start := time.Now()
+		for range 10 {
+			header(t, "---\n"+body+"---\n")
+		}
+		if d := time.Since(start) / 10; d > time.Second {
+			t.Errorf("a header of %d bytes took %v", len(body), d)
 		}
 	}
 }

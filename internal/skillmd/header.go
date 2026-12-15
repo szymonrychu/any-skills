@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,9 +23,17 @@ type Header struct {
 	ManualOnly             bool   // disable-model-invocation is true
 	HasName                bool   // the block has the key name
 	Found                  bool   // there is a block between --- lines
+	Lenient                bool   // the block is not strict YAML and was read line by line: LenientNote
 
 	name, desc place
 }
+
+// LenientNote goes with a header that was read leniently.
+const LenientNote = "header is not strict YAML; Claude Code reads it, other tools may not"
+
+// MaxHeader is the largest header block, in bytes. YAML takes time that grows
+// faster than the text.
+const MaxHeader = 16 << 10
 
 // place is where a value stands in Raw, or where its line is to be added.
 type place struct {
@@ -36,9 +46,10 @@ func (p place) put(raw, value string) string {
 }
 
 // ReadHeader reads a header block, with or without a byte order mark and blank
-// lines around it. Text without a block gives a Header with nothing Found.
-// Malformed YAML, a block that is not a mapping and a name or description that
-// is not plain text are refused.
+// lines around it. Text without a block gives a Header with nothing Found. A
+// block that is not strict YAML is read line by line (see readLenient). A block
+// over MaxHeader, a structure that cannot be read either way and a name or
+// description that is not plain text are refused, with the line.
 func ReadHeader(raw string) (Header, error) {
 	h := Header{Raw: raw}
 	start, stop, _, ok := block(raw)
@@ -46,9 +57,12 @@ func ReadHeader(raw string) (Header, error) {
 		return h, nil
 	}
 	h.Found = true
+	if stop-start > MaxHeader {
+		return Header{}, skills.Refused(skills.ErrInvalid, "the header is larger than 16 KiB")
+	}
 	m, err := readMapping(raw[start:stop])
 	if err != nil {
-		return Header{}, headerError("%v", err)
+		return readLenient(h, start, stop)
 	}
 	if v := m.value("disable-model-invocation"); v != nil {
 		var on any
@@ -59,16 +73,13 @@ func ReadHeader(raw string) (Header, error) {
 	_, desc := m.find("description")
 	for key, n := range map[string]*yaml.Node{"name": name, "description": desc} {
 		if n != nil && n.Kind != yaml.ScalarNode {
-			return Header{}, headerError("%s is not text", key)
+			return Header{}, headerError(raw, start, n.Line, "the %s is not text", key)
 		}
 	}
 	b := blockText{raw: raw, start: start, stop: stop, indent: m.indent()}
 	if name != nil {
 		h.HasName, h.Name = true, scalarText(name)
 		h.name = b.place(m, "name")
-		if !m.reads(raw, h.name, "name") {
-			return Header{}, headerError("the name is written in a way that cannot be edited; write it as name: %s", strconv.Quote(h.Name))
-		}
 	}
 	if desc != nil {
 		h.Description = strings.TrimSpace(scalarText(desc))
@@ -76,14 +87,120 @@ func ReadHeader(raw string) (Header, error) {
 	} else {
 		h.desc = b.newLine(h, "description")
 	}
-	if !m.reads(raw, h.desc, "description") {
-		return Header{}, headerError("the description cannot be edited; write one key per line")
+	// One parse proves both places; on failure, one more finds the culprit.
+	places := map[string]place{"description": h.desc}
+	if name != nil {
+		places["name"] = h.name
+	}
+	if !m.reads(raw, places) {
+		if name != nil && !m.reads(raw, map[string]place{"name": h.name}) {
+			return Header{}, headerError(raw, start, name.Line, "the name cannot be edited here; write it as name: %s on its own line", strconv.Quote(h.Name))
+		}
+		line := m.Line
+		if desc != nil {
+			line = desc.Line
+		}
+		return Header{}, headerError(raw, start, line, "the description cannot be edited here; write one key per line")
 	}
 	return h, nil
 }
 
-func headerError(format string, a ...any) error {
-	return fmt.Errorf("%w: the header of SKILL.md cannot be read: %s", skills.ErrInvalid, fmt.Sprintf(format, a...))
+// headerError names the line of SKILL.md, given the line in the block that
+// starts at start.
+func headerError(raw string, start, line int, format string, a ...any) error {
+	return skills.Refused(skills.ErrInvalid, fmt.Sprintf("the header of SKILL.md cannot be read: line %d: %s", lineOf(raw, start)+line-1, fmt.Sprintf(format, a...)))
+}
+
+// lineOf is the number of the line that holds raw[pos], from 1.
+func lineOf(raw string, pos int) int {
+	n := len(splitLines(raw[:pos]))
+	if pos == 0 || endsLine(raw[:pos]) {
+		n++
+	}
+	return n
+}
+
+var (
+	lenientKey = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?:[ \t]+(.*?))?[ \t]*$`)
+	aliasValue = regexp.MustCompile(`^[&*][^ \t]+([ \t]|$)`)
+)
+
+// readLenient reads a block that is not strict YAML the way Claude Code does:
+// lines of key: value at the start of the line, the value up to the end of the
+// line, comments and blank lines. Any other line is refused. It is linear.
+func readLenient(h Header, start, stop int) (Header, error) {
+	h.Lenient = true
+	seen := map[string]bool{}
+	pos, line := start, 1
+	for _, l := range splitLines(h.Raw[start:stop]) {
+		fail := func(format string, a ...any) (Header, error) {
+			return Header{}, headerError(h.Raw, start, line, format, a...)
+		}
+		t := strings.TrimLeft(l.text, " \t")
+		m := lenientKey.FindStringSubmatchIndex(l.text)
+		switch {
+		case t == "" || t[0] == '#':
+		case m == nil:
+			return fail("%q is not a key and a value on one line", truncate(l.text))
+		default:
+			key := l.text[m[2]:m[3]]
+			if seen[key] {
+				return fail("the key %s is there twice", key)
+			}
+			seen[key] = true
+			end := pos + len(strings.TrimRight(l.text, " \t"))
+			v, p := "", place{start: end, stop: end, before: " "}
+			if m[4] >= 0 {
+				v, p = l.text[m[4]:m[5]], place{start: pos + m[4], stop: end}
+			}
+			if aliasValue.MatchString(v) {
+				return fail("anchors and aliases are not allowed")
+			}
+			text, isText, read := lenientValue(v)
+			if !read && v != "" && strings.ContainsRune(`"'[{|>`, rune(v[0])) {
+				return fail("the value of %s is not closed", key)
+			}
+			switch key {
+			case "name", "description":
+				if !isText {
+					return fail("the %s is not text", key)
+				}
+				if key == "name" {
+					h.HasName, h.Name, h.name = true, text, p
+				} else {
+					h.Description, h.desc = strings.TrimSpace(text), p
+				}
+			case "disable-model-invocation":
+				var on any
+				h.ManualOnly = yaml.Unmarshal([]byte(v), &on) == nil && on == true
+			}
+		}
+		pos += len(l.text) + len(l.end)
+		line++
+	}
+	if !seen["description"] {
+		b := blockText{raw: h.Raw, start: start, stop: stop}
+		h.desc = b.newLine(h, "description")
+	}
+	return h, nil
+}
+
+// lenientValue reads a value as YAML on its own if it can (read), else as it
+// is written; it is not text when YAML reads a list or a mapping.
+func lenientValue(v string) (text string, isText, read bool) {
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte("v: "+v), &n); err != nil || len(n.Content) != 1 || len(n.Content[0].Content) != 2 {
+		return v, true, false
+	}
+	val := n.Content[0].Content[1]
+	return scalarText(val), val.Kind == yaml.ScalarNode, true
+}
+
+func truncate(s string) string {
+	if utf8.RuneCountInString(s) <= 40 {
+		return s
+	}
+	return string([]rune(s)[:40]) + "..."
 }
 
 // WithName returns the header with the name in place of the old one. A header
@@ -104,10 +221,12 @@ func (h Header) WithDescription(d string) string {
 		return h.Raw
 	}
 	old := h.Raw[h.desc.start:h.desc.stop]
-	if v, ok := blockScalar(d, old); ok {
+	if v, ok := blockScalar(d, old); ok && !h.Lenient {
 		raw := h.desc.put(h.Raw, v)
-		if got, err := ReadHeader(raw); err == nil && got.Description == d && got.Name == h.Name {
-			return raw
+		if start, stop, _, ok := block(raw); ok {
+			if m, err := readMapping(raw[start:stop]); err == nil && m.value("description") != nil && strings.TrimSpace(m.value("description").Value) == d {
+				return raw
+			}
 		}
 	}
 	return h.desc.put(h.Raw, scalar(d, old))
@@ -173,12 +292,15 @@ func (m mapping) indent() int {
 	return m.Content[0].Column - 1
 }
 
-// reads reports whether raw with a word put at p is a header in which key has
-// that word as its value and everything else is as in m. It proves that a value
-// can be replaced.
-func (m mapping) reads(raw string, p place, key string) bool {
+// reads reports whether raw with the word x put at each place is a header in
+// which each key has x as its value and everything else is as in m. It proves
+// that the values can be replaced.
+func (m mapping) reads(raw string, places map[string]place) bool {
 	const word = "x"
-	raw = p.put(raw, word)
+	keys := slices.SortedFunc(maps.Keys(places), func(a, b string) int { return places[b].start - places[a].start })
+	for _, k := range keys {
+		raw = places[k].put(raw, word)
+	}
 	start, stop, _, ok := block(raw)
 	if !ok {
 		return false
@@ -187,20 +309,21 @@ func (m mapping) reads(raw string, p place, key string) bool {
 	if err != nil {
 		return false
 	}
-	if v := got.value(key); v == nil || v.Kind != yaml.ScalarNode || v.Value != word {
-		return false
+	for _, k := range keys {
+		if v := got.value(k); v == nil || v.Kind != yaml.ScalarNode || v.Value != word {
+			return false
+		}
 	}
-	return sameExcept(m, got, key)
+	return sameExcept(m, got, keys)
 }
 
-func sameExcept(a, b mapping, key string) bool {
+func sameExcept(a, b mapping, keys []string) bool {
 	rest := func(m mapping) (out []*yaml.Node) {
 		if m.Node == nil {
 			return nil
 		}
-		skip, _ := m.find(key)
 		for i := 0; i+1 < len(m.Content); i += 2 {
-			if m.Content[i] != skip {
+			if k := m.Content[i]; k.Kind != yaml.ScalarNode || !slices.Contains(keys, k.Value) {
 				out = append(out, m.Content[i], m.Content[i+1])
 			}
 		}
