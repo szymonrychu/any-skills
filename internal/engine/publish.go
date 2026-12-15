@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/pmezard/go-difflib/difflib"
 
@@ -17,12 +16,8 @@ import (
 )
 
 // findings runs the publish check (C10) over the draft: SKILL.md in editing form,
-// the description, the trigger line and every supporting file that is text.
-func (e *Engine) findings(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Skill, files []store.FileRef) ([]skills.Finding, error) {
-	text, err := e.draftText(ctx, tx, t, s)
-	if err != nil {
-		return nil, err
-	}
+// the description, the trigger line and every supporting file, valid UTF-8 or not.
+func (e *Engine) findings(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Skill, text string, files []store.FileRef) ([]skills.Finding, error) {
 	out := []skills.Finding{}
 	out = append(out, check.Scan(skillFile, []byte(text))...)
 	out = append(out, check.Scan("description", []byte(s.Description))...)
@@ -32,9 +27,7 @@ func (e *Engine) findings(ctx context.Context, tx *store.Tx, t skills.TenantID, 
 		if err != nil {
 			return nil, err
 		}
-		if utf8.Valid(content) {
-			out = append(out, check.Scan(f.Path, content)...)
-		}
+		out = append(out, check.Scan(f.Path, content)...)
 	}
 	return out, nil
 }
@@ -61,8 +54,12 @@ func sameAsVersion(s store.Skill, body string, files []store.FileRef, v store.Ve
 // transaction of the caller, and updates s. The published text is exactly the
 // compiled draft. A draft that equals the published version gives that version
 // back and changes nothing. The caller has checked the draft revision and, for
-// Override, the admin role.
-func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal, s *store.Skill, in skills.PublishInput) (skills.Version, error) {
+// admin says whether the caller holds the admin role of the tenant; Override
+// without it is refused here, so no caller can skip the gate.
+func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal, s *store.Skill, in skills.PublishInput, admin bool) (skills.Version, error) {
+	if in.Override && !admin {
+		return skills.Version{}, skills.Refused(skills.ErrForbidden, "only an admin can publish over the check")
+	}
 	t := p.TenantID
 	doc, _, err := e.loadDoc(ctx, tx, t, *s)
 	if err != nil {
@@ -99,7 +96,11 @@ func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal
 	if strings.TrimSpace(s.Description) == "" {
 		return skills.Version{}, invalidf("not published: %s has no description; give it one first", s.Name)
 	}
-	found, err := e.findings(ctx, tx, t, *s, files)
+	editing, err := e.editingText(ctx, tx, t, doc)
+	if err != nil {
+		return skills.Version{}, err
+	}
+	found, err := e.findings(ctx, tx, t, *s, editing, files)
 	if err != nil {
 		return skills.Version{}, err
 	}
@@ -159,9 +160,6 @@ func (e *Engine) Publish(ctx context.Context, p skills.Principal, name string, i
 		if err := in.Validate(); err != nil {
 			return err
 		}
-		if in.Override && !e.access(p.TenantID).Allows(p, skills.RoleAdmin) {
-			return skills.Refused(skills.ErrForbidden, "only an admin can publish over the check")
-		}
 		t := p.TenantID
 		s, err := e.lockedSkill(ctx, tx, t, name)
 		if err != nil {
@@ -170,7 +168,7 @@ func (e *Engine) Publish(ctx context.Context, p skills.Principal, name string, i
 		if s.DraftRev != in.DraftRev {
 			return e.draftStale(ctx, tx, t, s, in.DraftRev)
 		}
-		out, err = e.publishTx(ctx, tx, p, &s, in)
+		out, err = e.publishTx(ctx, tx, p, &s, in, e.access(t).Allows(p, skills.RoleAdmin))
 		return err
 	})
 	return out, err
@@ -196,7 +194,7 @@ func (e *Engine) PutSkill(ctx context.Context, p skills.Principal, in skills.Put
 		if err != nil {
 			return err
 		}
-		out, err = e.publishTx(ctx, tx, p, &s, skills.PublishInput{DraftRev: s.DraftRev, Note: in.Note})
+		out, err = e.publishTx(ctx, tx, p, &s, skills.PublishInput{DraftRev: s.DraftRev, Note: in.Note}, false)
 		return err
 	})
 	return out, err
@@ -286,7 +284,11 @@ func (e *Engine) Changes(ctx context.Context, p skills.Principal, name string) (
 		if err != nil {
 			return err
 		}
-		draft, err := e.draftText(ctx, tx, t, s)
+		doc, _, err := e.loadDoc(ctx, tx, t, s)
+		if err != nil {
+			return err
+		}
+		draft, err := e.editingText(ctx, tx, t, doc)
 		if err != nil {
 			return err
 		}
@@ -349,7 +351,7 @@ func (e *Engine) Changes(ctx context.Context, p skills.Principal, name string) (
 		if pubTrigger != s.Trigger {
 			out.Fields = append(out.Fields, skills.FieldChange{Field: "trigger", From: pubTrigger, To: s.Trigger})
 		}
-		if out.Findings, err = e.findings(ctx, tx, t, s, files); err != nil {
+		if out.Findings, err = e.findings(ctx, tx, t, s, draft, files); err != nil {
 			return err
 		}
 		cards, err := tx.ListCards(ctx, t, s.ID)

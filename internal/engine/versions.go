@@ -172,7 +172,20 @@ func (e *Engine) Restore(ctx context.Context, p skills.Principal, name string, v
 		if err != nil {
 			return err
 		}
+		fields := s.Description != v.Description || s.Trigger != v.Trigger
 		s.Description, s.Trigger = v.Description, v.Trigger
+		note := map[string]any{"name": s.Name, "version": version}
+		if v.Category != s.Category {
+			switch cat, err := tx.CategoryByName(ctx, t, v.Category); {
+			case err == nil:
+				s.CategoryID, s.Category, fields = cat.ID, cat.Name, true
+				note["category"] = cat.Name
+			case errorsIsNotFound(err):
+				note["category_left"] = s.Category // the category of the version is gone
+			default:
+				return err
+			}
+		}
 		if err := e.fillDraft(ctx, tx, t, &s, h.WithName(s.Name)+body[0]); err != nil {
 			return err
 		}
@@ -180,10 +193,12 @@ func (e *Engine) Restore(ctx context.Context, p skills.Principal, name string, v
 		if err != nil {
 			return err
 		}
+		var old []string
 		for _, f := range have {
 			if err := tx.DeleteDraftFile(ctx, t, s.ID, f.Path); err != nil {
 				return err
 			}
+			old = append(old, f.SHA256)
 		}
 		for _, f := range vfiles {
 			if err := tx.SetDraftFile(ctx, t, s.ID, f); err != nil {
@@ -199,17 +214,23 @@ func (e *Engine) Restore(ctx context.Context, p skills.Principal, name string, v
 			}
 			if errorsIsNotFound(err) || other.ID == s.ID {
 				s.Source = &src
+			} else {
+				note["source_dropped"] = src.Repo + " " + src.Path // another skill holds it now
 			}
+		}
+		if fields {
+			s.Rev++
 		}
 		s.DraftRev++
 		s.Changed = true
 		if err := tx.UpdateSkillRow(ctx, t, s); err != nil {
 			return err
 		}
-		if _, err := tx.DropUnusedBlobs(ctx, t); err != nil {
+		if err := dropBlobs(ctx, tx, t, old...); err != nil {
 			return err
 		}
-		if err := e.event(ctx, tx, p, &s.ID, "restored", map[string]any{"name": s.Name, "version": version, "draft_rev": s.DraftRev}); err != nil {
+		note["rev"], note["draft_rev"] = s.Rev, s.DraftRev
+		if err := e.event(ctx, tx, p, &s.ID, "restored", note); err != nil {
 			return err
 		}
 		out, err = e.draftOf(ctx, tx, t, s.ID)

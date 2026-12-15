@@ -168,6 +168,7 @@ func TestFileAndVersionTenantsAreIsolated(t *testing.T) {
 			}
 		}
 		// Tenant b may use the same name and path without seeing a's file.
+		must(e.CreateCategory(ctx, wb, "x"))
 		must(e.CreateSkill(ctx, wb, skills.SkillInput{Name: "secret", Description: "d", Category: "x"}))
 		if _, err := e.DraftFile(ctx, wb, "secret", "f.txt"); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("b sees a file: %v", err)

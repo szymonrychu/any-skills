@@ -69,3 +69,14 @@ func (e *Engine) ToStoredForTest(ctx context.Context, p skills.Principal, text s
 	})
 	return out, ids, err
 }
+
+// PutBlobForTest is putBlob.
+func PutBlobForTest(ctx context.Context, tx *store.Tx, t skills.TenantID, content []byte) (string, error) {
+	return putBlob(ctx, tx, t, content)
+}
+
+// DeleteFileAndDropForTest is DeleteFile.
+func (e *Engine) DeleteFileAndDropForTest(ctx context.Context, p skills.Principal, name, path string, rev int) error {
+	_, err := e.DeleteFile(ctx, p, name, path, rev)
+	return err
+}

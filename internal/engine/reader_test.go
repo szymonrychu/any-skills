@@ -73,8 +73,9 @@ func TestReaderHistoryMatchesByID(t *testing.T) {
 				got = append(got, ev.Action)
 			}
 		}
-		if !slices.Equal(got, []string{"skill_created"}) {
-			t.Errorf("a reader sees %v of x, want only the new one's skill_created", got)
+		slices.Sort(got)
+		if !slices.Equal(got, []string{"published", "skill_created"}) {
+			t.Errorf("a reader sees %v of x, want only the new one's skill_created and published", got)
 		}
 	})
 }

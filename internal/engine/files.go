@@ -4,7 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"slices"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/szymonrychu/any-skills/internal/skillmd"
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -13,6 +17,33 @@ import (
 
 const skillFile = "SKILL.md"
 
+// putBlob stores content and keeps its row from being dropped by another
+// transaction until this one ends.
+func putBlob(ctx context.Context, tx *store.Tx, t skills.TenantID, content []byte) (string, error) {
+	for range 3 {
+		sha, _, err := tx.PutBlob(ctx, t, content)
+		if err != nil {
+			return "", err
+		}
+		held, err := tx.LockBlob(ctx, t, sha)
+		if err != nil || held {
+			return sha, err
+		}
+	}
+	return "", fmt.Errorf("blob of %d bytes could not be stored", len(content))
+}
+
+// dropBlobs removes the blobs that nothing holds any more.
+func dropBlobs(ctx context.Context, tx *store.Tx, t skills.TenantID, shas ...string) error {
+	slices.Sort(shas)
+	for _, sha := range slices.Compact(shas) {
+		if err := tx.DropBlobIfUnused(ctx, t, sha); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // draftText is SKILL.md of the draft of s as an editor shows it: the header and
 // the cards, a mention as [[skill:name]].
 func (e *Engine) draftText(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Skill) (string, error) {
@@ -20,6 +51,11 @@ func (e *Engine) draftText(ctx context.Context, tx *store.Tx, t skills.TenantID,
 	if err != nil {
 		return "", err
 	}
+	return e.editingText(ctx, tx, t, doc)
+}
+
+// editingText is the compiled doc in editing form.
+func (e *Engine) editingText(ctx context.Context, tx *store.Tx, t skills.TenantID, doc skillmd.Doc) (string, error) {
 	out, err := e.toEditing(ctx, tx, t, doc.Compile())
 	if err != nil {
 		return "", err
@@ -86,10 +122,19 @@ func (e *Engine) DraftFile(ctx context.Context, p skills.Principal, name, path s
 // checkFileRoom refuses a file that would leave a skill with more than the
 // allowed count or bytes, or with a file and a folder of one path.
 func checkFileRoom(files []store.FileRef, in skills.FileInput) error {
+	if first, _, _ := strings.Cut(in.Path, "/"); strings.HasSuffix(first, ":") {
+		return invalidf("%q: the first folder name cannot end in a colon", in.Path)
+	}
+	if norm.NFC.String(in.Path) != in.Path {
+		return invalidf("%q is not in Unicode normal form NFC", in.Path)
+	}
 	count, total := 1, int64(len(in.Content))
 	for _, f := range files {
 		if f.Path == in.Path {
 			continue
+		}
+		if strings.EqualFold(f.Path, in.Path) {
+			return invalidf("a file named %s already exists; names must differ in more than case", f.Path)
 		}
 		if strings.HasPrefix(f.Path, in.Path+"/") || strings.HasPrefix(in.Path, f.Path+"/") {
 			return invalidf("%s cannot be a file and a folder at once (%s)", in.Path, f.Path)
@@ -129,7 +174,7 @@ func (e *Engine) PutFile(ctx context.Context, p skills.Principal, name string, i
 		}
 		sum := sha256.Sum256(in.Content)
 		sha := hex.EncodeToString(sum[:])
-		replaced := false
+		old := ""
 		for _, f := range files {
 			if f.Path != in.Path {
 				continue
@@ -138,16 +183,16 @@ func (e *Engine) PutFile(ctx context.Context, p skills.Principal, name string, i
 				out, err = e.draftOf(ctx, tx, t, s.ID)
 				return err
 			}
-			replaced = true
+			old = f.SHA256
 		}
-		if _, _, err := tx.PutBlob(ctx, t, in.Content); err != nil {
+		if _, err := putBlob(ctx, tx, t, in.Content); err != nil {
 			return err
 		}
 		if err := tx.SetDraftFile(ctx, t, s.ID, store.FileRef{Path: in.Path, SHA256: sha, Executable: in.Executable}); err != nil {
 			return err
 		}
-		if replaced {
-			if _, err := tx.DropUnusedBlobs(ctx, t); err != nil {
+		if old != "" && old != sha {
+			if err := dropBlobs(ctx, tx, t, old); err != nil {
 				return err
 			}
 		}
@@ -181,11 +226,19 @@ func (e *Engine) DeleteFile(ctx context.Context, p skills.Principal, name, path 
 		if s.DraftRev != draftRev {
 			return e.draftStale(ctx, tx, t, s, draftRev)
 		}
+		files, err := tx.ListDraftFiles(ctx, t, s.ID)
+		if err != nil {
+			return err
+		}
 		if err := tx.DeleteDraftFile(ctx, t, s.ID, path); err != nil {
 			return err
 		}
-		if _, err := tx.DropUnusedBlobs(ctx, t); err != nil {
-			return err
+		for _, f := range files {
+			if f.Path == path {
+				if err := dropBlobs(ctx, tx, t, f.SHA256); err != nil {
+					return err
+				}
+			}
 		}
 		s.DraftRev++
 		s.Changed = true

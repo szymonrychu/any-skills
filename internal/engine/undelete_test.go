@@ -22,7 +22,7 @@ func TestUndelete(t *testing.T) {
 		publish(t, e, w, "x", 1)
 		ok(t, e.FillDraftForTest(ctx, w, "x", "# Steps\n\nNothing.\n"))
 		publish(t, e, w, "x", 2)
-		putFile(t, e, w, "a", "scripts/run.sh", []byte{0xff, 0xfe, 1, 2, '\r', '\n'})
+		putFile(t, e, w, "a", "scripts/run.sh", []byte{0xff, 0xfe, 0x80, 0x81, '\r', '\n'})
 		publish(t, e, w, "a", 1)
 		ok(t, e.FillDraftForTest(ctx, w, "a", "# A\n\nDraft text, unpublished.\n"))
 		before := must(e.GetDraft(ctx, w, "a"))
@@ -59,7 +59,7 @@ func TestUndelete(t *testing.T) {
 		ok(t, e.Store().Read(ctx, func(tx *store.Tx) error {
 			f := after.Files[0]
 			b, err := tx.GetBlob(ctx, tenantA, f.SHA256)
-			if err != nil || string(b) != "\xff\xfe\x01\x02\r\n" {
+			if err != nil || string(b) != "\xff\xfe\x80\x81\r\n" {
 				t.Errorf("file bytes %q (%v)", b, err)
 			}
 			return nil
