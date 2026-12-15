@@ -1,0 +1,45 @@
+{{template "head" .}}
+<div class="crumbs"><a href="/">Skills</a>{{with .Skill.Category}} / <a href="{{$.CategoryHref}}">{{.}}</a>{{end}}</div>
+<div class="head"><h1>{{.Skill.Name}}</h1> {{template "marks" .Skill}}</div>
+<p>{{.Skill.Description}}</p>
+{{with .Skill.Trigger}}<p class="muted">Load when: {{.}}</p>{{end}}
+{{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
+{{template "source" .}}
+<div class="skill-page">
+<section class="cards-col" aria-label="Cards">
+{{if .Write}}<form method="post" action="/cards/0/move" id="form-move" hidden>
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev"><input type="hidden" name="parent"><input type="hidden" name="position">
+</form>{{end}}
+<div id="outline" class="outline">
+{{range .Cards}}{{template "card" (ctx $ .)}}{{end}}
+</div>
+{{if and .Write (not .Cards)}}<form method="post" action="/skills/{{.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="parent" value="0"><label>Top card title <input type="text" name="title" required maxlength="200"></label> <button type="submit" class="primary">Add top card</button></form>{{end}}
+{{if .Write}}<p class="muted ol-keys">Keys on a focused card: up and down arrows move between cards, Enter edits, Ctrl with the arrows moves the card. Drag a card onto the upper or lower half of another to place it before or after, or onto its right third to make it the last child.</p>{{end}}
+</section>
+{{template "panel" .}}
+</div>
+{{if .Write}}<script src="/static/outline.js" defer></script>{{end}}
+{{template "foot" .}}
+{{define "card"}}{{$c := .Card}}{{$r := .Root}}<article class="ol-card lvl-{{$c.Depth}}{{if $c.Open}} active{{end}}" id="card-{{$c.ID}}" data-id="{{$c.ID}}" data-parent="{{$c.Parent}}" data-position="{{$c.Position}}" data-children-count="{{$c.Kids}}" data-rev="{{$c.Rev}}" data-depth="{{$c.Depth}}"{{if and $r.Write (not $c.Top) (not $c.Editing)}} draggable="true"{{end}}{{if $r.Write}} tabindex="0"{{end}}{{if $c.Open}} aria-current="true"{{end}}>
+<h2 class="ct">{{$c.Title}}</h2>
+{{if $c.Editing}}{{template "cardedit" .}}{{else}}
+<div class="ol-body">{{$c.BodyHTML}}</div>
+{{if $r.Write}}{{template "cardops" .}}{{end}}
+{{end}}
+</article>
+{{end}}
+{{define "cardops"}}{{$c := .Card}}{{$r := .Root}}<details class="ol-ops"{{if $c.Open}} open{{end}}><summary>Actions</summary>
+<div class="ol-opbar">
+<a class="btn" id="link-edit-{{$c.ID}}" href="{{$r.SkillHref}}?card={{$c.ID}}&amp;edit=1#card-{{$c.ID}}">Edit</a>
+{{if $c.CanUp}}{{template "movebtn" (mv . "up" "Up")}}{{end}}
+{{if $c.CanDown}}{{template "movebtn" (mv . "down" "Down")}}{{end}}
+{{if $c.CanIn}}{{template "movebtn" (mv . "in" "In")}}{{end}}
+{{if $c.CanOut}}{{template "movebtn" (mv . "out" "Out")}}{{end}}
+{{if $c.CanJoin}}<form method="post" action="/cards/{{$c.ID}}/join" id="form-join-{{$c.ID}}"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}"><button type="submit">Join into the card before</button></form>{{end}}
+{{if $c.CanExplode}}<form method="post" action="/cards/{{$c.ID}}/explode" id="form-explode-{{$c.ID}}"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}"><button type="submit">Explode headings into cards</button></form>{{end}}
+</div>
+<form method="post" action="/skills/{{$r.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="parent" value="{{$c.ID}}"><label>New child card <input type="text" name="title" required maxlength="200"></label> <button type="submit">Add child</button></form>
+{{if not $c.Top}}<details class="ol-del"><summary>Delete</summary>
+<form method="post" action="/cards/{{$c.ID}}/delete" id="form-delete-{{$c.ID}}"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}"><button type="submit" class="danger">Delete this card{{if $c.Below}} and the {{$c.Below}} below it{{end}}</button></form></details>{{end}}
+</details>{{end}}
+{{define "movebtn"}}<form method="post" action="/cards/{{.ID}}/move" id="form-{{.Dir}}-{{.ID}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev" value="{{.Rev}}"><input type="hidden" name="dir" value="{{.Dir}}"><button type="submit">{{.Label}}</button></form>{{end}}

@@ -68,7 +68,7 @@ func New(o Options) http.Handler {
 }
 
 // areas are the page areas New mounts.
-var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory}
+var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory, registerSkill, registerCards}
 
 // build mounts the given areas; tests add their own.
 func build(o Options, areas ...func(pageRegistrar)) http.Handler {
@@ -81,7 +81,13 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	funcs := template.FuncMap{"ts": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }}
+	funcs := template.FuncMap{
+		"ts":  func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
+		"ctx": func(root map[string]any, c cardView) cardCtxView { return cardCtxView{Root: root, Card: c} },
+		"mv": func(v cardCtxView, dir, label string) moveButton {
+			return moveButton{ID: v.Card.ID, Rev: v.Card.Rev, Dir: dir, Label: label, CSRF: v.Root["CSRF"]}
+		},
+	}
 	h := &handler{o: o, tmpl: template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))}
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {

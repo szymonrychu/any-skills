@@ -443,6 +443,13 @@ func TestCSRFOnEveryPost(t *testing.T) {
 		"POST /categories/{name}":        "/categories/git",
 		"POST /categories/{name}/delete": "/categories/git/delete",
 		"POST /skills":                   "/skills",
+		"POST /skills/{name}/cards":      "/skills/git-workflow/cards",
+		"POST /cards/{id}/save":          "/cards/1/save",
+		"POST /cards/{id}/move":          "/cards/1/move",
+		"POST /cards/{id}/split":         "/cards/1/split",
+		"POST /cards/{id}/join":          "/cards/1/join",
+		"POST /cards/{id}/explode":       "/cards/1/explode",
+		"POST /cards/{id}/delete":        "/cards/1/delete",
 	}
 	s := newSite(t)
 	s.seed()
