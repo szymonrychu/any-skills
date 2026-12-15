@@ -147,3 +147,22 @@ func BenchmarkSearchWithLimit(b *testing.B) {
 		}
 	}
 }
+
+// TestReaderHistoryIsBounded: the queries of a reader's History page do not
+// grow with the number of published skills.
+func TestReaderHistoryIsBounded(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	ctx, w := t.Context(), writer()
+	must(e.CreateCategory(ctx, w, "git"))
+	for i := range 600 {
+		name := fmt.Sprintf("skill-%03d", i)
+		must(e.CreateSkill(ctx, w, skills.SkillInput{Name: name, Description: "d", Category: "git"}))
+		ok(t, e.PublishForTest(ctx, w, name, 1))
+	}
+	before := e.Store().QueryCount()
+	got := must(e.History(ctx, reader(), skills.HistoryFilter{Limit: 50}))
+	if used := e.Store().QueryCount() - before; len(got) != 50 || used > 5 {
+		t.Errorf("%d events took %d queries", len(got), used)
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -41,12 +42,18 @@ type Store struct {
 	rw, ro  *sql.DB
 	pg      bool
 	version int64
+	queries atomic.Int64
 }
+
+// QueryCount is the number of statements run through transactions so far, for
+// tests that bound the work of a call.
+func (s *Store) QueryCount() int64 { return s.queries.Load() }
 
 // Tx is one transaction; its methods are the store operations.
 type Tx struct {
 	tx *sql.Tx
 	pg bool
+	n  *atomic.Int64
 }
 
 // Open opens (creating if needed) the database and applies pending migrations.
@@ -158,7 +165,7 @@ func (s *Store) run(ctx context.Context, db *sql.DB, readOnly bool, fn func(tx *
 			_ = tx.Rollback()
 		}
 	}()
-	if err := fn(&Tx{tx: tx, pg: s.pg}); err != nil {
+	if err := fn(&Tx{tx: tx, pg: s.pg, n: &s.queries}); err != nil {
 		return err
 	}
 	done = true
@@ -185,6 +192,7 @@ func (tx *Tx) rewrite(q string) string {
 }
 
 func (tx *Tx) exec(ctx context.Context, q string, args ...any) (int64, error) {
+	tx.n.Add(1)
 	res, err := tx.tx.ExecContext(ctx, tx.rewrite(q), args...)
 	if err != nil {
 		return 0, err
@@ -193,6 +201,7 @@ func (tx *Tx) exec(ctx context.Context, q string, args ...any) (int64, error) {
 }
 
 func (tx *Tx) row(ctx context.Context, q string, args ...any) *sql.Row {
+	tx.n.Add(1)
 	return tx.tx.QueryRowContext(ctx, tx.rewrite(q), args...)
 }
 
@@ -201,6 +210,7 @@ type scanner interface{ Scan(dest ...any) error }
 
 // collect runs a query and scans every row with scan.
 func collect[T any](ctx context.Context, tx *Tx, scan func(scanner) (T, error), q string, args ...any) ([]T, error) {
+	tx.n.Add(1)
 	rows, err := tx.tx.QueryContext(ctx, tx.rewrite(q), args...)
 	if err != nil {
 		return nil, err
