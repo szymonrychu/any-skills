@@ -4,9 +4,12 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -61,12 +64,18 @@ var alwaysLoad = mcp.Meta{"anthropic/alwaysLoad": true}
 // resolves the caller of each call; log gets one line per call, never tool
 // arguments.
 func New(ctx context.Context, svc skills.Service, principal PrincipalFunc, log *slog.Logger, opts Options) *mcp.Server {
+	return build(ctx, svc, principal, log, opts, true)
+}
+
+// build is New; withInstructions false skips reading the skills, for requests
+// other than initialize, which need only the role.
+func build(ctx context.Context, svc skills.Service, principal PrincipalFunc, log *slog.Logger, opts Options, withInstructions bool) *mcp.Server {
 	if log == nil {
 		log = slog.Default()
 	}
 	instructions, writer := catalogue.Fallback(), false
 	if p, err := principal(ctx); err == nil {
-		instructions, writer = callerView(ctx, svc, p, log, opts.InstructionsLimit)
+		instructions, writer = callerView(ctx, svc, p, log, opts.InstructionsLimit, withInstructions)
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "any-skills", Version: version.Version},
 		&mcp.ServerOptions{Logger: log, Instructions: instructions, SchemaCache: schemas})
@@ -80,18 +89,30 @@ func New(ctx context.Context, svc skills.Service, principal PrincipalFunc, log *
 	return s
 }
 
-// callerView reads what the server object depends on: the instructions and
-// whether the caller may edit.
-func callerView(ctx context.Context, svc skills.Service, p skills.Principal, log *slog.Logger, limit int) (string, bool) {
+// logErr logs err at Error, or at Debug when the request was cancelled.
+func logErr(ctx context.Context, log *slog.Logger, msg string, err error, args ...any) {
+	level := slog.LevelError
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		level = slog.LevelDebug
+	}
+	log.Log(ctx, level, msg, append(args, "error", err)...)
+}
+
+// callerView reads what the server object depends on: whether the caller may
+// edit and, when asked, the instructions.
+func callerView(ctx context.Context, svc skills.Service, p skills.Principal, log *slog.Logger, limit int, withInstructions bool) (string, bool) {
 	writer := false
 	if roles, err := svc.Roles(ctx, p); err != nil {
-		log.Error("roles unreadable", "error", err)
+		logErr(ctx, log, "roles unreadable", err)
 	} else {
 		writer = slices.Contains(roles, skills.RoleWrite) || slices.Contains(roles, skills.RoleAdmin)
 	}
+	if !withInstructions {
+		return catalogue.Fallback(), writer
+	}
 	list, err := svc.Skills(ctx, p, skills.SkillFilter{})
 	if err != nil {
-		log.Error("skills unreadable for the instructions", "error", err)
+		logErr(ctx, log, "skills unreadable for the instructions", err)
 		return catalogue.Fallback(), writer
 	}
 	return catalogue.Instructions(list, limit), writer
@@ -107,6 +128,51 @@ func onlyGetting(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		return res, err
 	}
+}
+
+// checked is implemented by tool inputs with numbers that must not be negative.
+type checked interface{ check() error }
+
+// MaxResult is the most one result may take on the wire: the SDK sends it
+// twice (as text and as structured content), and the login proxy in front of
+// the service cuts a response at 1 MiB.
+const MaxResult = 960 << 10
+
+// sized is implemented by results that can be large; what names the thing in
+// the refusal text.
+type sized interface{ what() string }
+
+// tooLarge refuses a result whose two encoded copies pass MaxResult. Text is
+// never cut.
+func tooLarge(out any) error {
+	s, ok := out.(sized)
+	if !ok {
+		return nil
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil
+	}
+	if n := 2 * len(b); n > MaxResult {
+		return skills.Refused(skills.ErrInvalid, fmt.Sprintf("%s is too large to send over MCP (%d bytes); open it in the web UI or export the skill", s.what(), n))
+	}
+	return nil
+}
+
+// num is a named number of a tool input.
+type num struct {
+	name string
+	v    int64
+}
+
+// notNegative refuses the first negative of the numbers.
+func notNegative(nums ...num) error {
+	for _, x := range nums {
+		if x.v < 0 {
+			return skills.Refused(skills.ErrInvalid, x.name+" must not be negative")
+		}
+	}
+	return nil
 }
 
 // logged is implemented by tool inputs that name a skill.
@@ -126,7 +192,15 @@ func add[In, Out any](s *mcp.Server, t tools, tool *mcp.Tool, f func(context.Con
 		var out Out
 		p, err := t.principal(ctx)
 		if err == nil {
+			if c, ok := any(in).(checked); ok {
+				err = c.check()
+			}
+		}
+		if err == nil {
 			out, err = f(ctx, p, in)
+		}
+		if err == nil {
+			err = tooLarge(out)
 		}
 		skill := ""
 		if l, ok := any(in).(logged); ok {
@@ -136,7 +210,7 @@ func add[In, Out any](s *mcp.Server, t tools, tool *mcp.Tool, f func(context.Con
 		t.log.Info("tool call", "tool", tool.Name, "skill", skill, "tenant", string(p.TenantID), "by", p.By(), "agent", p.Agent, "result", result)
 		if err != nil {
 			if result == "internal" {
-				t.log.Error("tool call failed", "tool", tool.Name, "error", err)
+				logErr(ctx, t.log, "tool call failed", err, "tool", tool.Name)
 			}
 			return nil, out, errors.New(msg)
 		}
@@ -230,6 +304,46 @@ func Handler(svc skills.Service, principal PrincipalFunc, log *slog.Logger, opts
 	if maxBody <= 0 {
 		maxBody = DefaultMaxBody
 	}
-	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return New(r.Context(), svc, principal, log, opts) },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, Logger: log, MaxRequestBodyBytes: maxBody})
+	inner := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return build(r.Context(), svc, principal, log, opts, r.Context().Value(instructionsKey{}) != nil)
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, Logger: log, MaxRequestBodyBytes: maxBody})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Body != nil {
+			head, _ := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+			if carriesInstructions(head) {
+				r = r.WithContext(context.WithValue(r.Context(), instructionsKey{}, true))
+			}
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
+
+type instructionsKey struct{}
+
+// carriesInstructions reports whether a JSON-RPC body holds a request whose
+// answer carries the instructions: initialize, or server/discover of the newer protocol.
+func carriesInstructions(body []byte) bool {
+	body = bytes.TrimSpace(body)
+	var msgs []struct {
+		Method string `json:"method"`
+	}
+	if len(body) > 0 && body[0] == '[' {
+		_ = json.Unmarshal(body, &msgs)
+	} else {
+		var m struct {
+			Method string `json:"method"`
+		}
+		_ = json.Unmarshal(body, &m)
+		msgs = append(msgs, m)
+	}
+	for _, m := range msgs {
+		if m.Method == "initialize" || m.Method == "server/discover" {
+			return true
+		}
+	}
+	return false
 }

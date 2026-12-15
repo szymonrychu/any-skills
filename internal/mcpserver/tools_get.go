@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -18,7 +20,9 @@ var gettingTools = []string{"category_list", "skill_list", "skill_search", "skil
 
 const (
 	defaultSearchLimit  = 20
+	maxSearchLimit      = 100
 	defaultHistoryLimit = 50
+	maxHistoryLimit     = 500
 )
 
 type (
@@ -68,6 +72,7 @@ type (
 		Mentions []string  `json:"mentions"`
 		Files    []fileOut `json:"files"`
 		Markdown string    `json:"markdown"`
+		label    string
 	}
 	fileGetIn struct {
 		Name    string `json:"name"`
@@ -80,6 +85,7 @@ type (
 		Executable    bool    `json:"executable"`
 		Content       *string `json:"content,omitempty"`
 		ContentBase64 *string `json:"content_base64,omitempty" jsonschema:"set instead of content when the file is not UTF-8 text"`
+		label         string
 	}
 	graphOut struct {
 		Nodes []skills.GraphNode `json:"nodes"`
@@ -103,6 +109,24 @@ type (
 		Events []eventOut `json:"events"`
 	}
 )
+
+func (o skillGetOut) what() string { return o.label }
+func (o fileGetOut) what() string  { return o.label }
+
+func (i skillGetIn) check() error { return notNegative(num{"version", int64(i.Version)}) }
+func (i fileGetIn) check() error  { return notNegative(num{"version", int64(i.Version)}) }
+func (i historyIn) check() error {
+	if i.Limit < 0 || i.Limit > maxHistoryLimit {
+		return skills.Refused(skills.ErrInvalid, fmt.Sprintf("limit must be between 0 and %d", maxHistoryLimit))
+	}
+	return notNegative(num{"after", i.After})
+}
+func (i skillSearchIn) check() error {
+	if i.Limit < 0 || i.Limit > maxSearchLimit {
+		return skills.Refused(skills.ErrInvalid, fmt.Sprintf("limit must be between 0 and %d", maxSearchLimit))
+	}
+	return nil
+}
 
 func (i skillGetIn) logSkill() string { return i.Name }
 func (i fileGetIn) logSkill() string  { return i.Name }
@@ -174,7 +198,9 @@ func registerGet(s *mcp.Server, t tools) {
 		v, err := t.svc.Skills(ctx, p, skills.SkillFilter{Category: in.Category})
 		return skillsOf(v), err
 	})
-	add(s, t, ro("skill_search", "Search the published skills by words in their name, description or text."),
+	search := ro("skill_search", "Search the published skills by words in their name, description or text.")
+	search.InputSchema = withMaximum(schemaFor[skillSearchIn](), maxSearchLimit)
+	add(s, t, search,
 		func(ctx context.Context, p skills.Principal, in skillSearchIn) (skillListOut, error) {
 			limit := in.Limit
 			if limit <= 0 {
@@ -190,7 +216,7 @@ func registerGet(s *mcp.Server, t tools) {
 		if err != nil {
 			return skillGetOut{}, err
 		}
-		return skillGetOut{skillOut: skillOf(d.SkillSummary), Mentions: strs(d.Mentions), Files: filesOf(d.Files), Markdown: d.Markdown}, nil
+		return skillGetOut{skillOut: skillOf(d.SkillSummary), Mentions: strs(d.Mentions), Files: filesOf(d.Files), Markdown: d.Markdown, label: "SKILL.md of " + in.Name}, nil
 	})
 	add(s, t, ro("file_get", "Read one file of a skill by path. SKILL.md gives the same text as skill_get. A file that is not UTF-8 text comes as content_base64."),
 		func(ctx context.Context, p skills.Principal, in fileGetIn) (fileGetOut, error) {
@@ -199,13 +225,13 @@ func registerGet(s *mcp.Server, t tools) {
 				if err != nil {
 					return fileGetOut{}, err
 				}
-				return fileGetOut{Path: in.Path, Size: int64(len(d.Markdown)), Content: &d.Markdown}, nil
+				return fileGetOut{Path: in.Path, Size: int64(len(d.Markdown)), Content: &d.Markdown, label: "SKILL.md of " + in.Name}, nil
 			}
 			f, err := t.svc.GetFile(ctx, p, in.Name, in.Path, in.Version)
 			if err != nil {
 				return fileGetOut{}, err
 			}
-			out := fileGetOut{Path: f.Path, Size: f.Size, Executable: f.Executable}
+			out := fileGetOut{Path: f.Path, Size: f.Size, Executable: f.Executable, label: "file " + in.Path + " of " + in.Name}
 			if isText(f.Content) {
 				c := string(f.Content)
 				out.Content = &c
@@ -226,7 +252,9 @@ func registerGet(s *mcp.Server, t tools) {
 			}
 			return graphOut(g), err
 		})
-	add(s, t, ro("history", "Recent events of the skills, newest first: who did what and when."),
+	hist := ro("history", "Recent events of the skills, newest first: who did what and when.")
+	hist.InputSchema = withMaximum(schemaFor[historyIn](), maxHistoryLimit)
+	add(s, t, hist,
 		func(ctx context.Context, p skills.Principal, in historyIn) (historyOut, error) {
 			limit := in.Limit
 			if limit <= 0 {
@@ -245,4 +273,11 @@ func registerGet(s *mcp.Server, t tools) {
 			}
 			return out, err
 		})
+}
+
+// withMaximum bounds the limit property of s.
+func withMaximum(s *jsonschema.Schema, max int) *jsonschema.Schema {
+	m := float64(max)
+	s.Properties["limit"].Maximum = &m
+	return s
 }

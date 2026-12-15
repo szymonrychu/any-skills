@@ -133,6 +133,7 @@ type (
 		Cards       []skills.Card    `json:"cards"`
 		Files       []fileOut        `json:"files"`
 		MentionedBy []skills.Mention `json:"mentioned_by"`
+		label       string
 	}
 	versionOut struct {
 		Name    string `json:"name"`
@@ -158,6 +159,30 @@ func (i outlineImportIn) logSkill() string  { return i.Skill }
 func (i outlinePublishIn) logSkill() string { return i.Skill }
 func (i filePutIn) logSkill() string        { return i.Skill }
 func (i fileDeleteIn) logSkill() string     { return i.Skill }
+
+func (o outlineOut) what() string { return o.label }
+
+func (i skillUpdateIn) check() error { return notNegative(num{"rev", int64(i.Rev)}) }
+func (i skillDeleteIn) check() error { return notNegative(num{"rev", int64(i.Rev)}) }
+func (i skillPutIn) check() error    { return notNegative(num{"draft_rev", int64(i.DraftRev)}) }
+func (i cardAddIn) check() error     { return notNegative(num{"parent", i.Parent}) }
+func (i cardTreeAddIn) check() error { return notNegative(num{"parent", i.Parent}) }
+func (i cardUpdateIn) check() error {
+	return notNegative(num{"card", i.Card}, num{"rev", int64(i.Rev)})
+}
+func (i cardMoveIn) check() error {
+	return notNegative(num{"card", i.Card}, num{"rev", int64(i.Rev)}, num{"parent", i.Parent})
+}
+func (i cardSplitIn) check() error {
+	return notNegative(num{"card", i.Card}, num{"rev", int64(i.Rev)}, num{"offset", int64(i.Offset)})
+}
+func (i cardRevIn) check() error        { return notNegative(num{"card", i.Card}, num{"rev", int64(i.Rev)}) }
+func (i outlineImportIn) check() error  { return notNegative(num{"draft_rev", int64(i.DraftRev)}) }
+func (i outlinePublishIn) check() error { return notNegative(num{"draft_rev", int64(i.DraftRev)}) }
+func (i filePutIn) check() error        { return notNegative(num{"draft_rev", int64(i.DraftRev)}) }
+func (i fileDeleteIn) check() error     { return notNegative(num{"draft_rev", int64(i.DraftRev)}) }
+func (i categoryUpdateIn) check() error { return notNegative(num{"rev", int64(i.Rev)}) }
+func (i categoryDeleteIn) check() error { return notNegative(num{"rev", int64(i.Rev)}) }
 
 func headOf(d skills.Draft) draftHead {
 	return draftHead{skillOut: skillOf(d.SkillSummary), Rev: d.Rev, DraftRev: d.DraftRev, Changed: d.Changed}
@@ -276,7 +301,7 @@ func registerEdit(s *mcp.Server, t tools) {
 	add(s, t, rw("outline_get", "Read a skill's draft: the header, every card with its id and rev, the files and the skills that mention it."),
 		func(ctx context.Context, p skills.Principal, in outlineGetIn) (outlineOut, error) {
 			d, err := svc.GetDraft(ctx, p, in.Skill)
-			return outlineOut{draftHead: headOf(d), Header: d.Header, Cards: cardsOf(d.Cards), Files: filesOf(d.Files), MentionedBy: mentionsOf(d.MentionedBy)}, err
+			return outlineOut{draftHead: headOf(d), Header: d.Header, Cards: cardsOf(d.Cards), Files: filesOf(d.Files), MentionedBy: mentionsOf(d.MentionedBy), label: "draft of " + in.Skill}, err
 		})
 	add(s, t, rw("outline_import", "Replace the draft's cards with a markdown document, one card per heading. file_name must end in .md or .markdown."),
 		func(ctx context.Context, p skills.Principal, in outlineImportIn) (draftCardsOut, error) {

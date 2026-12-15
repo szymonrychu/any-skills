@@ -428,21 +428,7 @@ func TestEveryToolRuns(t *testing.T) {
 	}
 
 	srv := New(context.Background(), svc, Fixed(skills.Principal{}), quiet, Options{})
-	node := []any{map[string]any{"title": "t", "children": []any{map[string]any{"title": "u"}}}}
-	calls := map[string]map[string]any{
-		"category_list": nil, "skill_list": nil, "skill_search": {"query": "q"}, "skill_get": {"name": "a"},
-		"file_get": {"name": "a", "path": "f"}, "graph": nil, "history": nil,
-		"skill_create": {"name": "a", "description": "d", "category": "c"}, "skill_update": {"name": "a", "rev": 1, "new_name": "b"},
-		"skill_delete": {"name": "a", "rev": 1}, "skill_put": {"name": "a", "markdown": "m"},
-		"card_add": {"skill": "a", "title": "t"}, "card_tree_add": {"skill": "a", "nodes": node},
-		"card_update": {"card": 1, "rev": 1, "body": "b"}, "card_move": {"card": 1, "rev": 1, "parent": 2},
-		"card_split": {"card": 1, "rev": 1, "offset": 3, "title": "t"}, "card_join": {"card": 1, "rev": 1},
-		"card_explode": {"card": 1, "rev": 1}, "card_delete": {"card": 1, "rev": 1},
-		"outline_get": {"skill": "a"}, "outline_import": {"skill": "a", "file_name": "x.md", "markdown": "m", "draft_rev": 1},
-		"outline_publish": {"skill": "a", "draft_rev": 1}, "file_put": {"skill": "a", "path": "f", "draft_rev": 1, "content": "hi"},
-		"file_delete":     {"skill": "a", "path": "f", "draft_rev": 1},
-		"category_create": {"name": "n"}, "category_update": {"name": "n", "rev": 1, "new_name": "m"}, "category_delete": {"name": "n", "rev": 1},
-	}
+	calls := toolArgs()
 	for _, name := range writerTools {
 		args, ok := calls[name]
 		if !ok {
@@ -472,5 +458,24 @@ func TestEveryToolRuns(t *testing.T) {
 		if res := callTool(t, srv, "file_put", args); !res.IsError {
 			t.Errorf("file_put %v accepted", c)
 		}
+	}
+}
+
+// toolArgs gives valid arguments for every tool of the writer list.
+func toolArgs() map[string]map[string]any {
+	node := []any{map[string]any{"title": "t", "children": []any{map[string]any{"title": "u"}}}}
+	return map[string]map[string]any{
+		"category_list": nil, "skill_list": nil, "skill_search": {"query": "q"}, "skill_get": {"name": "a"},
+		"file_get": {"name": "a", "path": "f"}, "graph": nil, "history": nil,
+		"skill_create": {"name": "a", "description": "d", "category": "c"}, "skill_update": {"name": "a", "rev": 1, "new_name": "b"},
+		"skill_delete": {"name": "a", "rev": 1}, "skill_put": {"name": "a", "markdown": "m"},
+		"card_add": {"skill": "a", "title": "t"}, "card_tree_add": {"skill": "a", "nodes": node},
+		"card_update": {"card": 1, "rev": 1, "body": "b"}, "card_move": {"card": 1, "rev": 1, "parent": 2},
+		"card_split": {"card": 1, "rev": 1, "offset": 3, "title": "t"}, "card_join": {"card": 1, "rev": 1},
+		"card_explode": {"card": 1, "rev": 1}, "card_delete": {"card": 1, "rev": 1},
+		"outline_get": {"skill": "a"}, "outline_import": {"skill": "a", "file_name": "x.md", "markdown": "m", "draft_rev": 1},
+		"outline_publish": {"skill": "a", "draft_rev": 1}, "file_put": {"skill": "a", "path": "f", "draft_rev": 1, "content": "hi"},
+		"file_delete":     {"skill": "a", "path": "f", "draft_rev": 1},
+		"category_create": {"name": "n"}, "category_update": {"name": "n", "rev": 1, "new_name": "m"}, "category_delete": {"name": "n", "rev": 1},
 	}
 }
