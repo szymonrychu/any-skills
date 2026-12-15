@@ -114,9 +114,6 @@ func (d *Doc) Split(n *Node, offset int, title string) (*Node, error) {
 		if parent == nil {
 			return refuse("the top card cannot be split, as it can have no card next to it")
 		}
-		if err := CheckMarkers(title); err != nil {
-			return err
-		}
 		size := utf8.RuneCountInString(n.Body)
 		if offset <= 0 || offset >= size {
 			return refuse("offset %d is not inside the text of the card (1 to %d)", offset, size-1)
@@ -134,6 +131,9 @@ func (d *Doc) Split(n *Node, offset int, title string) (*Node, error) {
 		second.setText(n.Body[at:])
 		if first.Body == "" || second.Body == "" {
 			return refuse("the cut leaves no text on one side")
+		}
+		if err := CheckMarkers(second.Body); err != nil { // the cut starts a line
+			return err
 		}
 		m = &Node{Title: strings.TrimSpace(title), Body: second.Body, Tail: join(second.Tail, n.Tail), Children: n.Children}
 		n.Body, n.Tail, n.Children = *first.Lead+first.Body, nil, nil
@@ -320,8 +320,6 @@ func (d *Doc) Add(parent *Node, pos int, n *Node) error {
 			case err != nil:
 			case in[c]:
 				err = refuse("the card is already in this text")
-			case CheckMarkers(c.Title) != nil:
-				err = CheckMarkers(c.Title)
 			default:
 				err = CheckMarkers(c.Body)
 			}

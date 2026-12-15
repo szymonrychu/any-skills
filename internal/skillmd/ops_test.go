@@ -367,7 +367,10 @@ func TestCardTextMarkers(t *testing.T) {
 			return d.Add(d.Root, 0, &Node{Title: "New", Children: []*Node{{Title: "Kid", Body: "ok\r\n" + deep}}})
 		}},
 		{"split", func(d *Doc) error {
-			_, err := d.Split(card(t, *d, "Papers"), 3, deep)
+			if err := d.SetBody(card(t, *d, "Papers"), "ok "+deep); err != nil {
+				t.Fatal(err)
+			}
+			_, err := d.Split(card(t, *d, "Papers"), 3, "x") // the cut starts a line with the markers
 			return err
 		}},
 		{"join", func(d *Doc) error {
@@ -384,6 +387,9 @@ func TestCardTextMarkers(t *testing.T) {
 		d := parse(t, tidy)
 		before := d.Compile()
 		err := tc.op(&d)
+		if tc.name == "split" {
+			before = strings.Replace(before, "Sort them.\r\n\r\n\r\nFile them.", "ok "+deep, 1)
+		}
 		if !errors.Is(err, skills.ErrInvalid) || !strings.HasSuffix(err.Error(), text) {
 			t.Errorf("%s: got %v", tc.name, err)
 		}
