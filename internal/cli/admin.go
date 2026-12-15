@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/engine"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -25,13 +26,40 @@ func newAdminCmd() *cobra.Command {
 		Long: `Commands for the operator of a local database. They open the database directly,
 never a remote, and need a local principal with the admin role in every tenant.`,
 	}
-	cmd.AddCommand(newAdminExportCmd(), newAdminImportCmd())
+	cmd.AddCommand(newAdminExportCmd(), newAdminImportCmd(), newTenantPurgeCmd())
 	return cmd
 }
 
 // adminRun checks the admin gate from config alone (so a refused run never
 // opens or creates the database), opens the local engine and runs f.
 func adminRun(cmd *cobra.Command, f func(ctx context.Context, e *engine.Engine, p skills.Principal) (engine.BackupReport, error)) (err error) {
+	var rep engine.BackupReport
+	err = adminOpen(cmd, func(ctx context.Context, _ *config.Config, _ string, e *engine.Engine, p skills.Principal) (err error) {
+		rep, err = f(ctx, e, p)
+		return err
+	})
+	if errors.Is(err, skills.ErrExists) {
+		return fmt.Errorf("the database already holds data: import into an empty database, or pass --replace to wipe it and restore: %w", err)
+	}
+	if err != nil {
+		return err
+	}
+	return printResult(cmd, rep, func(w io.Writer) error {
+		var total int64
+		for _, t := range slices.Sorted(maps.Keys(rep.Rows)) {
+			total += rep.Rows[t]
+			if _, err := fmt.Fprintf(w, "%-16s %d\n", t, rep.Rows[t]); err != nil {
+				return err
+			}
+		}
+		_, err := fmt.Fprintf(w, "%d tables, %d rows (%s, schema %d)\n", len(rep.Rows), total, rep.Dialect, rep.SchemaVersion)
+		return err
+	})
+}
+
+// adminOpen is the gate and the engine of the admin commands: it runs f with
+// the config, the local tenant, the engine and the admin principal.
+func adminOpen(cmd *cobra.Command, f func(ctx context.Context, cfg *config.Config, tenant string, e *engine.Engine, p skills.Principal) error) (err error) {
 	cfg, err := loadConfig(cmd)
 	if err != nil {
 		return err
@@ -60,24 +88,7 @@ func adminRun(cmd *cobra.Command, f func(ctx context.Context, e *engine.Engine, 
 		return err
 	}
 	defer func() { err = errors.Join(err, e.Close()) }()
-	rep, err := f(ctx, e, p)
-	if errors.Is(err, skills.ErrExists) {
-		return fmt.Errorf("the database already holds data: import into an empty database, or pass --replace to wipe it and restore: %w", err)
-	}
-	if err != nil {
-		return err
-	}
-	return printResult(cmd, rep, func(w io.Writer) error {
-		var total int64
-		for _, t := range slices.Sorted(maps.Keys(rep.Rows)) {
-			total += rep.Rows[t]
-			if _, err := fmt.Fprintf(w, "%-16s %d\n", t, rep.Rows[t]); err != nil {
-				return err
-			}
-		}
-		_, err := fmt.Fprintf(w, "%d tables, %d rows (%s, schema %d)\n", len(rep.Rows), total, rep.Dialect, rep.SchemaVersion)
-		return err
-	})
+	return f(ctx, cfg, tenant, e, p)
 }
 
 func newAdminExportCmd() *cobra.Command {

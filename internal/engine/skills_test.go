@@ -466,8 +466,7 @@ func TestReusedNameIsADifferentSkill(t *testing.T) {
 		ok(t, e.DeleteSkill(ctx, w, "a", old.Rev))
 		fresh := mk(t, e, "a", "git", "# New a\n")
 
-		bID := store1(t, e, "b")
-		got := must(e.VersionEditingForTest(ctx, w, bID, 1))
+		got := versionEditing(t, e, w, "b", 1)
 		if !strings.Contains(got, "`a`") || strings.Contains(got, "[[skill:a]]") {
 			t.Errorf("old version shows %q", got)
 		}

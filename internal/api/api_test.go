@@ -90,6 +90,7 @@ func TestErrorStatusMapping(t *testing.T) {
 		{skills.ErrForbidden, 403},
 		{&skills.Unauthenticated{Reason: "expired"}, 401},
 		{skills.ErrNotImplemented, 501},
+		{skills.Refused(skills.ErrUnavailable, "GitHub did not answer in time; try again"), 502},
 		{errors.New("pq: secret SQL text"), 500},
 	} {
 		f := &fake{err: tc.err}

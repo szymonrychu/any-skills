@@ -8,6 +8,11 @@ export ANY_SKILLS_DATABASE__URL="file:$PWD/service.db"
 server=$!
 curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7878/readyz
 curl -sf http://127.0.0.1:7878/api/v1/whoami | grep -q '"subject"'
+curl -sf -X POST -H 'Content-Type: application/json' -d '{"name":"ops"}' http://127.0.0.1:7878/api/v1/categories | grep -q '"name":"ops"'
+curl -sf -X PUT -H 'Content-Type: application/json' \
+  -d '{"description":"Release it","category":"ops","markdown":"# Release\n\nTag, then push.\n"}' \
+  http://127.0.0.1:7878/api/v1/skills/release | grep -q '"version":1'
+curl -sf http://127.0.0.1:7878/api/v1/skills/release | grep -q 'Tag, then push'
 kill "$server"
 ```
 

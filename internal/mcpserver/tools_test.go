@@ -29,7 +29,7 @@ var (
 		"skill_create", "skill_update", "skill_delete", "skill_put",
 		"card_add", "card_tree_add", "card_update", "card_move", "card_split", "card_join", "card_explode", "card_delete",
 		"outline_get", "outline_import", "outline_publish", "file_put", "file_delete",
-		"category_create", "category_update", "category_delete",
+		"category_create", "category_update", "category_delete", "repo_scan", "repo_import",
 	}
 )
 
@@ -427,6 +427,12 @@ func TestEveryToolRuns(t *testing.T) {
 		return []skills.Card{card}, nil
 	}
 	svc.DeleteCardFunc = func(context.Context, skills.Principal, skills.CardID, int) error { return nil }
+	svc.RepoScanFunc = func(context.Context, skills.Principal, skills.RepoScanInput) (skills.RepoScan, error) {
+		return skills.RepoScan{}, nil
+	}
+	svc.RepoImportFunc = func(context.Context, skills.Principal, skills.RepoImportInput) (skills.RepoImport, error) {
+		return skills.RepoImport{}, nil
+	}
 	svc.GetFileFunc = func(context.Context, skills.Principal, string, string, int) (skills.File, error) {
 		return skills.File{}, nil
 	}
@@ -481,5 +487,6 @@ func toolArgs() map[string]map[string]any {
 		"outline_publish": {"skill": "a", "draft_rev": 1}, "file_put": {"skill": "a", "path": "f", "draft_rev": 1, "content": "hi"},
 		"file_delete":     {"skill": "a", "path": "f", "draft_rev": 1},
 		"category_create": {"name": "n"}, "category_update": {"name": "n", "rev": 1, "new_name": "m"}, "category_delete": {"name": "n", "rev": 1},
+		"repo_scan": {"repo": "o/r", "version": "v1"}, "repo_import": {"repo": "o/r", "version": "v1", "sha": "0123456789012345678901234567890123456789", "skills": []any{map[string]any{"path": "a"}}},
 	}
 }
