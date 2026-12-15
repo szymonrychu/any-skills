@@ -19,11 +19,11 @@ func TestUndelete(t *testing.T) {
 		mk(t, e, "a", "git", "# A\n\nText of a.\n\n## Sub\n\nMore.\n")
 		// x mentions a in its version 1 only: a can go, and x v1 shows it again later.
 		mk(t, e, "x", "git", uses("Steps", "a"))
-		ok(t, e.PublishForTest(ctx, w, "x", 1))
+		publish(t, e, w, "x", 1)
 		ok(t, e.FillDraftForTest(ctx, w, "x", "# Steps\n\nNothing.\n"))
-		ok(t, e.PublishForTest(ctx, w, "x", 2))
-		ok(t, e.PutFileForTest(ctx, w, "a", "scripts/run.sh", []byte{0, 1, 2, '\r', '\n'}))
-		ok(t, e.PublishForTest(ctx, w, "a", 1))
+		publish(t, e, w, "x", 2)
+		putFile(t, e, w, "a", "scripts/run.sh", []byte{0xff, 0xfe, 0x80, 0x81, '\r', '\n'})
+		publish(t, e, w, "a", 1)
 		ok(t, e.FillDraftForTest(ctx, w, "a", "# A\n\nDraft text, unpublished.\n"))
 		before := must(e.GetDraft(ctx, w, "a"))
 		aID := store1(t, e, "a")
@@ -59,7 +59,7 @@ func TestUndelete(t *testing.T) {
 		ok(t, e.Store().Read(ctx, func(tx *store.Tx) error {
 			f := after.Files[0]
 			b, err := tx.GetBlob(ctx, tenantA, f.SHA256)
-			if err != nil || string(b) != "\x00\x01\x02\r\n" {
+			if err != nil || string(b) != "\xff\xfe\x80\x81\r\n" {
 				t.Errorf("file bytes %q (%v)", b, err)
 			}
 			return nil
@@ -217,11 +217,11 @@ func TestUndeleteRestoresPublishedMentions(t *testing.T) {
 		ctx, w, adm := t.Context(), writer(), admin()
 		mk(t, e, "d", "git", "")
 		b := mk(t, e, "b", "git", uses("Steps", "d"))
-		ok(t, e.PublishForTest(ctx, w, "b", 3))
+		publish(t, e, w, "b", 1)
 		ok(t, e.DeleteSkill(ctx, w, "b", b.Rev))
 		must(e.UndeleteSkill(ctx, adm, idOf(t, e, "b"), skills.UndeleteInput{}))
 		dd := must(e.GetDraft(ctx, w, "d"))
-		wantText(t, e.DeleteSkill(ctx, w, "d", dd.Rev), skills.ErrConflict, "d cannot be deleted: it is mentioned by b (card Steps, published version 3)")
+		wantText(t, e.DeleteSkill(ctx, w, "d", dd.Rev), skills.ErrConflict, "d cannot be deleted: it is mentioned by b (card Steps, published version 1)")
 		if g := must(e.Graph(ctx, reader(), false)); len(g.Edges) != 0 {
 			// d has no published version, so the edge is not in the published graph.
 			t.Errorf("published edges = %v", g.Edges)
@@ -309,7 +309,7 @@ func TestUndeleteRebuildsAMentionInAHeading(t *testing.T) {
 		c := must(e.GetDraft(ctx, w, "c"))
 		ok(t, e.DeleteSkill(ctx, w, "c", c.Rev))
 		must(e.UndeleteSkill(ctx, admin(), idOf(t, e, "b"), skills.UndeleteInput{}))
-		ok(t, e.PublishForTest(ctx, w, "b", 1))
+		publish(t, e, w, "b", 1)
 		// The heading of the published text names the deleted skill, not its id.
 		xID := store1(t, e, "b")
 		got := must(e.VersionEditingForTest(ctx, w, xID, 1))

@@ -2,81 +2,18 @@ package engine
 
 import (
 	"context"
-	"strings"
 
-	"github.com/szymonrychu/any-skills/internal/skillmd"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
 )
 
-// Test doors for what the later tasks of the plan build (publish, files): they
+// Test doors for what the later tasks of the plan build (import, outline): they
 // write the same rows through the store so the tests of this task can have a
 // published skill, a file and a source. The tasks that own those methods replace
 // their use.
 
 // Store is the engine's store.
 func (e *Engine) Store() *store.Store { return e.st }
-
-// PublishForTest stores the draft of name as the published version version.
-func (e *Engine) PublishForTest(ctx context.Context, p skills.Principal, name string, version int) error {
-	return e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
-		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
-		if err != nil {
-			return err
-		}
-		doc, _, err := e.loadDoc(ctx, tx, t, s)
-		if err != nil {
-			return err
-		}
-		text := doc.Compile()
-		body := strings.TrimPrefix(text, doc.Header)
-		files, err := tx.ListDraftFiles(ctx, t, s.ID)
-		if err != nil {
-			return err
-		}
-		v := store.Version{Skill: s.ID, Version: version, Name: s.Name, Category: s.Category, Description: s.Description, Trigger: s.Trigger,
-			Header: s.Header, Body: body, ManualOnly: s.ManualOnly, Actor: p.Subject, ActorName: p.Name, Agent: p.Agent}
-		if s.Source != nil {
-			v.Source = s.Source
-		}
-		if err := tx.InsertVersion(ctx, t, v, files); err != nil {
-			return err
-		}
-		refs, err := skillmd.FindRefs(body)
-		if err != nil {
-			return err
-		}
-		var ids []skills.SkillID
-		for _, r := range refs {
-			ids = append(ids, r.ID)
-		}
-		live, err := tx.LockMentionTargets(ctx, t, ids)
-		if err != nil {
-			return err
-		}
-		if err := tx.SetPublishedMentions(ctx, t, s.ID, live); err != nil {
-			return err
-		}
-		s.PublishedVersion, s.Changed = version, false
-		return tx.UpdateSkillRow(ctx, t, s)
-	})
-}
-
-// PutFileForTest sets a draft file.
-func (e *Engine) PutFileForTest(ctx context.Context, p skills.Principal, name, path string, content []byte) error {
-	return e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
-		s, err := e.lockedSkill(ctx, tx, p.TenantID, name)
-		if err != nil {
-			return err
-		}
-		sha, _, err := tx.PutBlob(ctx, p.TenantID, content)
-		if err != nil {
-			return err
-		}
-		return tx.SetDraftFile(ctx, p.TenantID, s.ID, store.FileRef{Path: path, SHA256: sha})
-	})
-}
 
 // FillDraftForTest replaces the draft text of name with markdown, as an import
 // of an outline does.
@@ -131,4 +68,15 @@ func (e *Engine) ToStoredForTest(ctx context.Context, p skills.Principal, text s
 		return err
 	})
 	return out, ids, err
+}
+
+// PutBlobForTest is putBlob.
+func PutBlobForTest(ctx context.Context, tx *store.Tx, t skills.TenantID, content []byte) (string, error) {
+	return putBlob(ctx, tx, t, content)
+}
+
+// DeleteFileAndDropForTest is DeleteFile.
+func (e *Engine) DeleteFileAndDropForTest(ctx context.Context, p skills.Principal, name, path string, rev int) error {
+	_, err := e.DeleteFile(ctx, p, name, path, rev)
+	return err
 }
