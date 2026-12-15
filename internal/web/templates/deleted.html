@@ -1,0 +1,12 @@
+{{template "head" .}}
+<h1>Deleted skills</h1>
+{{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
+{{if .Gone}}<table>
+<tr><th>Name</th><th>Category</th><th>Last version</th><th>Deleted by</th><th>When</th><th>Bring back</th></tr>
+{{range .Gone}}<tr><td class="mono">{{.Name}}</td><td>{{.Category}}</td><td>{{if .Version}}{{.Version}}{{else}}none{{end}}</td><td>{{.By}}{{with .Agent}} ({{.}}){{end}}</td><td>{{ts .DeletedAt}}</td><td>
+<form method="post" action="/deleted/{{.ID}}/restore" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label>Name <input type="text" name="name" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{if eq .ID $.TypedID}}{{$.Typed.Name}}{{else}}{{.Name}}{{end}}"></label>
+<label>Category <input type="text" name="category" maxlength="64" placeholder="{{.Category}}" value="{{if eq .ID $.TypedID}}{{$.Typed.Category}}{{end}}"></label>
+<button type="submit">Bring back</button></form></td></tr>{{end}}
+</table>{{else}}<p class="muted">No skill has been deleted.</p>{{end}}
+{{template "foot" .}}

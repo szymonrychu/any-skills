@@ -1,0 +1,22 @@
+{{template "head" .}}
+<div class="crumbs"><a href="/">Skills</a> / <a href="{{.SkillHref}}">{{.Name}}</a></div>
+<h1>Changes of {{.Name}}</h1>
+{{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
+{{with .Changes}}
+<p class="muted">{{if .Version}}Compared with published version {{.Version}}.{{else}}Not published yet.{{end}}</p>
+{{if .Fields}}<section class="panel"><h2>Fields</h2><table><tr><th>Field</th><th>From</th><th>To</th></tr>{{range .Fields}}<tr><td>{{.Field}}</td><td>{{.From}}</td><td>{{.To}}</td></tr>{{end}}</table></section>{{end}}
+{{if .Diff}}<section class="panel"><h2>SKILL.md</h2><pre class="current">{{.Diff}}</pre></section>{{end}}
+{{if or .Added .Removed .Edited}}<section class="panel"><h2>Files</h2><ul>
+{{range .Added}}<li>added <span class="mono">{{.}}</span></li>{{end}}{{range .Edited}}<li>edited <span class="mono">{{.}}</span></li>{{end}}{{range .Removed}}<li>removed <span class="mono">{{.}}</span></li>{{end}}</ul></section>{{end}}
+{{if .Unpublished}}<section class="panel"><h2>Mentioned but not published</h2><ul>{{range .Unpublished}}<li><a href="/skills/{{.}}">{{.}}</a></li>{{end}}</ul></section>{{end}}
+{{if .Findings}}<section class="panel" id="findings"><h2>The check found</h2><ul>{{range .Findings}}<li><span class="mono">{{.File}}</span>{{if .Line}} line {{.Line}}{{end}}: {{.Kind}}</li>{{end}}</ul>
+<p class="muted">Remove it, or ask an admin to publish it in the web UI.</p></section>{{end}}
+{{if not (or .Diff .Fields .Added .Removed .Edited)}}<p class="muted">Nothing has changed since the published version.</p>{{end}}
+{{end}}
+<form method="post" action="{{.SkillHref}}/publish" class="stack" id="form-publish">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="draft_rev" value="{{.DraftRev}}">
+<label>Note <input type="text" name="note" value="{{.Note}}" maxlength="500"></label>
+{{if and .Admin .Changes.Findings}}<label><input type="checkbox" name="override" value="1"> Publish over the check (recorded in the history)</label>{{end}}
+<button type="submit" class="primary">Publish</button>
+</form>
+{{template "foot" .}}

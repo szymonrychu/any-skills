@@ -122,3 +122,34 @@ dd { margin: 0; }
 .ginfo .nb button.link { border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); font-size: 12px; text-align: left; overflow-wrap: anywhere; }
 .ginfo .nb button.link:hover { text-decoration: underline; }
 .__________cytoscape_container { position: relative; }
+
+/* skill page cards */
+.skill-page { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.cards-col { flex: 3 1 480px; min-width: 0; }
+.ol-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 6px 12px; margin: 6px 0; }
+.ol-card.active { border-color: var(--accent-line); background: var(--accent-soft); }
+.ol-card.lvl-2 { margin-left: 18px; }
+.ol-card.lvl-3 { margin-left: 36px; }
+.ol-card.lvl-4 { margin-left: 54px; }
+.ol-card.lvl-5 { margin-left: 72px; }
+.ol-card.lvl-6 { margin-left: 90px; }
+.ol-card h2.ct { margin: 2px 0 4px; font-size: 14px; }
+.ol-body > :first-child { margin-top: 0; }
+.ol-body h1, .ol-body h2, .ol-body h3, .ol-body h4, .ol-body h5, .ol-body h6 { font-size: 13px; }
+.ol-ops { margin: 4px 0; }
+.ol-opbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.ol-del { margin: 4px 0; }
+.ol-dragging { opacity: 0.5; }
+.ol-drop-before { box-shadow: 0 -3px 0 var(--accent); }
+.ol-drop-after { box-shadow: 0 3px 0 var(--accent); }
+.ol-drop-child { box-shadow: inset -6px 0 0 var(--accent); }
+.ce label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; }
+.ce-title { width: 100%; }
+.ce-body { font-family: var(--mono); font-size: 12px; }
+pre.current { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* side panel */
+.side-panel { flex: 1 1 280px; min-width: 260px; max-width: 420px; }
+.side-panel .panel { margin: 6px 0; }
+.side-panel .stack textarea { width: 100%; }
+.side-panel table { width: 100%; }

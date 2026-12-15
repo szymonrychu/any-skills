@@ -1,0 +1,13 @@
+{{define "cardedit"}}{{$c := .Card}}{{$r := .Root}}<form method="post" action="/cards/{{$c.ID}}/save" id="form-edit-{{$c.ID}}" class="ce">
+<input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}">
+<p><label>Title <input type="text" name="title" value="{{$c.RawTitle}}" required maxlength="200" class="ce-title"></label></p>
+<p><label>Text, markdown <textarea name="body" data-editor rows="14" class="ce-body">
+{{$c.BodyField}}</textarea></label></p>
+<p><button type="submit" class="primary" formnovalidate>Save</button> <a href="{{$r.SkillHref}}?card={{$c.ID}}#card-{{$c.ID}}">Cancel</a></p>
+{{if not $c.Top}}<fieldset><legend>Split</legend>
+<p class="muted">Saves, then cuts the text at the offset (characters from its start, a line break counts one); the rest becomes a new card after this one. In a browser with scripts the offset is the cursor.</p>
+<p><label>Offset <input type="number" name="at" min="1" required class="ce-at"></label>
+<label>New card title <input type="text" name="split_title" maxlength="200" required></label>
+<button type="submit" formaction="/cards/{{$c.ID}}/split" class="ce-split">Split</button></p>
+</fieldset>{{end}}
+</form>{{end}}

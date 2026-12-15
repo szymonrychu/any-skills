@@ -41,6 +41,18 @@ The top card cannot be moved, joined, split or deleted. With scripts, keys on a 
 
 Every save carries the revision it is based on. If the card changed in the meantime, a "Nothing was saved" page shows what happened and keeps your text in a form, so you can save it on top of the current text or go back.
 
+### The side panel, files, publishing and versions
+
+Next to the cards, a writer sees a panel:
+
+- **Settings**: name, category, description and trigger line. Name and category change at once for everybody; description and trigger line belong to the draft. A rename leads to the new address. A save based on an old revision changes nothing and shows both values.
+- **Mentions** and **Mentioned by** (a card title, or `published version N`), the **files** of the draft with size and an executable mark, an upload form (a new path, or an existing one to replace it), the executable toggle and delete. An upload is bounded at 16 MiB (the limit of a skill) and checked (path, case twins, room) before anything is stored.
+- **Replace the draft** with an uploaded `.md` or `.markdown` file, **Download** of the published `SKILL.md`, and **Delete** (refused with the list of skills that mention it).
+
+Files are served as text or as downloads, never as pages: text (valid UTF-8) is sent as `text/plain` whatever its name, so HTML and SVG show as source; anything else is an attachment of type `application/octet-stream`. Every response carries `X-Content-Type-Options: nosniff`.
+
+The changes page lists the diff of `SKILL.md`, the files and fields that changed and the findings of the publish check (file, line and kind, never the text). A refused publish shows the same list. Only an admin sees the checkbox "Publish over the check", in the web UI and the HTTP API only; the version and the history then say `published over the check`. Restoring a version makes it the draft and leads to the changes page. Bringing back a deleted skill (`/deleted`) is for admins only, in the web UI and the HTTP API, never over MCP and never for an agent login.
+
 ```sh ci
 export ANY_SKILLS_DATABASE__URL="file:$PWD/web-ui.db"
 (exec any-skills serve --listen 127.0.0.1:7882) &

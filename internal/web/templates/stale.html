@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>Nothing was saved</h1>
+<p><a href="{{.Back}}">Back to {{.Skill}}</a></p>
+<div class="cols">
+{{with .Mine}}<div class="wide panel"><h2>Your text</h2>
+<form method="post" action="/cards/{{$.CardID}}/save" class="ce">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="rev" value="{{$.Rev}}">
+<p><label>Title <input type="text" name="title" value="{{.Title}}" required maxlength="200" class="ce-title"></label></p>
+<p><label>Text, markdown <textarea name="body" data-editor rows="14" class="ce-body">
+{{.BodyField}}</textarea></label></p>
+<p><button type="submit" class="primary">Save on top of the current text</button></p>
+</form></div>{{end}}
+<div class="narrow panel"><h2>What happened</h2><pre class="current">{{.Text}}</pre></div>
+</div>
+{{template "foot" .}}
