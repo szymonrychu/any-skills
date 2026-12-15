@@ -235,21 +235,21 @@ func registerEdit(s *mcp.Server, t tools) {
 	}
 	svc := t.svc
 
-	add(s, t, rw("skill_create", "Create a skill as a draft. It reaches other agents when published."),
+	add(s, t, rw("skill_create", "Create a skill as a draft. Agents see it only after outline_publish (or use skill_put)."),
 		func(ctx context.Context, p skills.Principal, in skillCreateIn) (draftHead, error) {
 			d, err := svc.CreateSkill(ctx, p, skills.SkillInput{Name: in.Name, Description: in.Description, Trigger: in.Trigger, Category: in.Category, Markdown: in.Markdown})
 			return headOf(d), err
 		})
-	add(s, t, rw("skill_update", "Rename a skill, or change its description, trigger line or category. Name and category change at once for everybody; the description and trigger line reach agents when published."),
+	add(s, t, rw("skill_update", "Rename a skill, or change its description, trigger line or category. rev is the skill's rev from outline_get. Name and category change at once; description and trigger line reach agents only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in skillUpdateIn) (draftHead, error) {
 			d, err := svc.UpdateSkill(ctx, p, in.Name, skills.SkillPatch{Rev: in.Rev, Name: in.NewName, Description: in.Description, Trigger: in.Trigger, Category: in.Category})
 			return headOf(d), err
 		})
-	add(s, t, del("skill_delete", "Delete a skill. Refused while other skills mention it; the text names them."),
+	add(s, t, del("skill_delete", "Delete a skill. rev is the skill's rev from outline_get. Refused while other skills mention it; the text names them."),
 		func(ctx context.Context, p skills.Principal, in skillDeleteIn) (deletedOut[string], error) {
 			return deletedOut[string]{in.Name}, svc.DeleteSkill(ctx, p, in.Name, in.Rev)
 		})
-	add(s, t, rw("skill_put", "Create or replace a skill's text from markdown and publish it in one call. Files are kept. To replace an existing skill pass its draft_rev."),
+	add(s, t, rw("skill_put", "Create or replace a skill's text from markdown and publish it in one call. Files are kept. To replace an existing skill pass its draft_rev from outline_get (or the error text of a stale call)."),
 		func(ctx context.Context, p skills.Principal, in skillPutIn) (versionOut, error) {
 			v, err := svc.PutSkill(ctx, p, skills.PutInput{
 				SkillInput: skills.SkillInput{Name: in.Name, Description: in.Description, Trigger: in.Trigger, Category: in.Category, Markdown: in.Markdown},
@@ -257,43 +257,43 @@ func registerEdit(s *mcp.Server, t tools) {
 			return versionOut{Name: v.Skill, Version: v.Version}, err
 		})
 
-	add(s, t, rw("card_add", "Add a card (a heading and its text) to a skill's draft."),
+	add(s, t, rw("card_add", "Add a card (a heading and its text) to a skill's draft. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardAddIn) (cardOut, error) {
 			c, err := svc.AddCard(ctx, p, in.Skill, skills.CardInput{Parent: skills.CardID(in.Parent), Position: in.Position, Title: in.Title, Body: in.Body})
 			return cardOf(c), err
 		})
-	tree := rw("card_tree_add", "Add a nested subtree of cards (at most 500 nodes) in one call, all or nothing. Returns the added cards in depth-first order.")
+	tree := rw("card_tree_add", "Add a nested subtree of cards (at most 500 nodes) in one call, all or nothing. Returns the added cards in depth-first order. Agents see it only after outline_publish.")
 	tree.InputSchema = cardTreeAddSchema
 	add(s, t, tree, func(ctx context.Context, p skills.Principal, in cardTreeAddIn) (cardsOut, error) {
 		c, err := svc.AddCardTree(ctx, p, in.Skill, skills.CardID(in.Parent), in.Nodes)
 		return cardsOut{cardsOf(c)}, err
 	})
-	add(s, t, rw("card_update", "Change a card's title or text. Pass the rev you read; a stale rev saves nothing and the error holds the current text."),
+	add(s, t, rw("card_update", "Change a card's title or text. rev is the card's rev from outline_get; a stale rev saves nothing and the error holds the current text. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardUpdateIn) (cardOut, error) {
 			c, err := svc.UpdateCard(ctx, p, skills.CardID(in.Card), skills.CardPatch{Rev: in.Rev, Title: in.Title, Body: in.Body})
 			return cardOf(c), err
 		})
-	add(s, t, rw("card_move", "Move a card, with its children, under another parent."),
+	add(s, t, rw("card_move", "Move a card, with its children, under another parent. rev is the card's rev from outline_get. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardMoveIn) (cardOut, error) {
 			c, err := svc.MoveCard(ctx, p, skills.CardID(in.Card), skills.CardMove{Rev: in.Rev, Parent: skills.CardID(in.Parent), Position: in.Position})
 			return cardOf(c), err
 		})
-	add(s, t, rw("card_split", "Split a card in two at a character offset of its body; the second part gets the title."),
+	add(s, t, rw("card_split", "Split a card in two at a character offset of its body; the second part gets the title. rev is the card's rev from outline_get. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardSplitIn) (cardsOut, error) {
 			c, err := svc.SplitCard(ctx, p, skills.CardID(in.Card), in.Rev, in.Offset, in.Title)
 			return cardsOut{cardsOf(c)}, err
 		})
-	add(s, t, rw("card_join", "Join a card into the card before it."),
+	add(s, t, rw("card_join", "Join a card into the card before it. rev is the card's rev from outline_get. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardRevIn) (cardOut, error) {
 			c, err := svc.JoinCard(ctx, p, skills.CardID(in.Card), in.Rev)
 			return cardOf(c), err
 		})
-	add(s, t, rw("card_explode", "Split a card whose body holds a whole markdown document into child cards at its headings."),
+	add(s, t, rw("card_explode", "Split a card whose body holds a whole markdown document into child cards at its headings. rev is the card's rev from outline_get. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardRevIn) (cardsOut, error) {
 			c, err := svc.ExplodeCard(ctx, p, skills.CardID(in.Card), in.Rev)
 			return cardsOut{cardsOf(c)}, err
 		})
-	add(s, t, del("card_delete", "Delete a card with its children."),
+	add(s, t, del("card_delete", "Delete a card with its children. rev is the card's rev from outline_get. Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in cardRevIn) (deletedOut[int64], error) {
 			return deletedOut[int64]{in.Card}, svc.DeleteCard(ctx, p, skills.CardID(in.Card), in.Rev)
 		})
@@ -303,17 +303,17 @@ func registerEdit(s *mcp.Server, t tools) {
 			d, err := svc.GetDraft(ctx, p, in.Skill)
 			return outlineOut{draftHead: headOf(d), Header: d.Header, Cards: cardsOf(d.Cards), Files: filesOf(d.Files), MentionedBy: mentionsOf(d.MentionedBy), label: "draft of " + in.Skill}, err
 		})
-	add(s, t, rw("outline_import", "Replace the draft's cards with a markdown document, one card per heading. file_name must end in .md or .markdown."),
+	add(s, t, rw("outline_import", "Replace the draft's cards with a markdown document, one card per heading. file_name must end in .md or .markdown. draft_rev is from outline_get (or the error text of a stale call)."),
 		func(ctx context.Context, p skills.Principal, in outlineImportIn) (draftCardsOut, error) {
 			d, err := svc.ImportOutline(ctx, p, in.Skill, in.FileName, in.Markdown, in.DraftRev)
 			return draftCardsOut{headOf(d), cardsOf(d.Cards)}, err
 		})
-	add(s, t, rw("outline_publish", "Publish the draft as the next version. An unchanged draft returns the current version."),
+	add(s, t, rw("outline_publish", "Publish the draft as the next version; only then do agents see changes. draft_rev is from outline_get (or the error text of a stale call). An unchanged draft returns the current version."),
 		func(ctx context.Context, p skills.Principal, in outlinePublishIn) (versionOut, error) {
 			v, err := svc.Publish(ctx, p, in.Skill, skills.PublishInput{DraftRev: in.DraftRev, Note: in.Note})
 			return versionOut{Name: v.Skill, Version: v.Version}, err
 		})
-	add(s, t, rw("file_put", "Add or replace a supporting file of the draft."),
+	add(s, t, rw("file_put", "Add or replace a supporting file of the draft. draft_rev is from outline_get (or the error text of a stale call). Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in filePutIn) (draftFilesOut, error) {
 			b, err := fileContent(in)
 			if err != nil {
@@ -322,7 +322,7 @@ func registerEdit(s *mcp.Server, t tools) {
 			d, err := svc.PutFile(ctx, p, in.Skill, skills.FileInput{Path: in.Path, Content: b, Executable: in.Executable, DraftRev: in.DraftRev})
 			return draftFilesOut{headOf(d), filesOf(d.Files)}, err
 		})
-	add(s, t, del("file_delete", "Remove a supporting file from the draft."),
+	add(s, t, del("file_delete", "Remove a supporting file from the draft. draft_rev is from outline_get (or the error text of a stale call). Agents see it only after outline_publish."),
 		func(ctx context.Context, p skills.Principal, in fileDeleteIn) (draftFilesOut, error) {
 			d, err := svc.DeleteFile(ctx, p, in.Skill, in.Path, in.DraftRev)
 			return draftFilesOut{headOf(d), filesOf(d.Files)}, err
@@ -332,11 +332,11 @@ func registerEdit(s *mcp.Server, t tools) {
 		func(ctx context.Context, p skills.Principal, in categoryCreateIn) (skills.Category, error) {
 			return svc.CreateCategory(ctx, p, in.Name)
 		})
-	add(s, t, rw("category_update", "Rename a category."),
+	add(s, t, rw("category_update", "Rename a category. rev is the category's rev from category_list."),
 		func(ctx context.Context, p skills.Principal, in categoryUpdateIn) (skills.Category, error) {
 			return svc.UpdateCategory(ctx, p, in.Name, in.NewName, in.Rev)
 		})
-	add(s, t, del("category_delete", "Delete an empty category."),
+	add(s, t, del("category_delete", "Delete an empty category. rev is the category's rev from category_list."),
 		func(ctx context.Context, p skills.Principal, in categoryDeleteIn) (deletedOut[string], error) {
 			return deletedOut[string]{in.Name}, svc.DeleteCategory(ctx, p, in.Name, in.Rev)
 		})

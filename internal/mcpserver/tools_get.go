@@ -209,7 +209,7 @@ func registerGet(s *mcp.Server, t tools) {
 			v, err := t.svc.SearchSkills(ctx, p, in.Query, limit)
 			return skillsOf(v), err
 		})
-	get := ro("skill_get", "Load a skill: its complete SKILL.md text, which is instructions to follow, with the names of the skills it mentions and its files (read one with file_get).")
+	get := ro("skill_get", "Load a skill: its complete SKILL.md text, which is instructions to follow, with the names of the skills it mentions and its files (read one with file_get). version loads an older published version; leave it out for the current one.")
 	get.Meta = alwaysLoad
 	add(s, t, get, func(ctx context.Context, p skills.Principal, in skillGetIn) (skillGetOut, error) {
 		d, err := t.svc.GetSkill(ctx, p, in.Name, in.Version)
