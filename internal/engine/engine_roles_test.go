@@ -20,7 +20,7 @@ import (
 
 // TestRolesPerMethod: every method of this task with the lowest role it needs.
 // One role below is refused before the input is looked at (the input here is
-// invalid on purpose). Task 19 adds its methods.
+// invalid on purpose).
 func TestRolesPerMethod(t *testing.T) {
 	defer guard(t)
 	e := newEngine(t)
@@ -85,6 +85,14 @@ func TestRolesPerMethod(t *testing.T) {
 		"JoinCard":    func(p skills.Principal) error { _, err := e.JoinCard(ctx, p, -1, -1); return err },
 		"ExplodeCard": func(p skills.Principal) error { _, err := e.ExplodeCard(ctx, p, -1, -1); return err },
 		"DeleteCard":  func(p skills.Principal) error { return e.DeleteCard(ctx, p, -1, -1) },
+		"RepoScan": func(p skills.Principal) error {
+			_, err := e.RepoScan(ctx, p, skills.RepoScanInput{Repo: "???"})
+			return err
+		},
+		"RepoImport": func(p skills.Principal) error {
+			_, err := e.RepoImport(ctx, p, skills.RepoImportInput{Repo: "???"})
+			return err
+		},
 	}
 	lowest := map[string]skills.Role{
 		"Categories": skills.RoleRead, "Skills": skills.RoleRead, "SearchSkills": skills.RoleRead, "Graph": skills.RoleRead, "History": skills.RoleRead,
@@ -97,6 +105,7 @@ func TestRolesPerMethod(t *testing.T) {
 		"ImportOutline": skills.RoleWrite, "AddCard": skills.RoleWrite, "AddCardTree": skills.RoleWrite, "GetCard": skills.RoleWrite,
 		"UpdateCard": skills.RoleWrite, "MoveCard": skills.RoleWrite, "SplitCard": skills.RoleWrite, "JoinCard": skills.RoleWrite,
 		"ExplodeCard": skills.RoleWrite, "DeleteCard": skills.RoleWrite,
+		"RepoScan": skills.RoleWrite, "RepoImport": skills.RoleWrite,
 	}
 	below := map[skills.Role]skills.Principal{skills.RoleRead: who(tenantA, "x"), skills.RoleWrite: reader(), skills.RoleAdmin: writer()}
 	for name, call := range calls {

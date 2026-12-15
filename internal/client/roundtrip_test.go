@@ -321,6 +321,7 @@ func TestRefusalsSurviveTheHopWithTheirText(t *testing.T) {
 		{skills.ErrExists, `release cannot be brought back: a skill named "release" exists; give another name`},
 		{skills.ErrConflict, "tdd cannot be brought back: its source owner/repo skills/tdd now belongs to the skill tdd-2"},
 		{skills.ErrNotFound, "no such thing"},
+		{skills.ErrUnavailable, "GitHub did not answer in time; try again"},
 		{skills.ErrInvalid, "only markdown files (.md or .markdown) can be imported, not skill.zip"},
 	} {
 		f := &skillstest.Fake{UndeleteSkillFunc: func(context.Context, skills.Principal, skills.SkillID, skills.UndeleteInput) (skills.Draft, error) {

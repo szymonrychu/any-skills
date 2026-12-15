@@ -94,9 +94,7 @@ func TestRestoreSaysWhenTheSourceIsGone(t *testing.T) {
 	defer guard(t)
 	e := newEngine(t)
 	ctx, w := t.Context(), writer()
-	mk(t, e, "a", "git", "")
-	mk(t, e, "b", "git", "")
-	ok(t, e.SetSourceForTest(ctx, w, "a", "owner/repo", "skills/a"))
+	importAs(t, e, "a", "git", "owner/repo", "skills/a", "# A\n")
 	publish(t, e, w, "a", 1)
 	ok(t, e.Store().Tx(ctx, func(tx *store.Tx) error {
 		s, err := tx.SkillByName(ctx, tenantA, "a")
@@ -106,7 +104,7 @@ func TestRestoreSaysWhenTheSourceIsGone(t *testing.T) {
 		s.Source = nil
 		return tx.UpdateSkillRow(ctx, tenantA, s)
 	}))
-	ok(t, e.SetSourceForTest(ctx, w, "b", "owner/repo", "skills/a"))
+	importAs(t, e, "b", "git", "owner/repo", "skills/a", "# B\n")
 	got := must(e.Restore(ctx, w, "a", 1, rev(t, e, "a")))
 	if got.Source != nil {
 		t.Errorf("source = %+v", got.Source)

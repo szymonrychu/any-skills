@@ -252,6 +252,12 @@ func failingSvc() *skillstest.Fake {
 		},
 		ExplodeCardFunc: func(context.Context, skills.Principal, skills.CardID, int) ([]skills.Card, error) { return nil, e() },
 		DeleteCardFunc:  func(context.Context, skills.Principal, skills.CardID, int) error { return e() },
+		RepoScanFunc: func(context.Context, skills.Principal, skills.RepoScanInput) (skills.RepoScan, error) {
+			return skills.RepoScan{}, e()
+		},
+		RepoImportFunc: func(context.Context, skills.Principal, skills.RepoImportInput) (skills.RepoImport, error) {
+			return skills.RepoImport{}, e()
+		},
 	}
 }
 

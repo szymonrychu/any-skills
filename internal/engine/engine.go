@@ -6,30 +6,62 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/ghskills"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 // Engine implements skills.Service on one store.
 type Engine struct {
-	skills.Unimplemented // until Task 19 of the plan implements every method
-
 	cfg    *config.Config
 	st     *store.Store
 	tenant skills.TenantID // the local tenant, "" when opened for every tenant
+
+	gh         *ghskills.Client
+	agentRepos []string         // import.agent_repos, lower case
+	now        func() time.Time // the clock of the import deadline
+	budget     time.Duration    // what one scan or import may take in all
 }
+
+// Option changes how an Engine is built.
+type Option func(*Engine)
+
+// WithGitHub sets the client import from GitHub fetches with. Without it
+// RepoScan and RepoImport say that import is not set up.
+func WithGitHub(c *ghskills.Client) Option { return func(e *Engine) { e.gh = c } }
+
+// WithAgentRepos sets the repositories an agent client may scan and import
+// (import.agent_repos): owner/name, owner/* or *. It replaces the config's list.
+func WithAgentRepos(list []string) Option {
+	return func(e *Engine) {
+		e.agentRepos = make([]string, len(list))
+		for i, r := range list {
+			e.agentRepos[i] = strings.ToLower(strings.TrimSpace(r))
+		}
+	}
+}
+
+// WithClock sets the clock of the import deadline, for tests.
+func WithClock(now func() time.Time) Option { return func(e *Engine) { e.now = now } }
 
 var _ skills.Service = (*Engine)(nil)
 
 // New opens the store of tenant (cfg.DatabaseFor); tenant "" opens the shared database.
-func New(ctx context.Context, cfg *config.Config, tenant string) (*Engine, error) {
+func New(ctx context.Context, cfg *config.Config, tenant string, opts ...Option) (*Engine, error) {
 	st, err := store.Open(ctx, cfg.DatabaseFor(tenant))
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{cfg: cfg, st: st, tenant: skills.TenantID(tenant)}, nil
+	e := &Engine{cfg: cfg, st: st, tenant: skills.TenantID(tenant), now: time.Now, budget: repoBudget}
+	WithAgentRepos(cfg.Import.AgentRepos)(e)
+	for _, o := range opts {
+		o(e)
+	}
+	return e, nil
 }
 
 // Close closes the store.

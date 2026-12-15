@@ -22,17 +22,21 @@ any-skills skill import example-org/skills --version v1.3.2 --sha <sha from the 
 
 The name is the header's, else the folder's. The category is the folder above the skill (lower case), else the repository's name; missing categories are created. An update keeps the local name, trigger line and category. Skills that were imported from the repository and are missing at the new version stay unchanged and are listed in the problems.
 
+## Routes and the pick
+
+Over HTTP the two steps are `POST /api/v1/repos/scan` (`repo`, `version`, optional `folder`) and `POST /api/v1/repos/import` (`repo`, `version`, `sha`, `skills`, optional `category` (for new skills without their own) and `publish`). Over MCP they are `repo_scan` and `repo_import`. Each entry of `skills` is a pick: `path` (from the scan), and optionally `name` (another name when the skill's is taken), `category` and `overwrite` (replace a skill that was edited here since the last import). `publish` is not part of a pick: it is set once for the whole import and publishes each skill after the publish check; a skill that fails the check stays a draft and its result says why. Each skill is imported or refused on its own, and the result names the reason.
+
 ## Pinned versions
 
-`repo_import` and `skill import` take the sha that the scan showed and never resolve the version again, so a tag that moved in between cannot bring other text. A skill remembers repository, path, version and sha; the web UI links to `https://github.com/<repo>/tree/<sha>/<path>`.
+`repo_import` and `skill import` take the sha that the scan showed and never resolve the version again, so a tag that moved in between cannot bring other text. The exception is an agent: its import resolves the version again and is refused with a text to scan again if the version no longer names the scanned sha. A skill remembers repository, path, version and sha; the web UI links to `https://github.com/<repo>/tree/<sha>/<path>`.
 
 ## Limits and failures
 
-At most 64 MiB compressed, 256 MiB unpacked, 50,000 entries, 500 skills, 512 files and 16 MiB per skill, 30 seconds of fetching; one fetch at a time per process. Only the two GitHub hosts are contacted, no token is sent. A file with an unsafe path, a symlink or a file over the limits is left out and named in the problems; the rest of the skill is imported. If GitHub does not answer in time the text is `GitHub did not answer in time; try again`; an import is safe to run again, finished skills are `unchanged`. A skill whose header is not strict YAML (for example an unquoted description with `: `) is kept byte for byte and read line by line, with a note, as Claude Code reads it.
+At most 64 MiB compressed, 256 MiB unpacked, 50,000 entries, 500 skills, 512 files and 16 MiB per skill, 30 seconds of fetching; one fetch at a time per process. Only the two GitHub hosts are contacted, no token is sent. A file with an unsafe path, a symlink or a file over the limits is left out and named in the problems; the rest of the skill is imported. If GitHub does not answer in time the text is `GitHub did not answer in time; try again`; an import is safe to run again, finished skills are `unchanged`. A scan or import takes at most 50 seconds in all, fetch wait included; after 45 seconds no further skill is started and the rest say `not reached in time; run the import again`. Skills that were already finished stay imported and are returned. GitHub's rate limit, a timeout or a 5xx answer is an `unavailable` refusal (HTTP 502). A skill whose header is not strict YAML (for example an unquoted description with `: `) is kept byte for byte and read line by line, with a note, as Claude Code reads it.
 
 ## Who may import
 
-People in the web UI and the owner's own login may import from any public repository. A caller that runs as an agent (a client in `auth.agent_clients`) may import only from the repositories in `import.agent_repos`; otherwise it is refused before anything is fetched, and the refusal tells it to ask the owner. Entries are lower case: `owner/name`, `owner/*` or `*`.
+People in the web UI and the owner's own login may import from any public repository. A caller that runs as an agent (a client in `auth.agent_clients`) may import only from the repositories in `import.agent_repos`; otherwise it is refused before anything is fetched, and the refusal tells it to ask the owner. Entries are lower case: `owner/name`, `owner/*` or `*`. An agent names a tag or branch, never a commit: an all-hex version of 4 to 40 digits (any case, so a branch or tag named like hex too) is refused with "agents name a tag or branch; a commit sha is for people", because GitHub serves the commits of forks under the parent's name. On import an agent's sha must equal what its version resolves to now, else the import is refused and says to scan again. People may give a sha; the scan says it is taken as given and may come from a fork.
 
 ```yaml
 import:
