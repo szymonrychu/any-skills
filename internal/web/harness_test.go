@@ -36,12 +36,15 @@ type site struct {
 
 const tenantA, tenantB skills.TenantID = "a", "b"
 
-func newSite(t *testing.T) *site {
+func newSite(t *testing.T) *site { return newSiteWith(t) }
+
+// newSiteWith is newSite with engine options, such as a fake GitHub.
+func newSiteWith(t *testing.T, opts ...engine.Option) *site {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Database = config.Database{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "skills.db")}
 	cfg.Access = config.Access{Readers: []string{"r"}, Writers: []string{"w"}, Admins: []string{"adm"}}
-	e, err := engine.New(t.Context(), &cfg, "")
+	e, err := engine.New(t.Context(), &cfg, "", opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,3 +261,16 @@ func (u *user) postRaw(path, contentType, body string) (*http.Response, string) 
 	req.Header.Set("Content-Type", contentType)
 	return u.do(req)
 }
+
+// recorder is a minimal http.ResponseWriter for a handler without a server.
+type recorder struct {
+	code int
+	h    http.Header
+	body strings.Builder
+}
+
+func newRecorder() *recorder { return &recorder{code: 200, h: http.Header{}} }
+
+func (r *recorder) Header() http.Header         { return r.h }
+func (r *recorder) WriteHeader(c int)           { r.code = c }
+func (r *recorder) Write(b []byte) (int, error) { return r.body.Write(b) }

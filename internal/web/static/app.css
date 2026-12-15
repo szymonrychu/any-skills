@@ -98,6 +98,8 @@ dd { margin: 0; }
 .badge.manual { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
 .stack label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; max-width: 48rem; }
 .stack input[type=text], .stack input[type=file] { width: 100%; }
+.stack label.check { flex-direction: row; align-items: center; gap: 6px; }
+label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
 
 /* graph */
 .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }

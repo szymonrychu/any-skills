@@ -1,0 +1,41 @@
+{{template "head" .}}
+<h1>Import from GitHub</h1>
+<p class="muted">Skills of a public repository, at a tag, a branch or a commit. A scan lists what the repository holds and changes nothing; you pick what to import.</p>
+{{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/import/scan" class="stack" id="form-scan">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p><label>Repository, owner/name or its github.com address <input type="text" name="repo" value="{{.Form.Repo}}" required maxlength="200"></label>
+<label>Version, a tag, branch or commit <input type="text" name="version" value="{{.Form.Version}}" required maxlength="200"></label>
+<label>Folder, to narrow the scan (optional) <input type="text" name="folder" value="{{.Form.Folder}}" maxlength="200"></label></p>
+<p class="primary"><button type="submit">Scan</button></p>
+</form>
+{{with .Scan}}
+<h2>{{.Repo}} at {{.Version}}</h2>
+<p>Commit <code>{{.SHA}}</code>{{with .Folder}}, folder <code>{{.}}</code>{{end}}. {{len .Skills}} skill{{if ne (len .Skills) 1}}s{{end}} found.</p>
+{{if .Problems}}<div class="panel" id="scan-problems"><h2>Problems</h2><ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+{{if .Skills}}
+<form method="post" action="/import" class="stack" id="form-import">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="repo" value="{{.Repo}}"><input type="hidden" name="version" value="{{.Version}}"><input type="hidden" name="folder" value="{{.Folder}}"><input type="hidden" name="sha" value="{{.SHA}}">
+{{range .Groups}}<section class="cat" id="group-{{.ID}}">
+<h2>{{if .Category}}{{.Category}}{{else}}Cannot be imported{{end}} <span class="muted">{{len .Rows}}</span></h2>
+<table>
+<tr><th>Pick</th><th>Skill</th><th>Status</th><th>Files</th><th>Category</th><th>Details</th></tr>
+{{range .Rows}}<tr>
+<td>{{if .Pick}}<input type="checkbox" name="pick" value="{{.Path}}"{{if .Checked}} checked{{end}} aria-label="Import {{.Path}}">{{end}}</td>
+<td><b>{{if .Name}}{{.Name}}{{else}}{{.Path}}{{end}}</b>{{if .ManualOnly}} <span class="badge manual">manual</span>{{end}}<br><span class="mono muted">{{.Path}}</span>{{if .Head}}<br>{{.Head}}{{if .Rest}}<details><summary>more</summary>{{.Rest}}</details>{{end}}{{end}}</td>
+<td><span class="badge">{{.Status}}</span>{{if .LocalHref}}<br>here: <a href="{{.LocalHref}}">{{.Skill}}</a>{{end}}{{if .UpstreamChanged}}<br><span class="muted">also changed upstream</span>{{end}}</td>
+<td>{{if .Files}}<details><summary>SKILL.md and {{len .Files}} more file{{if ne (len .Files) 1}}s{{end}}</summary><ul>{{range .Files}}<li class="mono">{{.Path}} <span class="muted">{{.Size}} bytes{{if .Executable}}, executable{{end}}</span></li>{{end}}</ul></details>{{else}}SKILL.md only{{end}}</td>
+<td>{{if .Pick}}<input type="text" name="category:{{.Path}}" maxlength="64" placeholder="{{if or (eq .Status "new") (eq .Status "taken")}}{{.Category}}{{else}}keeps its category{{end}}" aria-label="Category of {{.Path}}">{{end}}
+{{if .NeedsName}}<br><input type="text" name="name:{{.Path}}" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="another name" aria-label="Another name for {{.Path}}">{{end}}
+{{if .CanOverwrite}}<br><label class="check"><input type="checkbox" name="overwrite:{{.Path}}" value="1"> overwrite the changes made here</label>{{end}}</td>
+<td>{{if .Problems}}<ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}</td>
+</tr>{{end}}
+</table></section>{{end}}
+<p><label>Category for every picked skill without its own pick <input type="text" name="category" maxlength="64"></label></p>
+<p><label class="check"><input type="checkbox" name="publish" value="1"> Publish after the import. The publish check applies; a skill that fails it stays a draft, and only an admin can publish it over the check.</label></p>
+<p class="primary"><button type="submit">Import the picked skills</button></p>
+</form>
+{{else}}<p class="muted">No skill (no folder with a SKILL.md) was found here.</p>{{end}}
+{{end}}
+{{template "foot" .}}

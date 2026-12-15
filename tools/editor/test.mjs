@@ -7,7 +7,7 @@
 // (mise run test:browser builds the binary and runs this).
 import { chromium, firefox, webkit } from "playwright-core";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +19,12 @@ const engine = engines[which];
 if (!engine) throw new Error("BROWSER must be chromium, firefox or webkit");
 const bin = process.env.SERVER_BIN;
 if (!bin) throw new Error("SERVER_BIN is not set");
+// FAKE_BIN is tools/browserfake: the same UI on a fake GitHub, for the import steps.
+const fakeBin = process.env.FAKE_BIN;
+if (!fakeBin) throw new Error("FAKE_BIN is not set");
+// SHOTS, when set, is the folder the import steps save screenshots to.
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
 
 // ---- server -------------------------------------------------------------
 
@@ -34,14 +40,20 @@ const srv = spawn(bin, ["serve", "--listen", `127.0.0.1:${port}`], {
   env: { ...process.env, ANY_SKILLS_DATABASE__URL: "file:" + path.join(dir, "test.db") },
   stdio: ["ignore", "inherit", "inherit"],
 });
-const stop = () => { srv.kill(); rmSync(dir, { recursive: true, force: true }); };
+const fakePort = await freePort();
+const fakeBase = `http://127.0.0.1:${fakePort}`;
+const fake = spawn(fakeBin, ["-listen", `127.0.0.1:${fakePort}`, "-db", "file:" + path.join(dir, "fake.db")], { stdio: ["ignore", "inherit", "inherit"] });
+const stop = () => { srv.kill(); fake.kill(); rmSync(dir, { recursive: true, force: true }); };
 
 async function ready() {
-  for (let i = 0; i < 100; i++) {
-    try { if ((await fetch(base + "/readyz")).ok) return; } catch { /* not yet */ }
-    await new Promise((r) => setTimeout(r, 100));
+  for (const b of [base, fakeBase]) {
+    let up = false;
+    for (let i = 0; i < 100 && !up; i++) {
+      try { up = (await fetch(b + "/readyz")).ok; } catch { /* not yet */ }
+      if (!up) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!up) throw new Error("server not ready: " + b);
   }
-  throw new Error("server not ready");
 }
 
 async function api(method, p, body) {
@@ -145,6 +157,91 @@ async function save(page) {
   ]);
   await page.waitForLoadState("load");
   return new URLSearchParams(req.postData() || "");
+}
+
+// runImport drives the import pages on the fake GitHub: scan, pick, import, the
+// source line of a skill page and a refused scan, all under the real CSP.
+async function runImport(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 1000 }, colorScheme: "light" });
+  const page = await ctx.newPage();
+  const errors = await watch(page);
+  const L = (s) => `${which}: ${s}`;
+  const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${which}-${name}.png`), fullPage: true }); };
+  const scan = async (repo, version, folder = "") => {
+    await page.goto(fakeBase + "/import");
+    await page.fill("input[name=repo]", repo);
+    await page.fill("input[name=version]", version);
+    await page.fill("input[name=folder]", folder);
+    await Promise.all([page.waitForURL(/\/import\/scan$/), page.click("#form-scan button[type=submit]")]);
+  };
+
+  await step(L("import: the form is under the CSP, with no console errors"), async () => {
+    await page.goto(fakeBase + "/import");
+    await page.locator("#form-scan").waitFor();
+    await shot("import-form");
+    await clean(page, errors, "import form");
+  });
+
+  await step(L("import: a scan at v1 lists every skill, new and update ticked"), async () => {
+    await scan("example-org/skills", "v1");
+    await page.locator("#form-import").waitFor();
+    assert.ok(await page.locator("input[name=pick][value='engineering/tdd']").isChecked());
+    assert.equal(await page.locator("input[name=pick]").count(), 4);
+    assert.match(await page.locator("body").innerText(), /not strict YAML/);
+    assert.equal(await page.locator("input[name=sha]").inputValue(), "a".repeat(40));
+    await shot("scan-v1");
+    await clean(page, errors, "scan page");
+  });
+
+  await step(L("import: picked skills are imported and the result lists each"), async () => {
+    await page.fill("input[name='category:misc/notes']", "notes-cat");
+    await page.uncheck("input[name=pick][value='misc/same']");
+    await Promise.all([page.waitForURL(/\/import$/), page.click("#form-import button[type=submit]")]);
+    await page.locator("#results").waitFor();
+    const text = await page.locator("#results").innerText();
+    for (const p of ["engineering/tdd", "engineering/review", "misc/notes"]) assert.ok(text.includes(p), p);
+    assert.ok(!text.includes("misc/same"));
+    assert.ok((text.match(/imported/g) || []).length >= 3);
+    await shot("result-v1");
+    await clean(page, errors, "result page");
+  });
+
+  await step(L("import: a scan at v2 shows update, new, unchanged and blocked"), async () => {
+    await scan("example-org/skills", "v2");
+    await page.locator("#form-import").waitFor();
+    const text = await page.locator("#form-import").innerText();
+    assert.match(text, /update/);
+    assert.match(text, /blocked/);
+    assert.match(text, /unchanged/);
+    assert.match(text, /new/);
+    assert.equal(await page.locator("input[name=pick][value='engineering/tdd']").isChecked(), true);
+    assert.equal(await page.locator("input[name=pick][value='tools/bad']").count(), 0);
+    await shot("scan-v2");
+    await clean(page, errors, "scan v2");
+  });
+
+  await step(L("import: the skill page links to GitHub at the imported commit"), async () => {
+    await page.goto(fakeBase + "/skills/tdd");
+    const a = page.locator("p.source a[rel='noopener noreferrer']");
+    assert.equal(await a.getAttribute("href"), "https://github.com/" + "example-org/skills" + "/tree/" + "a".repeat(40) + "/engineering/tdd");
+    await shot("skill-source");
+    await Promise.all([page.waitForURL(/\/import\?/), page.click("text=Look for another version")]);
+    assert.equal(await page.locator("input[name=repo]").inputValue(), "example-org/skills");
+    assert.equal(await page.locator("input[name=folder]").inputValue(), "engineering/tdd");
+    await clean(page, errors, "skill page with a source");
+  });
+
+  await step(L("import: an unknown version shows the text and keeps the values"), async () => {
+    await scan("example-org/skills", "v9", "misc");
+    const text = await page.locator("main").innerText();
+    assert.match(text, /has no tag, branch or commit "v9"/);
+    assert.equal(await page.locator("input[name=version]").inputValue(), "v9");
+    assert.equal(await page.locator("input[name=folder]").inputValue(), "misc");
+    await shot("scan-error");
+    const v = await page.evaluate(() => window.__v || []);
+    assert.deepEqual(v, [], "CSP violations");
+  });
+  await ctx.close();
 }
 
 async function run() {
@@ -521,6 +618,7 @@ async function run() {
     assert.equal(cardOf(after, "CRLF card").body, c.body + " nojs");
   });
   await off.close();
+  await runImport(browser);
   await browser.close();
 }
 

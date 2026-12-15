@@ -79,7 +79,7 @@ func New(o Options) http.Handler {
 }
 
 // areas are the page areas New mounts.
-var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory, registerSkill, registerCards, registerPanel, registerFiles, registerPublish, registerVersions, registerDeleted}
+var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory, registerSkill, registerCards, registerPanel, registerFiles, registerPublish, registerVersions, registerDeleted, registerImport}
 
 // build mounts the given areas; tests add their own.
 func build(o Options, areas ...func(pageRegistrar)) http.Handler {

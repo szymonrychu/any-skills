@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>Import result</h1>
+<p>{{.Form.Repo}} at {{.Form.Version}}, commit <code>{{.Result.SHA}}</code>{{if .Publish}}, published after the check{{end}}.</p>
+<table id="results">
+<tr><th>Path</th><th>Skill</th><th>Result</th><th>Version</th><th>Reason and problems</th></tr>
+{{range .Rows}}<tr>
+<td class="mono">{{.Path}}</td>
+<td>{{if .Href}}<a href="{{.Href}}">{{.Skill}}</a>{{else}}{{.Skill}}{{end}}</td>
+<td><span class="badge">{{.Result}}</span></td>
+<td>{{if .Version}}{{.Version}}{{end}}</td>
+<td>{{with .Reason}}{{.}}{{end}}{{if .Problems}}<ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}</td>
+</tr>{{end}}
+</table>
+<p><a href="{{.Again}}">Scan the repository again</a> - <a href="/">Back to the skills</a></p>
+{{template "foot" .}}
