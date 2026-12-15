@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
@@ -77,30 +79,49 @@ func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.Histo
 			}
 			return err
 		}
-		visible := map[string]bool{"": true}
+		if id != 0 {
+			out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, limit)
+			if out == nil {
+				out = []skills.Event{}
+			}
+			return err
+		}
+		// Events carry the skill's current name, which a deleted skill may share
+		// with a published one, so the events of each published skill are read by
+		// its id; the events about no skill (categories) are read from the whole
+		// history. The first limit of each source ascending hold the first limit
+		// of the merge.
 		list, err := tx.ListSkills(ctx, p.TenantID, store.SkillFilter{PublishedOnly: true})
 		if err != nil {
 			return err
 		}
+		var merged []skills.Event
 		for _, s := range list {
-			visible[s.Name] = true
+			evs, err := tx.ListEvents(ctx, p.TenantID, s.ID, f.After, limit)
+			if err != nil {
+				return err
+			}
+			merged = append(merged, evs...)
 		}
-		after := f.After
-		for len(out) < limit {
-			batch, err := tx.ListEvents(ctx, p.TenantID, id, after, historyMax)
+		after, found := f.After, 0
+		for found < limit {
+			batch, err := tx.ListEvents(ctx, p.TenantID, 0, after, historyMax)
 			if err != nil {
 				return err
 			}
 			for _, ev := range batch {
 				after = ev.Seq
-				if visible[ev.Skill] && len(out) < limit {
-					out = append(out, ev)
+				if ev.Skill == "" && found < limit {
+					merged = append(merged, ev)
+					found++
 				}
 			}
 			if len(batch) < historyMax {
 				break
 			}
 		}
+		slices.SortFunc(merged, func(a, b skills.Event) int { return cmp.Compare(a.Seq, b.Seq) })
+		out = merged[:min(limit, len(merged))]
 		return nil
 	})
 	return out, err
