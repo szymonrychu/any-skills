@@ -1,0 +1,22 @@
+{
+  "name": "any-skills-editor",
+  "private": true,
+  "type": "module",
+  "description": "Builds internal/web/static/editor.min.js (CodeMirror 6) and runs the browser tests",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "codemirror": "6.0.2",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0"
+  }
+}

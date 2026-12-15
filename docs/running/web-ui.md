@@ -1,6 +1,6 @@
 # Web UI
 
-The `ui` role (on by default: `server.roles` is `api,mcp,ui`) serves a server-rendered browser UI on the same listener as the API, at `/`. It needs no JavaScript build.
+The `ui` role (on by default: `server.roles` is `api,mcp,ui`) serves a server-rendered browser UI on the same listener as the API, at `/`. Building the binary needs no JavaScript tooling: the one bundled script, the card editor, is committed (see [Card editor](#card-editor)).
 
 ## Sign-in
 
@@ -49,5 +49,31 @@ curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7882/re
 curl -sf http://127.0.0.1:7882/ | grep -q 'any-skills'
 kill "$server"
 ```
+
+## Card editor
+
+Editing a card opens a markdown editor (CodeMirror 6) in place of the plain text area:
+
+- Headings, emphasis, code, lists and quotes look as they will read; their markers show only on the line with the cursor.
+- A reference to another skill is written `[[skill:name]]` and shows as a chip. Type `[[` (or press the toolbar's Skill button) to pick a skill from a list by keyboard or mouse; the pick inserts `[[skill:name]]`. References follow renames, and on the rendered card each one is a link. There is no completion inside code, HTML or after a backslash.
+- The toolbar has Bold (Ctrl+B), Italic (Ctrl+I), Code (Ctrl+E), List, Link (Ctrl+K) and Skill. Tab leaves the editor, so the page stays usable from the keyboard.
+- Split cuts the text at the cursor.
+- The editor never changes bytes you did not edit: line endings (CRLF, LF or mixed), tabs, trailing spaces and invisible characters stay as they are, and saving without an edit changes nothing.
+
+With JavaScript off, or if the editor cannot start, the plain text area works the same way: Save, and Split with an offset typed by hand. The editor runs under the same Content Security Policy as every page (no inline script or style).
+
+The bundle `internal/web/static/editor.min.js` is built from `tools/editor` with the versions locked in `tools/editor/package-lock.json`; `editor.VERSION` lists every bundled package and the bundle's sha256, and `editor.LICENSE` holds their licences (the build fails on any licence but MIT). Rebuild it after changing `tools/editor/src`:
+
+```sh
+mise run editor:build
+```
+
+The browser tests start `any-skills serve` on SQLite, fill it through the API and drive the skill and graph pages in Chromium, Firefox or WebKit (`npx playwright-core install <browser>` in `tools/editor` first):
+
+```sh
+BROWSER=firefox mise run test:browser
+```
+
+One step runs in Chromium and WebKit only: pasting text with CR bytes. Firefox ignores the clipboard data of a synthetic paste event, and the test driver cannot put CR bytes on the system clipboard, so the step cannot be driven there.
 
 For a shared deployment use [`examples/oidc`](../../examples/oidc/config.yaml) and put TLS in front.

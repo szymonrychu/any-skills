@@ -6,6 +6,7 @@ helm = "3.19.0"
 golangci-lint = "2.15.0"
 gitleaks = "8.30.1"
 "go:github.com/google/go-licenses/v2" = "2.0.1"
+node = "26.7.0"
 
 [env]
 CGO_ENABLED = "0"
@@ -35,6 +36,24 @@ run = "go test -run '^$' -fuzz '^FuzzRoundTrip$' -fuzztime 30s ./internal/skillm
 [tasks."test:critical"]
 description = "Run the tests tagged critical"
 run = "go test -run Critical ./..."
+
+[tasks."editor:build"]
+description = "Build internal/web/static/editor.min.js, editor.VERSION and editor.LICENSE from tools/editor with the locked packages (needs Node)"
+dir = "tools/editor"
+run = """
+npm ci --ignore-scripts --no-audit --no-fund
+node build.mjs
+"""
+
+[tasks."test:browser"]
+description = "Run the browser tests of the web UI against a fresh binary: BROWSER=chromium|firefox|webkit (default chromium); needs Node and the browser from playwright-core install"
+run = """
+bin=$(mktemp -d)/any-skills
+go build -o "$bin" ./cmd/any-skills
+cd tools/editor
+[ -d node_modules ] || npm ci --ignore-scripts --no-audit --no-fund
+SERVER_BIN="$bin" node test.mjs
+"""
 
 [tasks.lint]
 description = "Run golangci-lint"
