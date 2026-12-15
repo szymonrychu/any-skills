@@ -17,13 +17,13 @@
 <form method="post" action="/import" class="stack" id="form-import">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="repo" value="{{.Repo}}"><input type="hidden" name="version" value="{{.Version}}"><input type="hidden" name="folder" value="{{.Folder}}"><input type="hidden" name="sha" value="{{.SHA}}">
-{{range .Groups}}<section class="cat" id="group-{{.Category}}">
+{{range .Groups}}<section class="cat" id="group-{{.ID}}">
 <h2>{{if .Category}}{{.Category}}{{else}}Cannot be imported{{end}} <span class="muted">{{len .Rows}}</span></h2>
 <table>
 <tr><th>Pick</th><th>Skill</th><th>Status</th><th>Files</th><th>Category</th><th>Details</th></tr>
 {{range .Rows}}<tr>
 <td>{{if .Pick}}<input type="checkbox" name="pick" value="{{.Path}}"{{if .Checked}} checked{{end}} aria-label="Import {{.Path}}">{{end}}</td>
-<td><b>{{if .Name}}{{.Name}}{{else}}{{.Path}}{{end}}</b>{{if .ManualOnly}} <span class="badge manual">manual</span>{{end}}<br><span class="mono muted">{{.Path}}</span>{{with .Description}}<br>{{.}}{{end}}</td>
+<td><b>{{if .Name}}{{.Name}}{{else}}{{.Path}}{{end}}</b>{{if .ManualOnly}} <span class="badge manual">manual</span>{{end}}<br><span class="mono muted">{{.Path}}</span>{{if .Head}}<br>{{.Head}}{{if .Rest}}<details><summary>more</summary>{{.Rest}}</details>{{end}}{{end}}</td>
 <td><span class="badge">{{.Status}}</span>{{if .LocalHref}}<br>here: <a href="{{.LocalHref}}">{{.Skill}}</a>{{end}}{{if .UpstreamChanged}}<br><span class="muted">also changed upstream</span>{{end}}</td>
 <td>{{if .Files}}<details><summary>SKILL.md and {{len .Files}} more file{{if ne (len .Files) 1}}s{{end}}</summary><ul>{{range .Files}}<li class="mono">{{.Path}} <span class="muted">{{.Size}} bytes{{if .Executable}}, executable{{end}}</span></li>{{end}}</ul></details>{{else}}SKILL.md only{{end}}</td>
 <td>{{if .Pick}}<input type="text" name="category:{{.Path}}" maxlength="64" placeholder="{{if or (eq .Status "new") (eq .Status "taken")}}{{.Category}}{{else}}keeps its category{{end}}" aria-label="Category of {{.Path}}">{{end}}
@@ -32,7 +32,7 @@
 <td>{{if .Problems}}<ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}</td>
 </tr>{{end}}
 </table></section>{{end}}
-<p><label>One category for new skills without their own <input type="text" name="category" maxlength="64"></label></p>
+<p><label>Category for every picked skill without its own pick <input type="text" name="category" maxlength="64"></label></p>
 <p><label class="check"><input type="checkbox" name="publish" value="1"> Publish after the import. The publish check applies; a skill that fails it stays a draft, and only an admin can publish it over the check.</label></p>
 <p class="primary"><button type="submit">Import the picked skills</button></p>
 </form>

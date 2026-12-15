@@ -155,11 +155,12 @@ func slug(s string) string {
 
 // plainReason is the text of an invalid-input error written for the caller.
 func plainReason(err error) string {
+	prefix := skills.ErrInvalid.Error() + ": "
 	var r *skills.Refusal
 	if errors.As(err, &r) {
-		return r.Text
+		return strings.TrimPrefix(r.Text, prefix)
 	}
-	return strings.TrimPrefix(err.Error(), skills.ErrInvalid.Error()+": ")
+	return strings.TrimPrefix(err.Error(), prefix)
 }
 
 // analyse reads the SKILL.md of f and decides name, description and category,

@@ -174,8 +174,8 @@ func TestScanChangesNothing(t *testing.T) {
 		if g := statusOf(t, s, "skills/eng/tk"); g.Skill != "tk" {
 			t.Errorf("tk = %+v", g)
 		}
-		if g := statusOf(t, s, "skills/eng/nodesc"); len(g.Problems) == 0 {
-			t.Errorf("nodesc says nothing: %+v", g)
+		if g := statusOf(t, s, "skills/eng/nodesc"); len(g.Problems) != 1 || g.Problems[0] != "the description must be 1 to 1024 characters of text without control characters" {
+			t.Errorf("nodesc problems = %q", g.Problems)
 		}
 		if g := statusOf(t, s, "skills/eng/alpha"); len(g.Files) != 2 || g.Category != "eng" || g.Name != "alpha" {
 			t.Errorf("alpha = %+v", g)

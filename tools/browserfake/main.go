@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"testing"
 
 	"github.com/szymonrychu/any-skills/internal/api"
 	"github.com/szymonrychu/any-skills/internal/config"
@@ -25,11 +24,17 @@ import (
 	"github.com/szymonrychu/any-skills/internal/web"
 )
 
-// tb is the part of testing.TB that the fake GitHub uses.
-type tb struct{ testing.TB }
+// tb stands in for a test. A failure is logged
+// and ends the process with a non-zero status.
+type tb struct{}
 
 func (tb) Helper()        {}
 func (tb) Cleanup(func()) {}
+func (tb) Fatalf(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "browserfake: "+format+"\n", a...)
+	os.Exit(1)
+}
+func (t tb) Errorf(format string, a ...any) { t.Fatalf(format, a...) }
 
 var (
 	shaV1 = strings.Repeat("a", 40)

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -57,11 +58,13 @@ type scanRow struct {
 	NeedsName     bool // taken: a free name is asked for
 	CanOverwrite  bool // edited: the overwrite box
 	LocalHref     string
+	Head, Rest    string // the description cut at 300 characters, and the rest
 }
 
 // scanGroup is the skills of one proposed category.
 type scanGroup struct {
 	Category string
+	ID       string // a slug that is safe in an id: "g" and the position
 	Rows     []scanRow
 }
 
@@ -83,6 +86,7 @@ func viewOf(s skills.RepoScan) scanView {
 		case "taken":
 			row.Pick, row.NeedsName = true, true
 		}
+		row.Head, row.Rest = cutText(sk.Description, descCut)
 		if sk.Skill != "" {
 			row.LocalHref = skillURL(sk.Skill)
 		}
@@ -94,7 +98,22 @@ func viewOf(s skills.RepoScan) scanView {
 		v.Groups = append(v.Groups, scanGroup{Category: c, Rows: rows})
 	}
 	sort.Slice(v.Groups, func(i, j int) bool { return v.Groups[i].Category < v.Groups[j].Category })
+	for i := range v.Groups {
+		v.Groups[i].ID = "g" + strconv.Itoa(i)
+	}
 	return v
+}
+
+// descCut is how many characters of a description the scan page shows at once.
+const descCut = 300
+
+// cutText splits s after n characters.
+func cutText(s string, n int) (head, rest string) {
+	r := []rune(s)
+	if len(r) <= n {
+		return s, ""
+	}
+	return string(r[:n]), string(r[n:])
 }
 
 func shortSHA(s string) string {

@@ -16,7 +16,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"testing"
 )
 
 // Entry is one file of a fake archive. Path is relative to the repository root
@@ -55,10 +54,19 @@ type Fake struct {
 	reqs []Request
 }
 
+// TB is what Server needs of a test; *testing.T and *testing.B satisfy it, and
+// so can a stand-in outside a test.
+type TB interface {
+	Helper()
+	Cleanup(func())
+	Fatalf(format string, args ...any)
+	Errorf(format string, args ...any)
+}
+
 // Server starts the fake for one repository (owner/name, lower case). refs
 // maps a tag, branch or short sha to a full sha; archives maps a full sha to
 // the files of that commit.
-func Server(t testing.TB, repo string, refs map[string]string, archives map[string][]Entry) *Fake {
+func Server(t TB, repo string, refs map[string]string, archives map[string][]Entry) *Fake {
 	t.Helper()
 	f := &Fake{repo: strings.ToLower(repo), refs: refs, archives: archives, Raw: map[string][]byte{}}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.serve))

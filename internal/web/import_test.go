@@ -122,11 +122,24 @@ func TestScanPage(t *testing.T) {
 		`href="/skills/review"`, `href="/skills/taken-name"`)
 	lacks(t, m, `name="pick" value="misc/same"`, `name="pick" value="tools/bad"`, `name="overwrite:engineering/tdd"`, `name="name:engineering/tdd"`, "<b>bold</b>")
 	lacks(t, m, `name="pick" value="engineering/review" checked`, `name="pick" value="tools/taken" checked`)
-	if i, j := strings.Index(m, `id="group-engineering"`), strings.Index(m, `id="group-misc"`); i < 0 || j < i {
+	lacks(t, m, `id="group-engineering"`)
+	if i, j := strings.Index(m, `<h2>engineering`), strings.Index(m, `<h2>misc`); i < 0 || j < i {
 		t.Errorf("groups by category out of order")
 	}
 	if after := count(t, s); after != before {
 		t.Errorf("a scan changed the skills: %d -> %d", before, after)
+	}
+}
+
+func TestLongDescriptionIsCut(t *testing.T) {
+	long := strings.Repeat("word ", 100) + "TAILMARK"
+	f := ghskillstest.Server(t, repoName, map[string]string{"v1": shaV1}, map[string][]ghskillstest.Entry{shaV1: {{Path: "a/b/SKILL.md", Content: skillMD("b", long, "# B\n")}}})
+	s := newSiteWith(t, engine.WithGitHub(ghskills.New(f)))
+	_, body := s.as("w").scan(repoName, "v1", "")
+	m := fullMain(body)
+	wantAll(t, m, "<details", "TAILMARK")
+	if i := strings.Index(m, "TAILMARK"); i < strings.Index(m, "<details") {
+		t.Errorf("the tail of a long description is not folded")
 	}
 }
 
@@ -234,7 +247,8 @@ func TestResultPage(t *testing.T) {
 	wantAll(t, m, "engineering/review", "engineering/tdd", "misc/same", "misc/notes", "tools/bad",
 		"refused", "updated", "unchanged", "imported",
 		`href="/skills/tdd"`, `href="/skills/same"`, `href="/skills/notes"`, `href="/import?repo=`)
-	lacks(t, m, `href="/skills/bad"`)
+	lacks(t, m, `href="/skills/bad"`, "invalid input")
+	wantAll(t, m, "the description must be 1 to 1024 characters of text without control characters")
 	if !regexp.MustCompile(`(?s)tools/bad.*refused`).MatchString(m) {
 		t.Errorf("tools/bad is not refused:\n%s", m)
 	}
