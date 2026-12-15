@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"responseHandling":[{"code":"204","swap":false},{"code":"401","swap":true},{"code":"403","swap":true},{"code":"[23]..","swap":true},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":true}]}'>
 <title>{{.Title}} - any-skills</title>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/htmx.min.js" defer></script>
@@ -19,7 +19,7 @@
 {{if .Write}}<a href="/skills/new"{{if eq .Nav "new"}} class="on" aria-current="page"{{end}}>New skill</a>
 <a href="/import"{{if eq .Nav "import"}} class="on" aria-current="page"{{end}}>Import</a>{{end}}
 </div>
-{{with .Login}}{{if .Tenants}}<form method="post" action="/auth/tenant"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Tenant <select name="tenant">{{$cur := .Tenant}}{{range .Tenants}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></label> <button type="submit">Switch</button></form>{{end}}{{end}}
+{{with .Login}}{{if .Tenants}}<form method="post" action="/auth/tenant"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Tenant <select name="tenant">{{$cur := .Tenant}}{{if not $cur}}<option value="" selected disabled>Choose a tenant</option>{{end}}{{range .Tenants}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select></label> <button type="submit">Switch</button></form>{{end}}{{end}}
 <div class="who">{{with .Subject}}<b>{{.}}</b>{{end}}
 {{with .Login}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">Log out</button></form>{{end}}</div>
 </nav>

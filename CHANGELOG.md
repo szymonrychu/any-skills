@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1 - 2026-12-15
+
+- Web UI: the session no longer ends with the ID token (an identity provider such as Keycloak issues one that lasts 60 seconds, which made every POST after a minute fail with a bare "unauthenticated" and lose the typed text). New `ui.session_ttl` (default `8h`, at least `5m`, at most `24h`): the session and the tenant choice last that long from sign-in. The ID token is still fully verified at sign-in; there is no refresh token and no renewal. A group removed in the identity provider keeps working in the web UI until the session ends; API and MCP bearer tokens are unchanged.
+- Web UI: a POST whose session has ended answers 401 with a page that says the sign-in ended and nothing was saved, a link that signs in in a new tab and a "Send again" button that posts the same fields to the same path, byte for byte, and only as the same login in the same tenant (a sealed hidden field is checked before the handler runs; otherwise nothing is saved and the text is kept). The page is `no-store`. The fields are shown only when the request passed the CSRF check; a file upload is not kept. htmx requests show the page too.
+- Web UI: a login in several tenants that has not chosen one gets a page with a button per tenant instead of a 403, and the header picker no longer shows a tenant as chosen when none is. A login in no tenant gets a 403 that says so. API and MCP are unchanged.
+
 ## v0.1.0 - 2026-12-15
 
 First release of any-skills: skills for AI agents from one Go binary (HTTP API, MCP server, web UI and CLI) over SQLite or Postgres, with OIDC sign-in and tenants from groups. The service skeleton (config, auth, tenants, migrations, backup, chart, CI, release) comes from any-sdd v0.8.1.

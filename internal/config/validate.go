@@ -88,6 +88,9 @@ func (c Config) Validate() error {
 			p.add("auth.agent_clients: client %q needs a name matching %s", id, PersonNameRe)
 		}
 	}
+	if c.UI.SessionTTL < MinSessionTTL || c.UI.SessionTTL > MaxSessionTTL {
+		p.add("ui.session_ttl: %s must be between 5m and 24h", c.UI.SessionTTL)
+	}
 	if c.Server.InstructionsLimit < MinInstructionsLimit {
 		p.add("server.instructions_limit: %d is below the least, %d", c.Server.InstructionsLimit, MinInstructionsLimit)
 	}

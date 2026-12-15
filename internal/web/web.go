@@ -144,9 +144,15 @@ func secure(next http.Handler) http.Handler {
 func (h *handler) guard(f pageFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := h.o.Auth(r)
+		if err != nil && h.sessionEnded(w, r, err) {
+			return
+		}
 		if err == nil && r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r.Pattern))
 			err = h.checkCSRF(r)
+		}
+		if err == nil && r.Method == http.MethodPost && h.resendGate(w, r, p) {
+			return
 		}
 		if err == nil {
 			err = f(h, p, w, r)
@@ -259,6 +265,10 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Princ
 	if h.o.OIDC != nil && h.o.OIDC.redirect(w, r, err) {
 		return
 	}
+	if errors.Is(err, errChooseTenant) && r.Method == http.MethodGet {
+		h.render(w, r, http.StatusOK, "tenants.html", map[string]any{"Title": "Choose a tenant"})
+		return
+	}
 	code, msg := statusOf(err)
 	data := map[string]any{"Title": "Error", "Message": msg}
 	if text, ok := publicText(err); ok {
@@ -291,6 +301,7 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	if _, ok := data["CSRF"]; !ok {
 		data["CSRF"] = csrfToken(w, r)
 	}
+	retargetHTMX(w, r, code)
 	var buf bytes.Buffer
 	if err := h.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
 		h.o.Log.Error("ui render failed", "page", name, "error", err)
@@ -300,6 +311,17 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_, _ = w.Write(buf.Bytes())
+}
+
+// retargetHTMX makes a full page answer to an htmx request replace the body.
+// htmx swaps no 4xx answer unless the layout's responseHandling says so (it does
+// for 401 and 403), and without a target the whole layout would land inside a
+// partial hx-target. Every page of those statuses goes through render.
+func retargetHTMX(w http.ResponseWriter, r *http.Request, code int) {
+	if isHTMX(r) && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
+		w.Header().Set("HX-Retarget", "body")
+		w.Header().Set("HX-Reswap", "innerHTML")
+	}
 }
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }

@@ -33,6 +33,10 @@ config:
   #   # these, a valid X-Any-Skills-Agent header names the agent.
   #   agent_clients:
   #     agent-login-client: agents
+  # ui:
+  #   # How long a web UI session lasts from sign-in, 5m to 24h (default 8h). A group
+  #   # removed at the identity provider keeps working in the web UI until then.
+  #   session_ttl: 8h
   # import:
   #   # Repositories an agent client may import from (owner/name, owner/*, or *).
   #   agent_repos: [owner/name]
