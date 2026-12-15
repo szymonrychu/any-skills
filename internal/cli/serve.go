@@ -15,6 +15,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/auth"
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/engine"
+	"github.com/szymonrychu/any-skills/internal/ghskills"
 	"github.com/szymonrychu/any-skills/internal/mcpserver"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/web"
@@ -72,7 +73,7 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 			return err
 		}
 	}
-	e, err := engine.New(ctx, cfg, tenant)
+	e, err := engine.New(ctx, cfg, tenant, engine.WithGitHub(ghskills.New(nil)), engine.WithAgentRepos(cfg.Import.AgentRepos))
 	if err != nil {
 		return err
 	}

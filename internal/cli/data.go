@@ -10,6 +10,7 @@ import (
 
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/engine"
+	"github.com/szymonrychu/any-skills/internal/ghskills"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -35,7 +36,7 @@ func openService(cmd *cobra.Command) (skills.Service, skills.Principal, func() e
 		return nil, skills.Principal{}, nil, err
 	}
 	if cfg.Remote.URL == "" {
-		e, err := engine.New(cmd.Context(), cfg, tenant)
+		e, err := engine.New(cmd.Context(), cfg, tenant, engine.WithGitHub(ghskills.New(nil)), engine.WithAgentRepos(cfg.Import.AgentRepos))
 		if err != nil {
 			return nil, skills.Principal{}, nil, err
 		}

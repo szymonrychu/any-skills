@@ -72,6 +72,13 @@ func ParseRepo(s string) (string, error) {
 	return strings.ToLower(parts[0] + "/" + parts[1]), nil
 }
 
+// IsSHA reports whether s is a full commit sha: 40 lower case hex digits.
+func IsSHA(s string) bool { return shaRE.MatchString(s) }
+
+// CheckVersion refuses a version that is not a plausible tag, branch or commit,
+// without any request.
+func CheckVersion(v string) error { return checkVersion(v) }
+
 // checkVersion refuses a version that is not a plausible tag, branch or commit.
 func checkVersion(v string) error {
 	if !versionRE.MatchString(v) || strings.Contains(v, "..") || strings.Contains(v, "//") || strings.HasSuffix(v, "/") || slices.Contains(strings.Split(v, "/"), ".") {

@@ -247,6 +247,8 @@ func statusOf(err error) (int, string) {
 		return http.StatusBadRequest, "invalid input"
 	case errors.Is(err, skills.ErrNotImplemented):
 		return http.StatusNotImplemented, "not implemented"
+	case errors.Is(err, skills.ErrUnavailable):
+		return http.StatusBadGateway, "unavailable"
 	}
 	return http.StatusInternalServerError, "internal error"
 }

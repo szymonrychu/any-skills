@@ -2,44 +2,27 @@ package engine
 
 import (
 	"context"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
 )
 
-// Test doors for what Task 19 of the plan builds (import from GitHub): they write
-// the same rows through the store so the tests can have a source. Task 19
-// replaces their use.
+// Test doors: they reach what a call cannot.
 
 // Store is the engine's store.
 func (e *Engine) Store() *store.Store { return e.st }
 
-// SetSourceForTest gives name an import source.
-func (e *Engine) SetSourceForTest(ctx context.Context, p skills.Principal, name, repo, path string) error {
-	return e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
-		s, err := e.lockedSkill(ctx, tx, p.TenantID, name)
-		if err != nil {
-			return err
-		}
-		s.Source = &store.SkillSource{Repo: repo, Path: path, Version: "main", SHA: "0123abc", Digest: "digest-" + name}
-		return tx.UpdateSkillRow(ctx, p.TenantID, s)
-	})
+// Apply sets options after the engine was made, so a test can give the engine
+// the fake GitHub of its own fixture.
+func (e *Engine) Apply(opts ...Option) {
+	for _, o := range opts {
+		o(e)
+	}
 }
 
-// VersionEditingForTest is the body of a published version in editing form.
-func (e *Engine) VersionEditingForTest(ctx context.Context, p skills.Principal, id skills.SkillID, version int) (string, error) {
-	var out string
-	err := e.read(ctx, p, skills.RoleRead, func(tx *store.Tx) error {
-		v, err := tx.GetVersion(ctx, p.TenantID, id, version)
-		if err != nil {
-			return err
-		}
-		got, err := e.toEditing(ctx, tx, p.TenantID, v.Body)
-		out = got[0]
-		return err
-	})
-	return out, err
-}
+// SetBudgetForTest sets what one scan or import may take in all.
+func (e *Engine) SetBudgetForTest(d time.Duration) { e.budget = d }
 
 // ToStoredForTest is toStored for the caller's tenant.
 func (e *Engine) ToStoredForTest(ctx context.Context, p skills.Principal, text string) (string, []skills.SkillID, error) {
