@@ -2,6 +2,7 @@ package skillmd
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -120,18 +121,24 @@ func TestEditBodyOfEmptyCard(t *testing.T) {
 }
 
 func TestRenameRootWithoutHeading(t *testing.T) {
-	d := parse(t, "---\nname: a\n---\n\nintro\n\n# B\n\nb\n")
+	d := parse(t, "---\nname: a\n---\n\nintro\n\n## B\n\nb\n")
 	if err := d.Rename(d.Root, "the-skill"); err != nil { // the same title changes nothing
 		t.Fatal(err)
 	}
-	if got := d.Compile(); got != "---\nname: a\n---\n\nintro\n\n# B\n\nb\n" {
+	if got := d.Compile(); got != "---\nname: a\n---\n\nintro\n\n## B\n\nb\n" {
 		t.Errorf("same title changed the text: %q", got)
 	}
 	if err := d.Rename(d.Root, "Start"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := d.Compile(), "---\nname: a\n---\n\n# Start\n\nintro\n\n# B\n\nb\n"; got != want {
+	if got, want := d.Compile(), "---\nname: a\n---\n\n# Start\n\nintro\n\n## B\n\nb\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	// Under level 1 cards no heading fits above them: read back, they would
+	// not be under the new one.
+	d = parse(t, "intro\n\n# B\n\nb\n")
+	if err := d.Rename(d.Root, "Start"); err == nil || err.Error() != nestText {
+		t.Errorf("got %v, want the nesting refusal", err)
 	}
 }
 
@@ -237,14 +244,55 @@ func TestMoveChangesOnlyTheBranch(t *testing.T) {
 	}
 }
 
-func TestMoveRelevelsWithinSixLevels(t *testing.T) {
-	d := parse(t, "# 1\n\n## 2\n\n### 3\n\n#### 4\n\n##### 5\n\n###### 6\n\n## X\n\n### Y\n")
-	if err := d.Move(card(t, d, "X"), card(t, d, "6"), 0); err != nil {
+func TestMoveNestsAtMostSixLevels(t *testing.T) {
+	const src = "# 1\n\n## 2\n\n### 3\n\n#### 4\n\n##### 5\n\n###### 6\n\n## X\n\n### Y\n"
+	d := parse(t, src)
+	if err := d.Move(card(t, d, "X"), card(t, d, "5"), 0); err == nil || err.Error() != sixText {
+		t.Errorf("Y would be level 7: got %v", err)
+	}
+	if err := d.Move(card(t, d, "Y"), card(t, d, "5"), 0); err != nil {
 		t.Fatal(err)
 	}
-	// X is at depth 7 now: ####### is no heading, so its line is generated.
-	if got, want := d.Compile(), "# 1\n\n## 2\n\n### 3\n\n#### 4\n\n##### 5\n\n###### 6\n\n###### X\n\n###### Y\n"; got != want {
+	if got, want := d.Compile(), "# 1\n\n## 2\n\n### 3\n\n#### 4\n\n##### 5\n\n###### Y\n###### 6\n\n## X\n\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	if err := d.Add(card(t, d, "6"), 0, &Node{Title: "7"}); err == nil || err.Error() != sixText {
+		t.Errorf("a card under level 6: got %v", err)
+	}
+}
+
+func TestHeaderBlockStaysClosed(t *testing.T) {
+	// The first line is a rule, not a header, until a later --- line closes it.
+	d := parse(t, "---\n# A\n\nsome text\n")
+	before := d.Compile()
+	if err := d.SetBody(card(t, d, "A"), "some text\n\n---"); err == nil || err.Error() != headerText {
+		t.Errorf("got %v, want the header refusal", err)
+	}
+	if got := d.Compile(); got != before {
+		t.Errorf("text changed: %q", got)
+	}
+}
+
+func TestGeneratedLevelsNest(t *testing.T) {
+	// A new card under a level 1 card whose children are level 3 is level 3,
+	// not 2, before them; at the end it is level 2.
+	d := parse(t, "# R\n\n### A\n\n### B\n")
+	if err := d.Add(d.Root, 0, &Node{Title: "N"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Add(d.Root, -1, &Node{Title: "E"}); err != nil {
+		t.Fatal(err)
+	}
+	got := d.Compile()
+	if want := "# R\n\n### N\n\n### A\n\n### B\n\n## E\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if back := outline(parse(t, got).Root); back != outline(d.Root) {
+		t.Errorf("read back as %s, the tree is %s", back, outline(d.Root))
+	}
+	// A heading in a card's text above the card's own level would leave it.
+	if err := d.SetBody(card(t, d, "A"), "a\n\n## out"); err == nil || err.Error() != nestText {
+		t.Errorf("got %v, want the nesting refusal", err)
 	}
 }
 
@@ -611,16 +659,21 @@ func checkOps(t *testing.T, src string, s *script) {
 			for _, c := range branchOf(n) {
 				allowed[c] = true
 			}
+			_, _, depth, _ := d.locate(n)
+			old := levels(d.Root)[n]
 			if err = d.Move(n, to, pos); err == nil && s.next()%2 == 0 {
-				generated := false
-				for _, c := range branchOf(n) {
-					generated = generated || (before[c].hasHeading && c.Heading == nil)
-				}
-				if err := d.Move(n, from, i); err != nil {
+				_, _, now, _ := d.locate(n)
+				// A level that had to be moved into the place does not come back.
+				exact := n.Heading == nil || levels(d.Root)[n] == old+now-depth
+				err := d.Move(n, from, i)
+				if exact && err != nil {
 					t.Fatalf("step %d: moving back: %v", step, err)
 				}
-				if got := d.Compile(); !generated && (got != text || len(changed(before, snapshot(d))) > 0) {
+				if got := d.Compile(); exact && (got != text || len(changed(before, snapshot(d))) > 0) {
 					t.Fatalf("step %d: move and move back\n got %q\nwant %q", step, got, text)
+				}
+				if err != nil {
+					checkUnchanged(t, step, err, d, snapshot(d))
 				}
 			}
 		case 3:
@@ -671,10 +724,17 @@ func checkOps(t *testing.T, src string, s *script) {
 			}
 			removed = branchOf(n)
 			if s.next()%2 == 0 {
+				// Add treats a card without source fields as new text and
+				// normalizes it; only that can differ.
+				normalized := false
+				for _, c := range removed {
+					fresh := c.Heading == nil && c.Lead == nil && c.Tail == nil
+					normalized = normalized || fresh && (MergeEOL("", trimBlank(c.Body), d.EOL) != c.Body || strings.TrimSpace(c.Title) != c.Title)
+				}
 				if err := d.Add(from, i, n); err != nil {
 					t.Fatalf("step %d: adding back: %v", step, err)
 				}
-				if got := d.Compile(); got != text || len(changed(before, snapshot(d))) > 0 {
+				if got := d.Compile(); !normalized && (got != text || len(changed(before, snapshot(d))) > 0) {
 					t.Fatalf("step %d: delete and add back\n got %q\nwant %q", step, got, text)
 				}
 				removed = nil
@@ -728,23 +788,74 @@ func checkOps(t *testing.T, src string, s *script) {
 	})
 }
 
-// checkReparse: an import of the compiled text finds exactly the cards of the
-// tree and the headings written inside card text; none is lost and no title
-// adds one. (Nesting is not compared: Compile writes a generated heading at the
-// card's depth, whatever level its parent's source heading has.)
+// checkReparse: an import of the compiled text gives the tree back, nested as
+// it is, with the headings written inside card text as cards before the
+// card's children (what Explode makes of them). The one difference allowed: a
+// root without a heading that has no text before a single card is read with
+// that card as the root.
 func checkReparse(t *testing.T, step int, d Doc) {
 	t.Helper()
 	out := d.Compile()
-	want := 0
-	for _, c := range cards(d) {
-		if !c.NoHeading {
-			want++
+	back, err := Parse(out, "x")
+	if err != nil {
+		t.Fatalf("step %d: %q does not parse: %v", step, out, err)
+	}
+	want, got := shapeOf(d.Root, true), shapeOf(back.Root, false)
+	switch {
+	case d.Root.NoHeading == back.Root.NoHeading:
+	case d.Root.NoHeading && startsWithHeading(d.Root.Body) && want == "("+got+")":
+		want = got
+	default:
+		want += fmt.Sprintf(" (root with heading: %v)", !d.Root.NoHeading)
+	}
+	if got != want {
+		t.Fatalf("step %d: %q reads back as %s, the tree is %s", step, out, got, want)
+	}
+}
+
+// startsWithHeading: the text is empty or a heading comes first.
+func startsWithHeading(text string) bool {
+	hs := headings(text)
+	return text == "" || len(hs) > 0 && hs[0].start == 0
+}
+
+// shapeOf renders the nesting of n as parentheses; with text, the headings in
+// card text count as cards before the children.
+func shapeOf(n *Node, text bool) string {
+	var b strings.Builder
+	b.WriteString("(")
+	if text {
+		type sub struct {
+			level int
+			kids  []*sub
 		}
-		want += len(headings(c.Body))
+		var render func(x *sub)
+		render = func(x *sub) {
+			b.WriteString("(")
+			for _, k := range x.kids {
+				render(k)
+			}
+			b.WriteString(")")
+		}
+		top := &sub{}
+		path := []*sub{top}
+		for _, h := range headings(n.Body) {
+			for len(path) > 1 && path[len(path)-1].level >= h.level {
+				path = path[:len(path)-1]
+			}
+			x := &sub{level: h.level}
+			path[len(path)-1].kids = append(path[len(path)-1].kids, x)
+			path = append(path, x)
+		}
+		for _, k := range top.kids {
+			render(k)
+		}
 	}
-	if got := len(headings(out[len(d.Header):])); got != want {
-		t.Fatalf("step %d: %q holds %d headings, the tree %d", step, out, got, want)
+	for _, c := range n.Children {
+		b.WriteString(shapeOf(c, text))
 	}
+	b.WriteString(")")
+	return b.String()
 }
 
 func val2(s *string) string {

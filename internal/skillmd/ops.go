@@ -16,12 +16,18 @@ import (
 // change would leave a code block or an HTML comment open over the cards after
 // it, it is refused and the document is as it was.
 //
+// Every operation also keeps the nesting: read back, the compiled text gives
+// the same tree (see nesting).
+//
 // Each operation compiles and re-parses the whole text twice (linear in its
-// size) to count swallowed headings; an API that runs many operations at once
-// should check Swallowed once per batch instead.
+// size) to count swallowed headings and check the nesting; an API that runs
+// many operations at once should check once per batch instead.
 
 const (
 	swallowText = "this text leaves a code block or an HTML comment open, so the cards after it would disappear; close it first"
+	sixText     = "cards nest at most six heading levels deep"
+	headerText  = "this text has a --- line that would close a header block at the top of the file, taking the cards before it into the header; change that line"
+	nestText    = "the heading levels here would nest the cards differently when the file is read back; use a heading deeper than its card's"
 	titleText   = "a card title is one line of 1 to 200 characters"
 	maxTitle    = 200
 )
@@ -94,10 +100,11 @@ func (d *Doc) Rename(n *Node, title string) error {
 }
 
 // Move puts n, with everything under it, under parent at pos (counted without
-// n; negative or past the end appends). The cards keep their source text;
-// when the depth changes, each heading line gets as many more or fewer # as
-// the depth changed, so moving back restores it. A line that would leave
-// levels 1 to 6 is generated instead.
+// n; negative or past the end appends). The cards keep their source text. n's
+// heading moves as many levels as its depth changed, so moving back restores
+// it; when that level does not nest at the new place, the nearest one that
+// does is taken. The heading lines under n move as many levels as n's. A
+// branch that would need a level over 6 is refused.
 func (d *Doc) Move(n, parent *Node, pos int) error {
 	return d.change(func() error {
 		from, i, depth, ok := d.locate(n)
@@ -114,16 +121,37 @@ func (d *Doc) Move(n, parent *Node, pos int) error {
 		if contains(n, parent) {
 			return refuse("a card cannot move under itself or a card under it")
 		}
+		old := levels(d.Root)[n]
 		from.Children = remove(from.Children, i)
 		parent.Children = insert(parent.Children, pos, n)
-		if delta := parentDepth + 1 - depth; delta != 0 {
-			walk(n, 0, func(c *Node, _ int) {
-				if c.Heading != nil {
-					c.Heading = relevel(*c.Heading, delta)
+		branch := map[*Node]*string{}
+		walk(n, 0, func(c *Node, _ int) { branch[c] = c.Heading })
+		// shift moves every source heading line of the branch by delta levels.
+		shift := func(delta int) error {
+			for c, line := range branch {
+				c.Heading = line
+				if line != nil && delta != 0 {
+					if l, ok := relevel(*line, delta); ok {
+						c.Heading = l
+					} else {
+						return skills.Refused(skills.ErrInvalid, sixText)
+					}
 				}
-			})
+			}
+			return d.nesting()
 		}
-		return nil
+		if n.Heading == nil { // its level is generated: the branch follows it
+			return shift(levels(d.Root)[n] - old)
+		}
+		want := old + parentDepth + 1 - depth
+		for dist := range 7 {
+			for _, level := range []int{want - dist, want + dist} {
+				if level >= 1 && level <= 6 && shift(level-old) == nil {
+					return nil
+				}
+			}
+		}
+		return shift(levels(d.Root)[parent] + 1 - old)
 	})
 }
 
@@ -376,7 +404,8 @@ func (d *Doc) change(f func() error, extra ...*Node) error {
 	if d.Root == nil {
 		return refuse("the text has no cards")
 	}
-	before := d.Swallowed()
+	before, nested := d.Swallowed(), d.nesting() == nil
+	header := headerLen(d.Compile()) == len(d.Header)
 	type saved struct {
 		n *Node
 		v Node
@@ -396,6 +425,12 @@ func (d *Doc) change(f func() error, extra ...*Node) error {
 	err := f()
 	if err == nil && d.Swallowed() > before {
 		err = skills.Refused(skills.ErrInvalid, swallowText)
+	}
+	if err == nil && header && headerLen(d.Compile()) != len(d.Header) {
+		err = skills.Refused(skills.ErrInvalid, headerText)
+	}
+	if err == nil && nested {
+		err = d.nesting()
 	}
 	if err != nil {
 		for _, s := range all {
@@ -445,17 +480,49 @@ func contains(n, c *Node) bool {
 	return found
 }
 
-// relevel adds delta # to a heading line, or returns nil (a generated line)
-// when the level would leave 1 to 6.
-func relevel(line string, delta int) *string {
+// relevel adds delta # to a heading line; false when the level would leave 1
+// to 6.
+func relevel(line string, delta int) (*string, bool) {
 	i := len(line) - len(strings.TrimLeft(line, " "))
 	j := i + len(line[i:]) - len(strings.TrimLeft(line[i:], "#"))
 	level := j - i + delta
 	if level < 1 || level > 6 {
-		return nil
+		return nil, false
 	}
 	s := line[:i] + strings.Repeat("#", level) + line[j:]
-	return &s
+	return &s, true
+}
+
+// nesting refuses a tree that the compiled text would not give back when it
+// is read: every card's heading is deeper than its parent's and not deeper than
+// the one of the sibling before it, at most level 6, and the headings inside a
+// card's text, which a reader makes cards before its children, are deeper than
+// the card's and not above its first child's.
+func (d Doc) nesting() error {
+	lv := levels(d.Root)
+	var err error
+	walk(d.Root, 1, func(n *Node, _ int) {
+		for i, c := range n.Children {
+			switch {
+			case err != nil:
+			case lv[c] > 6:
+				err = skills.Refused(skills.ErrInvalid, sixText)
+			case lv[c] <= lv[n] || i > 0 && lv[c] > lv[n.Children[i-1]]:
+				err = skills.Refused(skills.ErrInvalid, nestText)
+			}
+		}
+		if err != nil || !strings.Contains(n.Body, "#") {
+			return
+		}
+		inner := 7
+		for _, h := range headings(n.Body) {
+			inner = min(inner, h.level)
+		}
+		if inner <= lv[n] || len(n.Children) > 0 && inner < 7 && inner < lv[n.Children[0]] {
+			err = skills.Refused(skills.ErrInvalid, nestText)
+		}
+	})
+	return err
 }
 
 // trimBlank drops the blank lines around s and the line ending of its last line.
