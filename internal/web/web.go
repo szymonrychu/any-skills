@@ -301,6 +301,7 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	if _, ok := data["CSRF"]; !ok {
 		data["CSRF"] = csrfToken(w, r)
 	}
+	retargetHTMX(w, r, code)
 	var buf bytes.Buffer
 	if err := h.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
 		h.o.Log.Error("ui render failed", "page", name, "error", err)
@@ -310,6 +311,17 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_, _ = w.Write(buf.Bytes())
+}
+
+// retargetHTMX makes a full page answer to an htmx request replace the body.
+// htmx swaps no 4xx answer unless the layout's responseHandling says so (it does
+// for 401 and 403), and without a target the whole layout would land inside a
+// partial hx-target. Every page of those statuses goes through render.
+func retargetHTMX(w http.ResponseWriter, r *http.Request, code int) {
+	if isHTMX(r) && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
+		w.Header().Set("HX-Retarget", "body")
+		w.Header().Set("HX-Reswap", "innerHTML")
+	}
 }
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }

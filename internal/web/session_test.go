@@ -405,3 +405,30 @@ func TestNonPositiveSessionTTLTakesTheDefault(t *testing.T) {
 	resp, _ := e.get(t, e.base+"/")
 	wantLoginRedirect(t, "at 9h", resp)
 }
+
+func TestHTMXErrorPagesRetargetTheBody(t *testing.T) {
+	e := startLogin(t, loginOpt{})
+	e.follow(t, e.base+"/")
+	for _, hx := range []bool{true, false} {
+		var hdr []string
+		if hx {
+			hdr = []string{"HX-Request", "true"}
+		}
+		resp, _ := e.postRaw(t, "/_test/post", url.Values{"csrf": {"wrong"}}, hdr...)
+		got := resp.Header.Get("HX-Retarget") == "body" && resp.Header.Get("HX-Reswap") == "innerHTML"
+		if resp.StatusCode != http.StatusForbidden || got != hx {
+			t.Errorf("htmx=%v wrong CSRF: %d headers %v, want 403 and retarget=%v", hx, resp.StatusCode, resp.Header, hx)
+		}
+	}
+	// A reader posting a change (the site harness: reader r may not write).
+	s := newSite(t)
+	u := s.as("r")
+	form := url.Values{"name": {"nope"}, "csrf": {u.token()}}
+	req, _ := http.NewRequest(http.MethodPost, s.base+"/categories", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	resp, hxBody := u.do(req)
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("HX-Retarget") != "body" {
+		t.Errorf("reader POST via htmx = %d %v %s", resp.StatusCode, resp.Header, hxBody)
+	}
+}

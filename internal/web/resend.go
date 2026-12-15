@@ -143,12 +143,6 @@ func (h *handler) endedPage(w http.ResponseWriter, r *http.Request, code int, le
 			}
 		}
 	}
-	if isHTMX(r) {
-		// htmx swaps no 4xx answer unless the layout's responseHandling says so
-		// (it does for 401 and 403 here); the page then replaces the body.
-		w.Header().Set("HX-Retarget", "body")
-		w.Header().Set("HX-Reswap", "innerHTML")
-	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	h.render(w, r, code, "sessionended.html", data)
 }
