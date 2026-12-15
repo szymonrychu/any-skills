@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -19,10 +20,25 @@ import (
 // gives 401, skills.ErrForbidden 403.
 type Authenticator func(r *http.Request) (skills.Principal, error)
 
-// Local authenticates every request as p (local, unauthenticated mode).
+// Local authenticates every request as p (local, unauthenticated mode), but
+// only when it is addressed to a loopback host name (localhost, 127.0.0.0/8,
+// ::1, any port): a name that a web page's DNS answers with 127.0.0.1 would
+// otherwise reach the server (DNS rebinding). The API, MCP and web UI all
+// authenticate through it, so the check is in this one place.
 func Local(p skills.Principal) Authenticator {
-	return func(*http.Request) (skills.Principal, error) { return p, nil }
+	return func(r *http.Request) (skills.Principal, error) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if !config.Loopback(strings.Trim(host, "[]")) {
+			return skills.Principal{}, errForeignHost
+		}
+		return p, nil
+	}
 }
+
+var errForeignHost = skills.Refused(skills.ErrForbidden, "this local server answers only to localhost, 127.0.0.0/8 and ::1")
 
 // MaxBody bounds one request body.
 const MaxBody = 2 << 20
