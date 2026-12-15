@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -57,6 +60,7 @@ type Verifier struct {
 	issuer   string
 	audience string
 	claims   config.Claims
+	agents   map[string]string
 	tenancy  config.Tenancy
 	resolve  func(skills.Principal) skills.Principal
 	now      func() time.Time
@@ -104,7 +108,7 @@ func New(ctx context.Context, a config.Auth, t config.Tenancy, resolve func(skil
 		SupportedSigningAlgs: SigningAlgs,
 		SkipExpiryCheck:      true, // exp and nbf are checked with a symmetric ClockSkew
 	})
-	return &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, tenancy: t, resolve: resolve, now: o.now}, nil
+	return &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, agents: maps.Clone(a.AgentClients), tenancy: t, resolve: resolve, now: o.now}, nil
 }
 
 func unauthenticated(reason string) error { return &skills.Unauthenticated{Reason: reason} }
@@ -145,20 +149,65 @@ func (v *Verifier) Authenticate(r *http.Request) (skills.Principal, error) {
 	if tok.Subject == "" {
 		return skills.Principal{}, unauthenticated("missing subject")
 	}
-	p, err := v.Select(v.MapClaims(claims, tok.Subject), r.Header.Get(skills.TenantHeader))
+	p := v.MapClaims(claims, tok.Subject)
+	v.applyAgent(r, claims, &p)
+	p, err = v.Select(p, r.Header.Get(skills.TenantHeader))
 	if err != nil {
 		return skills.Principal{}, err
 	}
 	return v.resolve(p), nil
 }
 
+// agentNameRe is the shape of a valid agent header value (C9).
+var agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// applyAgent sets Name, AgentClient and Agent on p (C9), from the verified
+// azp claim and, only for a listed azp, the agent header. It runs on bearer
+// requests alone; web sessions and local commands never reach it. A missing,
+// repeated or malformed header is ignored. It touches no tenant, group or
+// role.
+func (v *Verifier) applyAgent(r *http.Request, claims map[string]any, p *skills.Principal) {
+	azp, _ := claims["azp"].(string)
+	name, listed := v.agents[azp]
+	if azp == "" || !listed {
+		return
+	}
+	p.Name = name
+	p.AgentClient = true
+	hs := r.Header.Values(skills.AgentHeader)
+	switch {
+	case len(hs) == 0:
+	case len(hs) == 1 && agentNameRe.MatchString(hs[0]):
+		p.Agent = hs[0]
+	default:
+		slog.Debug("agent header ignored", "reason", "malformed", "values", len(hs))
+	}
+}
+
+// agentName reports whether n is, ignoring case, a name configured in
+// auth.agent_clients: a person may not take it.
+func (v *Verifier) agentName(n string) bool {
+	for _, a := range v.agents {
+		if strings.EqualFold(a, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // MapClaims maps verified token claims to a principal (subject and groups)
 // per auth.claims, before access.admins resolve; it is the one mapping the
 // bearer authenticator and the web login share. Tenants come only from
 // groups: without tenancy.tenants the tenant is tenancy.default_tenant, with
-// them it is left empty and Select sets it per request.
+// them it is left empty and Select sets it per request. Name is
+// preferred_username when it is a plain name (config.PersonNameRe) and not an
+// agent client name, else the subject; Agent and AgentClient stay unset, as
+// a web session never carries them.
 func (v *Verifier) MapClaims(claims map[string]any, subject string) skills.Principal {
-	p := skills.Principal{Subject: subject, Groups: v.groups(claims)}
+	p := skills.Principal{Subject: subject, Name: subject, Groups: v.groups(claims)}
+	if n, ok := claims["preferred_username"].(string); ok && config.PersonNameRe.MatchString(n) && !v.agentName(n) {
+		p.Name = n
+	}
 	if len(v.tenancy.Tenants) == 0 {
 		p.TenantID = skills.TenantID(v.tenancy.DefaultTenant)
 	}

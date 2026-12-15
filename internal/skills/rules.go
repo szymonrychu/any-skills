@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -25,7 +26,7 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 const nameHelp = "use lowercase letters, digits and single hyphens, 1 to 64 characters"
 
 func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+	return Refused(ErrInvalid, ErrInvalid.Error()+": "+fmt.Sprintf(format, a...))
 }
 
 // ValidName reports whether name can name a skill or a category: lowercase
@@ -47,7 +48,7 @@ func ValidFilePath(p string) bool {
 		return false
 	}
 	for _, r := range p {
-		if r == '\\' || r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+		if r == '\\' || isControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}
@@ -62,7 +63,14 @@ func ValidFilePath(p string) bool {
 // ValidTrigger reports whether t can be a trigger line: one line of at most 120
 // characters. An empty one is fine, the description stands in for it.
 func ValidTrigger(t string) bool {
-	return utf8.ValidString(t) && utf8.RuneCountInString(t) <= MaxTrigger && !strings.ContainsAny(t, "\r\n")
+	return utf8.ValidString(t) && utf8.RuneCountInString(t) <= MaxTrigger && !strings.ContainsFunc(t, isControl)
+}
+
+// isControl is a control character (C0, DEL, C1 such as U+0085) or a Unicode
+// line or paragraph separator (U+2028, U+2029): anything that breaks a line or
+// does not belong in a one-line value.
+func isControl(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
 }
 
 func checkName(what string, name string) error {
@@ -80,8 +88,10 @@ func checkSkillName(name string) error {
 }
 
 func checkDescription(d string) error {
-	if d == "" || utf8.RuneCountInString(d) > MaxDescription || !utf8.ValidString(d) || strings.ContainsRune(d, 0) {
-		return invalid("the description must be 1 to %d characters of text", MaxDescription)
+	// Line feeds and tabs are fine in a description; no other control character is.
+	bad := func(r rune) bool { return r != '\n' && r != '\t' && isControl(r) }
+	if d == "" || utf8.RuneCountInString(d) > MaxDescription || !utf8.ValidString(d) || strings.ContainsFunc(d, bad) {
+		return invalid("the description must be 1 to %d characters of text without control characters", MaxDescription)
 	}
 	return nil
 }
@@ -114,8 +124,10 @@ func checkRev(what string, rev int) error {
 	return nil
 }
 
+// checkTitle checks a card title given as input. Titles that come out of an
+// imported file are not limited by it: an import keeps the file's bytes.
 func checkTitle(t string) error {
-	if strings.TrimSpace(t) == "" || strings.ContainsAny(t, "\r\n") || !utf8.ValidString(t) || strings.ContainsRune(t, 0) {
+	if strings.TrimSpace(t) == "" || strings.ContainsFunc(t, isControl) || !utf8.ValidString(t) {
 		return invalid("a card title is one line of text and not empty")
 	}
 	return nil

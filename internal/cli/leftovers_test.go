@@ -21,7 +21,7 @@ func TestNoLeftovers(t *testing.T) {
 		t.Fatalf("git ls-files: %v", err)
 	}
 	// This file lists the words, so it is exempt.
-	words := []string{"any" + "-sdd", "any" + "sdd", "ANY" + "_SDD", "any" + "-rag", "rag" + "push", "approv" + "er", "spec" + "-driven", "spec" + "_", "s" + "dd", "task " + "graph"}
+	words := []string{"any" + "-sdd", "any" + "sdd", "ANY" + "_SDD", "any" + "-rag", "rag" + "push", "approv" + "er", "spec" + "-driven", "spec" + "_", "s" + "dd", "task " + "graph", "kag" + "ent", "mcp" + "-login"}
 	allowed := map[string]bool{"CHANGELOG.md": true, "MEMORY.md": true, "docs/concepts.md": true, "internal/cli/leftovers_test.go": true}
 	for _, name := range bytes.Split(bytes.TrimRight(out, "\x00"), []byte{0}) {
 		rel := string(name)
