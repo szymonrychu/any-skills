@@ -47,7 +47,9 @@ func (e *Engine) Graph(ctx context.Context, p skills.Principal, drafts bool) (ou
 }
 
 // History implements skills.Service. A filter without a limit gets 100 events
-// and no call returns more than 500.
+// and no call returns more than 500. A reader sees the events of published
+// skills and those about no skill (categories) only, and a skill that is not
+// published is an unknown skill to it.
 func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.HistoryFilter) (out []skills.Event, err error) {
 	err = e.read(ctx, p, skills.RoleRead, func(tx *store.Tx) error {
 		if err := f.Validate(); err != nil {
@@ -58,19 +60,48 @@ func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.Histo
 			limit = historyDefault
 		}
 		limit = min(limit, historyMax)
+		published := !e.access(p.TenantID).Allows(p, skills.RoleWrite)
 		var id skills.SkillID
 		if f.Skill != "" {
-			s, err := skillNamed(ctx, tx, p.TenantID, f.Skill, false)
+			s, err := skillNamed(ctx, tx, p.TenantID, f.Skill, published)
 			if err != nil {
 				return err
 			}
 			id = s.ID
 		}
-		out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, limit)
-		if out == nil {
-			out = []skills.Event{}
+		out = []skills.Event{}
+		if !published {
+			out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, limit)
+			if out == nil {
+				out = []skills.Event{}
+			}
+			return err
 		}
-		return err
+		visible := map[string]bool{"": true}
+		list, err := tx.ListSkills(ctx, p.TenantID, store.SkillFilter{PublishedOnly: true})
+		if err != nil {
+			return err
+		}
+		for _, s := range list {
+			visible[s.Name] = true
+		}
+		after := f.After
+		for len(out) < limit {
+			batch, err := tx.ListEvents(ctx, p.TenantID, id, after, historyMax)
+			if err != nil {
+				return err
+			}
+			for _, ev := range batch {
+				after = ev.Seq
+				if visible[ev.Skill] && len(out) < limit {
+					out = append(out, ev)
+				}
+			}
+			if len(batch) < historyMax {
+				break
+			}
+		}
+		return nil
 	})
 	return out, err
 }

@@ -14,7 +14,7 @@ import (
 const tenantA skills.TenantID = "a"
 
 // newEngine opens an engine on a temp SQLite file; edit changes the config first.
-func newEngine(t *testing.T, edit ...func(*config.Config)) *engine.Engine {
+func newEngine(t testing.TB, edit ...func(*config.Config)) *engine.Engine {
 	t.Helper()
 	cfg := config.Default()
 	cfg.Database = config.Database{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "skills.db")}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -109,57 +110,61 @@ func (e *Engine) SearchSkills(ctx context.Context, p skills.Principal, query str
 		}
 		writer := e.access(p.TenantID).Allows(p, skills.RoleWrite)
 		t := p.TenantID
+		// Four queries find the candidates, whatever their number; only a
+		// candidate that does not match by name is read further, and only until
+		// the limit is reached.
 		found, err := tx.SearchSkills(ctx, t, query, 0, !writer)
 		if err != nil {
 			return err
 		}
-		// The store searches the stored text, where a mention is [[skill:@12]]. A
-		// skill that mentions the one the query names is found through the mention.
 		q := strings.ToLower(query)
 		all, err := tx.ListSkills(ctx, t, store.SkillFilter{PublishedOnly: !writer})
 		if err != nil {
 			return err
 		}
-		byID := map[skills.SkillID]store.Skill{}
+		byName := map[string]store.Skill{}
 		for _, s := range all {
-			byID[s.ID] = s
+			byName[s.Name] = s
 		}
-		cands := map[string]store.Skill{}
+		// The store searches the stored text, where a mention is [[skill:@12]]. A
+		// skill whose published text mentions a skill the query names is found
+		// through the mention graph.
+		_, edges, err := tx.GraphRows(ctx, t, false)
+		if err != nil {
+			return err
+		}
+		byNameMatch := map[string]bool{}
+		cands := map[string]bool{}
+		for _, s := range all {
+			if strings.Contains(strings.ToLower(s.Name), q) {
+				byNameMatch[s.Name], cands[s.Name] = true, true
+			}
+		}
 		for _, s := range found {
-			cands[s.Name] = s
+			cands[s.Name] = true
 		}
-		for _, s := range all {
-			if !strings.Contains(strings.ToLower(s.Name), q) {
+		for _, ed := range edges {
+			if strings.Contains(strings.ToLower(ed.To), q) {
+				cands[ed.From] = true
+			}
+		}
+		order := slices.Sorted(maps.Keys(cands))
+		var hits []store.Skill
+		for _, name := range order {
+			s, live := byName[name]
+			if !live || len(hits) >= limit {
 				continue
 			}
-			ms, err := tx.MentionsOf(ctx, t, s.ID)
-			if err != nil {
-				return err
-			}
-			for _, m := range ms {
-				if m.Version > 0 {
-					if by, err := tx.SkillByName(ctx, t, m.Skill); err == nil {
-						cands[by.Name] = by
-					}
+			if !byNameMatch[name] {
+				ok, err := e.matches(ctx, tx, t, s, q)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
 				}
 			}
-		}
-		var hits []store.Skill
-		for _, s := range cands {
-			if _, ok := byID[s.ID]; !ok {
-				continue
-			}
-			ok, err := e.matches(ctx, tx, t, s, q)
-			if err != nil {
-				return err
-			}
-			if ok {
-				hits = append(hits, s)
-			}
-		}
-		slices.SortFunc(hits, func(a, b store.Skill) int { return strings.Compare(a.Name, b.Name) })
-		if len(hits) > limit {
-			hits = hits[:limit]
+			hits = append(hits, s)
 		}
 		out = make([]skills.SkillSummary, 0, len(hits))
 		for _, s := range hits {
@@ -211,7 +216,7 @@ func (e *Engine) CreateSkill(ctx context.Context, p skills.Principal, in skills.
 		} else if !errorsIsNotFound(err) {
 			return err
 		}
-		cat, err := e.categoryFor(ctx, tx, p, in.Category)
+		cat, err := e.existingCategory(ctx, tx, t, in.Category)
 		if err != nil {
 			return err
 		}
@@ -285,7 +290,7 @@ func (e *Engine) UpdateSkill(ctx context.Context, p skills.Principal, name strin
 			s.Trigger, draft = *in.Trigger, true
 		}
 		if in.Category != nil && *in.Category != s.Category {
-			cat, err := e.categoryFor(ctx, tx, p, *in.Category)
+			cat, err := e.existingCategory(ctx, tx, t, *in.Category)
 			if err != nil {
 				return err
 			}
@@ -338,7 +343,7 @@ func (e *Engine) lockedSkill(ctx context.Context, tx *store.Tx, t skills.TenantI
 // published version; a mention of the skill by itself does not count.
 func (e *Engine) DeleteSkill(ctx context.Context, p skills.Principal, name string, rev int) error {
 	return e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
-		if err := checkSkillRev(rev); err != nil {
+		if err := checkRevision(rev); err != nil {
 			return err
 		}
 		t := p.TenantID
@@ -364,6 +369,17 @@ func (e *Engine) DeleteSkill(ctx context.Context, p skills.Principal, name strin
 		}
 		by := slices.DeleteFunc(ms, func(m skills.Mention) bool { return m.Skill == s.Name })
 		if len(by) > 0 {
+			// A card title is shown as its writer sees it, not in the stored form.
+			for i := range by {
+				if by[i].CardTitle == "" {
+					continue
+				}
+				shown, err := e.toEditing(ctx, tx, t, by[i].CardTitle)
+				if err != nil {
+					return err
+				}
+				by[i].CardTitle = shown[0]
+			}
 			return &skills.MentionedError{Skill: s.Name, By: by}
 		}
 		if err := e.event(ctx, tx, p, &s.ID, "skill_deleted", map[string]any{"name": s.Name, "category": s.Category, "rev": s.Rev}); err != nil {
@@ -372,8 +388,6 @@ func (e *Engine) DeleteSkill(ctx context.Context, p skills.Principal, name strin
 		return tx.SoftDeleteSkill(ctx, t, s.ID)
 	})
 }
-
-func checkSkillRev(rev int) error { return checkRevision(rev) }
 
 // GetDraft implements skills.Service.
 func (e *Engine) GetDraft(ctx context.Context, p skills.Principal, name string) (out skills.Draft, err error) {
@@ -417,7 +431,7 @@ func (e *Engine) draftOf(ctx context.Context, tx *store.Tx, t skills.TenantID, i
 	d := skills.Draft{SkillSummary: sm, Rev: s.Rev, DraftRev: s.DraftRev, Header: s.Header,
 		Cards: make([]skills.Card, len(rows)), Files: []skills.FileInfo{}, Mentions: []string{}, MentionedBy: []skills.Mention{}}
 	for i, c := range rows {
-		d.Cards[i] = skills.Card{ID: c.ID, Parent: c.Parent, Position: c.Position, Depth: c.Depth, Rev: c.Rev,
+		d.Cards[i] = skills.Card{ID: c.ID, Parent: c.Parent, Position: c.Position, Depth: c.Depth + 1, Rev: c.Rev,
 			Title: edited[2*i], Body: edited[2*i+1], NoHeading: c.NoHeading, Mentions: mentionNames(found, c.Title, c.Body)}
 		if d.Cards[i].Mentions == nil {
 			d.Cards[i].Mentions = []string{}

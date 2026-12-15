@@ -122,6 +122,7 @@ func TestUnknownReferenceListsNames(t *testing.T) {
 		t.Errorf("skills = %v", names(list))
 	}
 	e2 := newEngine(t)
+	must(e2.CreateCategory(t.Context(), writer(), "git"))
 	_, err = e2.CreateSkill(t.Context(), writer(), skills.SkillInput{Name: "x", Description: "d", Category: "git", Markdown: uses("Steps", "y")})
 	wantText(t, err, skills.ErrNotFound, `no skill is named "y"; there are no skills yet`)
 }
@@ -129,6 +130,7 @@ func TestUnknownReferenceListsNames(t *testing.T) {
 func TestInvalidReferenceNames(t *testing.T) {
 	defer guard(t)
 	e := newEngine(t)
+	must(e.CreateCategory(t.Context(), writer(), "git"))
 	for _, tc := range []struct{ ref, text string }{
 		{"[[skill:A b]]", `"[[skill:A b]]" is not a skill name: use lowercase letters, digits and single hyphens`},
 		{"[[skill:@12]]", `"[[skill:@12]]" is not a skill name: use lowercase letters, digits and single hyphens`},
@@ -235,6 +237,8 @@ func TestMoveToCategoryIsLive(t *testing.T) {
 	ctx, w := t.Context(), writer()
 	a := mk(t, e, "a", "git", "")
 	ok(t, e.PublishForTest(ctx, w, "a", 1))
+	ok2 := must(e.CreateCategory(ctx, w, "ops"))
+	_ = ok2
 	ops := "ops"
 	d := must(e.UpdateSkill(ctx, w, "a", skills.SkillPatch{Rev: a.Rev, Category: &ops}))
 	if d.Category != "ops" || d.Changed {
@@ -336,12 +340,13 @@ func TestHistoryAndEvents(t *testing.T) {
 	ctx := t.Context()
 	agent := writer()
 	agent.Name, agent.Agent = "agents", "implementor"
+	must(e.CreateCategory(ctx, agent, "git"))
 	a := must(e.CreateSkill(ctx, agent, skills.SkillInput{Name: "a", Description: "d", Category: "git"}))
 	n := "b"
 	must(e.UpdateSkill(ctx, agent, "a", skills.SkillPatch{Rev: a.Rev, Name: &n}))
 	ok(t, e.DeleteSkill(ctx, agent, "b", 2))
 	var actions []string
-	for _, ev := range must(e.History(ctx, reader(), skills.HistoryFilter{})) {
+	for _, ev := range must(e.History(ctx, writer(), skills.HistoryFilter{})) {
 		actions = append(actions, ev.Action)
 		if ev.Actor != "u-a" || ev.ActorName != "agents" || ev.Agent != "implementor" {
 			t.Errorf("%s by %q %q %q", ev.Action, ev.Actor, ev.ActorName, ev.Agent)
@@ -352,12 +357,12 @@ func TestHistoryAndEvents(t *testing.T) {
 		t.Errorf("actions = %v, want %s", actions, want)
 	}
 	var data struct{ Name, Category string }
-	last := must(e.History(ctx, reader(), skills.HistoryFilter{}))
+	last := must(e.History(ctx, writer(), skills.HistoryFilter{}))
 	ok(t, json.Unmarshal(last[len(last)-1].Data, &data))
 	if data.Name != "b" || data.Category != "git" {
 		t.Errorf("skill_deleted data = %+v", data)
 	}
-	if _, err := e.History(ctx, reader(), skills.HistoryFilter{Skill: "nobody"}); !errors.Is(err, skills.ErrNotFound) {
+	if _, err := e.History(ctx, writer(), skills.HistoryFilter{Skill: "nobody"}); !errors.Is(err, skills.ErrNotFound) {
 		t.Errorf("history of an unknown skill: %v", err)
 	}
 }
@@ -476,6 +481,7 @@ func TestTenantsAreIsolated(t *testing.T) {
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		ctx := t.Context()
 		wa, wb := writer(), who(tenantB, "w")
+		must(e.CreateCategory(ctx, wa, "git"))
 		a := must(e.CreateSkill(ctx, wa, skills.SkillInput{Name: "secret", Description: "d", Category: "git", Markdown: "# S\n\nSecret text.\n"}))
 		ok(t, e.PublishForTest(ctx, wa, "secret", 1))
 		mk(t, e, "other", "git", uses("Steps", "secret"))
@@ -492,16 +498,19 @@ func TestTenantsAreIsolated(t *testing.T) {
 		if _, err := e.GetDraft(ctx, wb, "secret"); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("draft: %v", err)
 		}
+		must(e.CreateCategory(ctx, wb, "mine-cat"))
 		var u *skills.UnknownSkillError
-		_, err := e.CreateSkill(ctx, wb, skills.SkillInput{Name: "mine", Description: "d", Category: "git", Markdown: uses("Steps", "secret")})
+		_, err := e.CreateSkill(ctx, wb, skills.SkillInput{Name: "mine", Description: "d", Category: "mine-cat", Markdown: uses("Steps", "secret")})
 		if !errors.As(err, &u) || u.Name != "secret" || len(u.Valid) != 0 {
 			t.Errorf("reference across tenants: %#v", err)
 		}
 		if g := must(e.Graph(ctx, wb, true)); len(g.Nodes) != 0 || len(g.Edges) != 0 {
 			t.Errorf("graph: %+v", g)
 		}
-		if h := must(e.History(ctx, wb, skills.HistoryFilter{})); len(h) != 0 {
-			t.Errorf("history: %v", h)
+		for _, ev := range must(e.History(ctx, wb, skills.HistoryFilter{})) {
+			if ev.Skill != "" {
+				t.Errorf("history shows %+v", ev)
+			}
 		}
 		if err := e.DeleteSkill(ctx, wb, "secret", a.Rev); !errors.Is(err, skills.ErrNotFound) {
 			t.Errorf("delete: %v", err)
@@ -510,7 +519,7 @@ func TestTenantsAreIsolated(t *testing.T) {
 			t.Errorf("delete category: %v", err)
 		}
 		// The same name in tenant b is a different skill.
-		must(e.CreateSkill(ctx, wb, skills.SkillInput{Name: "secret", Description: "mine", Category: "git"}))
+		must(e.CreateSkill(ctx, wb, skills.SkillInput{Name: "secret", Description: "mine", Category: "mine-cat"}))
 		if got := must(e.GetDraft(ctx, wa, "secret")); got.Description != "About other" && got.Description != "d" {
 			t.Errorf("tenant a's skill changed: %q", got.Description)
 		}
