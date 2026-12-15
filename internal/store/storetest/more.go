@@ -695,3 +695,273 @@ func refusedMentionCallChangesNothing(t *testing.T, s *store.Store) {
 		return nil
 	})
 }
+
+// A refused set leaves the stored mentions as they were, even when the caller
+// goes on in the same transaction: nothing is deleted before the ids are known
+// to be good, and no good id of a refused list is written.
+func refusedSetKeepsOldMentions(t *testing.T, s *store.Store) {
+	a, b, c := mkSkill(t, s, tenantA, "a"), mkSkill(t, s, tenantA, "b"), mkSkill(t, s, tenantA, "c")
+	gone, other := mkSkill(t, s, tenantA, "gone"), mkSkill(t, s, tenantB, "other")
+	cards := mkCards(t, s, tenantA, a.ID)
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		if err := tx.InsertVersion(ctx, tenantA, store.Version{Skill: a.ID, Version: 1, Name: "a", Actor: "u"}, nil); err != nil {
+			return err
+		}
+		a.PublishedVersion = 1
+		if err := tx.UpdateSkillRow(ctx, tenantA, a); err != nil {
+			return err
+		}
+		return tx.SoftDeleteSkill(ctx, tenantA, gone.ID)
+	})
+	bad := map[string][]skills.SkillID{
+		"live and unknown":    {c.ID, 777777},
+		"deleted":             {gone.ID},
+		"live and deleted":    {c.ID, gone.ID},
+		"of another tenant":   {other.ID},
+		"live and foreign":    {c.ID, other.ID},
+		"unknown, live first": {b.ID, c.ID, 777777},
+	}
+	for name, ids := range bad {
+		write(t, s, func(ctx context.Context, tx *store.Tx) error {
+			if err := tx.SetDraftMentions(ctx, tenantA, cards[0], []skills.SkillID{b.ID}); err != nil {
+				return err
+			}
+			if err := tx.SetPublishedMentions(ctx, tenantA, a.ID, []skills.SkillID{b.ID}); err != nil {
+				return err
+			}
+			if err := tx.SetDraftMentions(ctx, tenantA, cards[0], ids); !isErr(err, skills.ErrNotFound) {
+				t.Errorf("%s: draft: %v", name, err)
+			}
+			if err := tx.SetPublishedMentions(ctx, tenantA, a.ID, ids); !isErr(err, skills.ErrNotFound) {
+				t.Errorf("%s: published: %v", name, err)
+			}
+			mb, _ := tx.MentionsOf(ctx, tenantA, b.ID)
+			mc, _ := tx.MentionsOf(ctx, tenantA, c.ID)
+			if len(mb) != 2 || len(mc) != 0 {
+				t.Errorf("%s: after the refused calls b is mentioned %d times (want 2: draft and published) and c %d (want 0)", name, len(mb), len(mc))
+			}
+			return nil
+		})
+	}
+}
+
+// Many siblings at one position keep id order; rewriting every other card moves
+// its row on Postgres, so only an explicit tie-break keeps the order.
+func manyTiedCardsKeepIDOrder(t *testing.T, s *store.Store) {
+	sk := mkSkill(t, s, tenantA, "many")
+	const n = 3000
+	var ids []skills.CardID
+	write(t, s, func(ctx context.Context, tx *store.Tx) (err error) {
+		tree := make([]store.CardWrite, n)
+		for i := range tree {
+			tree[i] = store.CardWrite{Card: store.Card{Title: fmt.Sprintf("t%d", i)}}
+		}
+		ids, err = tx.ReplaceCards(ctx, tenantA, sk.ID, tree)
+		return err
+	})
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		var changed []store.CardWrite
+		for i := 0; i < n; i += 2 {
+			c, _ := tx.GetCard(ctx, tenantA, ids[i])
+			c.Rev++
+			changed = append(changed, store.CardWrite{Card: c})
+		}
+		_, err := tx.SaveCards(ctx, tenantA, sk.ID, changed, nil, nil)
+		return err
+	})
+	read(t, s, func(ctx context.Context, tx *store.Tx) error {
+		l, err := tx.ListCards(ctx, tenantA, sk.ID)
+		if err != nil || len(l) != n {
+			t.Fatalf("%d cards (%v)", len(l), err)
+		}
+		for i := range l {
+			if l[i].ID != ids[i] {
+				t.Fatalf("order broken at %d", i)
+			}
+		}
+		return nil
+	})
+}
+
+func replaceCardsForeignParent(t *testing.T, s *store.Store) {
+	a, b := mkSkill(t, s, tenantA, "a"), mkSkill(t, s, tenantA, "b")
+	bc := mkCards(t, s, tenantA, b.ID)
+	fails(t, s, "replace with a parent of another skill", nil, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.ReplaceCards(ctx, tenantA, a.ID, []store.CardWrite{{Card: store.Card{Title: "x", Parent: bc[0]}}})
+		return err
+	})
+	fails(t, s, "replace with a parent that does not exist", nil, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.ReplaceCards(ctx, tenantA, a.ID, []store.CardWrite{{Card: store.Card{Title: "x", Parent: 424242}}})
+		return err
+	})
+}
+
+// Mentions of a skill by others go with it when the store is asked to delete it.
+func softDeleteClearsTargetSide(t *testing.T, s *store.Store) {
+	a, b := mkSkill(t, s, tenantA, "a"), mkSkill(t, s, tenantA, "b")
+	cards := mkCards(t, s, tenantA, a.ID)
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		if err := tx.InsertVersion(ctx, tenantA, store.Version{Skill: a.ID, Version: 1, Name: "a", Actor: "u"}, nil); err != nil {
+			return err
+		}
+		a.PublishedVersion = 1
+		if err := tx.UpdateSkillRow(ctx, tenantA, a); err != nil {
+			return err
+		}
+		if err := tx.SetDraftMentions(ctx, tenantA, cards[0], []skills.SkillID{b.ID}); err != nil {
+			return err
+		}
+		return tx.SetPublishedMentions(ctx, tenantA, a.ID, []skills.SkillID{b.ID})
+	})
+	write(t, s, func(ctx context.Context, tx *store.Tx) error { return tx.SoftDeleteSkill(ctx, tenantA, b.ID) })
+	d := dump(t, s)
+	if len(d["draft_mentions"]) != 0 || len(d["published_mentions"]) != 0 {
+		t.Errorf("mention rows to the deleted skill remain: %d draft, %d published", len(d["draft_mentions"]), len(d["published_mentions"]))
+	}
+}
+
+func mentionsOfFiltersAndOrder(t *testing.T, s *store.Store) {
+	// Inserted in the order zz, mm, aa: the list is by name, not by id.
+	cat := mkCategory(t, s, tenantA, "c")
+	target := mkSkill(t, s, tenantA, "target")
+	draft := map[string]skills.CardID{}
+	var unpub store.Skill
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		for _, name := range []string{"zz", "mm", "aa"} {
+			sk, err := tx.InsertSkill(ctx, tenantA, store.Skill{Name: name, CategoryID: cat, CreatedBy: "u"})
+			if err != nil {
+				return err
+			}
+			cs, err := tx.ReplaceCards(ctx, tenantA, sk.ID, []store.CardWrite{{Card: store.Card{Title: name}}})
+			if err != nil {
+				return err
+			}
+			draft[name] = cs[0]
+			if err := tx.SetDraftMentions(ctx, tenantA, cs[0], []skills.SkillID{target.ID}); err != nil {
+				return err
+			}
+			if name == "mm" {
+				// mm is also published and mentions the target there.
+				if err := tx.InsertVersion(ctx, tenantA, store.Version{Skill: sk.ID, Version: 1, Name: name, Actor: "u"}, nil); err != nil {
+					return err
+				}
+				sk.PublishedVersion = 1
+				if err := tx.UpdateSkillRow(ctx, tenantA, sk); err != nil {
+					return err
+				}
+				if err := tx.SetPublishedMentions(ctx, tenantA, sk.ID, []skills.SkillID{target.ID}); err != nil {
+					return err
+				}
+			}
+		}
+		// A skill with no published version whose stored published row must not count.
+		var err error
+		if unpub, err = tx.InsertSkill(ctx, tenantA, store.Skill{Name: "bb", CategoryID: cat, CreatedBy: "u"}); err != nil {
+			return err
+		}
+		return tx.SetPublishedMentions(ctx, tenantA, unpub.ID, []skills.SkillID{target.ID})
+	})
+	read(t, s, func(ctx context.Context, tx *store.Tx) error {
+		m, err := tx.MentionsOf(ctx, tenantA, target.ID)
+		var got []string
+		for _, e := range m {
+			got = append(got, fmt.Sprintf("%s/%d", e.Skill, e.Version))
+		}
+		if want := "[aa/0 mm/0 mm/1 zz/0]"; err != nil || fmt.Sprint(got) != want {
+			t.Errorf("mentions %v (%v), want %s", got, err, want)
+		}
+		for _, e := range m {
+			if e.Version == 0 && (e.Card != draft[e.Skill] || e.CardTitle != e.Skill) {
+				t.Errorf("draft mention %+v", e)
+			}
+		}
+		return nil
+	})
+}
+
+// The delete event is the latest skill_deleted one, whatever happened after it.
+func listDeletedUsesDeleteEvent(t *testing.T, s *store.Store) {
+	f := Fill(t, s, tenantA)
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		for _, e := range []store.NewEvent{
+			{Skill: f.Gone.ID, Action: "skill_updated", Actor: "eve", ActorName: "Eve", Data: []byte(`{"name":"renamed","category":"nope"}`)},
+			{Skill: f.Gone.ID, Action: "published", Actor: "eve", ActorName: "Eve"},
+		} {
+			if _, err := tx.InsertEvent(ctx, tenantA, e); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	read(t, s, func(ctx context.Context, tx *store.Tx) error {
+		dl, err := tx.ListDeletedSkills(ctx, tenantA)
+		if err != nil || len(dl) != 1 || dl[0].By != "agents" || dl[0].Name != "gone" || dl[0].Category != "git" || dl[0].Agent != "implementor" {
+			t.Errorf("deleted: %+v %v", dl, err)
+		}
+		return nil
+	})
+}
+
+func deletedSkillFilesAreInert(t *testing.T, s *store.Store) {
+	f := Fill(t, s, tenantA)
+	write(t, s, func(ctx context.Context, tx *store.Tx) error { return tx.SoftDeleteSkill(ctx, tenantA, f.Release.ID) })
+	fails(t, s, "delete of a file of a deleted skill", skills.ErrNotFound, func(ctx context.Context, tx *store.Tx) error {
+		return tx.DeleteDraftFile(ctx, tenantA, f.Release.ID, "scripts/run.sh")
+	})
+	read(t, s, func(ctx context.Context, tx *store.Tx) error {
+		if l, err := tx.VersionFiles(ctx, tenantA, f.Release.ID, 1); err != nil || len(l) != 0 {
+			t.Errorf("version files of a deleted skill: %+v %v", l, err)
+		}
+		return nil
+	})
+	if d := dump(t, s); len(rowsOf(d, "draft_files", "a")) != 1 || len(rowsOf(d, "version_files", "a")) != 1 {
+		t.Errorf("the files of the deleted skill changed")
+	}
+}
+
+// A category whose only skills are deleted can go.
+func categoryOfDeletedSkill(t *testing.T, s *store.Store) {
+	a := mkSkill(t, s, tenantA, "a")
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		if ok, err := tx.DeleteCategory(ctx, tenantA, a.CategoryID, 1); ok || err != nil {
+			t.Errorf("category in use: %v %v", ok, err)
+		}
+		if err := tx.SoftDeleteSkill(ctx, tenantA, a.ID); err != nil {
+			return err
+		}
+		c, _ := tx.CategoryByID(ctx, tenantA, a.CategoryID)
+		if c.Skills != 0 {
+			t.Errorf("count with a deleted skill: %d", c.Skills)
+		}
+		if ok, err := tx.DeleteCategory(ctx, tenantA, a.CategoryID, 1); !ok || err != nil {
+			t.Errorf("category of a deleted skill: %v %v", ok, err)
+		}
+		return nil
+	})
+}
+
+func searchOrder(t *testing.T, s *store.Store) {
+	cat := mkCategory(t, s, tenantA, "c")
+	write(t, s, func(ctx context.Context, tx *store.Tx) error {
+		for _, name := range []string{"skill-c", "skill-a", "skill-d", "skill-b"} {
+			if _, err := tx.InsertSkill(ctx, tenantA, store.Skill{Name: name, CategoryID: cat, CreatedBy: "u"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	read(t, s, func(ctx context.Context, tx *store.Tx) error {
+		l, err := tx.SearchSkills(ctx, tenantA, "skill", 0, false)
+		var got []string
+		for _, sk := range l {
+			got = append(got, sk.Name)
+		}
+		if err != nil || strings.Join(got, ",") != "skill-a,skill-b,skill-c,skill-d" {
+			t.Errorf("order %v (%v)", got, err)
+		}
+		if l, _ := tx.SearchSkills(ctx, tenantA, "skill", 2, false); len(l) != 2 || l[0].Name != "skill-a" || l[1].Name != "skill-b" {
+			t.Errorf("limited: %+v", l)
+		}
+		return nil
+	})
+}

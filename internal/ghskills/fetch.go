@@ -221,7 +221,7 @@ func (c *Client) Fetch(ctx context.Context, repo, sha, folder string, only []str
 	tree, err := readArchive(resp.Body, sha, folder, only, c.lim)
 	if err != nil {
 		var ge *Error
-		if errors.As(err, &ge) {
+		if errors.As(err, &ge) && (!ge.cut || tctx.Err() == nil) {
 			return Tree{}, err
 		}
 		return Tree{}, transportError(ctx, tctx, err)

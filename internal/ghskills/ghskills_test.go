@@ -708,20 +708,115 @@ func TestBombStopsEarly(t *testing.T) {
 	}
 }
 
-func TestFetchTimeout(t *testing.T) {
-	c, f := newClient(t, fixture())
-	c.timeout = 100 * time.Millisecond
-	f.Override = func(w http.ResponseWriter, r *http.Request) bool {
-		w.WriteHeader(200)
-		w.(http.Flusher).Flush()
-		select {
-		case <-r.Context().Done():
-		case <-time.After(3 * time.Second):
-		}
-		return true
+// stallingBody serves its bytes, then blocks until the request context is done
+// and ends with end, so the cut happens at a chosen byte on every OS.
+type stallingBody struct {
+	ctx  context.Context
+	data []byte
+	end  error
+}
+
+func (b *stallingBody) Read(p []byte) (int, error) {
+	if len(b.data) > 0 {
+		n := copy(p, b.data)
+		b.data = b.data[n:]
+		return n, nil
 	}
+	<-b.ctx.Done()
+	return 0, b.end
+}
+
+func (b *stallingBody) Close() error { return nil }
+
+// stallTransport answers the archive request with 200 and a cut of the
+// archive, then stalls until the client gives up.
+type stallTransport struct {
+	rt   http.RoundTripper
+	cut  func(archive []byte) []byte
+	end  error
+	arch []byte
+}
+
+func (s *stallTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "codeload.github.com" {
+		return s.rt.RoundTrip(r)
+	}
+	return &http.Response{
+		StatusCode: 200, Status: "200 OK", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header:  http.Header{},
+		Body:    &stallingBody{ctx: r.Context(), data: s.cut(s.arch), end: s.end},
+		Request: r,
+	}, nil
+}
+
+const timeoutText = "GitHub did not answer in time; try again"
+
+func TestFetchTimeout(t *testing.T) {
+	big := make([]byte, 64<<10)
+	x := uint32(1)
+	for i := range big {
+		x = x*1664525 + 1013904223
+		big[i] = byte(x >> 24)
+	}
+	entries := append(fixture(), ghskillstest.Entry{Path: "skills/alpha/big.bin", Content: big})
+	arch := ghskillstest.Archive(shaA, entries)
+	cases := map[string]func([]byte) []byte{
+		"nothing sent":         func([]byte) []byte { return nil },
+		"half a gzip header":   func(a []byte) []byte { return a[:5] },
+		"gzip header only":     func(a []byte) []byte { return a[:10] },
+		"inside the first tar": func(a []byte) []byte { return a[:40] },
+		"inside a large entry": func(a []byte) []byte { return a[:len(a)/2] },
+	}
+	ends := map[string]error{
+		"deadline":       context.DeadlineExceeded,
+		"clean eof":      io.EOF,
+		"unexpected eof": io.ErrUnexpectedEOF,
+		"other error":    errors.New("connection reset"),
+	}
+	for cn, cut := range cases {
+		for en, end := range ends {
+			t.Run(cn+"/"+en, func(t *testing.T) {
+				c, _ := newClient(t, entries)
+				c.timeout = 100 * time.Millisecond
+				c.http.Transport = &stallTransport{rt: c.http.Transport, cut: cut, end: end, arch: arch}
+				_, err := c.Fetch(context.Background(), "acme/skillset", shaA, "", nil)
+				if err == nil || err.Error() != timeoutText {
+					t.Errorf("err = %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestFetchTimeoutOverTheWire(t *testing.T) {
+	arch := ghskillstest.Archive(shaA, fixture())
+	for name, n := range map[string]int{"headers only": 0, "inside the gzip header": 5, "inside the stream": len(arch) / 2} {
+		t.Run(name, func(t *testing.T) {
+			c, f := newClient(t, fixture())
+			c.timeout = 100 * time.Millisecond
+			f.Override = func(w http.ResponseWriter, r *http.Request) bool {
+				w.WriteHeader(200)
+				_, _ = w.Write(arch[:n])
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+				case <-time.After(3 * time.Second):
+				}
+				return true
+			}
+			_, err := c.Fetch(context.Background(), "acme/skillset", shaA, "", nil)
+			if err == nil || err.Error() != timeoutText {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestFetchBadArchiveIsNotATimeout(t *testing.T) {
+	c, f := newClient(t, fixture())
+	f.Raw[shaA] = []byte("this is not a gzip stream at all")
 	_, err := c.Fetch(context.Background(), "acme/skillset", shaA, "", nil)
-	if err == nil || err.Error() != "GitHub did not answer in time; try again" {
+	if err == nil || !errors.Is(err, skills.ErrInvalid) || err.Error() == timeoutText {
 		t.Errorf("err = %v", err)
 	}
 }

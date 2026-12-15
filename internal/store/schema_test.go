@@ -199,7 +199,7 @@ func TestOnDeleteOnlyWhereThePlanSays(t *testing.T) {
 // TestForeignKeyColumnsAreIndexed: the lookups the engine does by these columns
 // have an index.
 func TestForeignKeyColumnsAreIndexed(t *testing.T) {
-	want := []string{"skills_category", "events_skill_seq", "draft_mentions_skill", "draft_files_blob", "version_files_blob", "draft_mentions_target", "published_mentions_target", "events_tenant_seq"}
+	want := []string{"skills_category", "cards_parent", "events_skill_seq", "draft_mentions_skill", "draft_files_blob", "version_files_blob", "draft_mentions_target", "published_mentions_target", "events_tenant_seq"}
 	eachDialect(t, func(t *testing.T, s *Store) {
 		for _, name := range want {
 			q := "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?"

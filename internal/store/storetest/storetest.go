@@ -54,6 +54,15 @@ func Run(t *testing.T, open func(t *testing.T) *store.Store, postgres bool) {
 		"OrdersAndCounts":              ordersAndCounts,
 		"SaveCardsUnderPastTheEnd":     saveCardsUnderPastTheEnd,
 		"RefusedMentionCall":           refusedMentionCallChangesNothing,
+		"RefusedSetKeepsOldMentions":   refusedSetKeepsOldMentions,
+		"ManyTiedCardsKeepIDOrder":     manyTiedCardsKeepIDOrder,
+		"ReplaceCardsForeignParent":    replaceCardsForeignParent,
+		"SoftDeleteClearsTargetSide":   softDeleteClearsTargetSide,
+		"MentionsOfFiltersAndOrder":    mentionsOfFiltersAndOrder,
+		"ListDeletedUsesDeleteEvent":   listDeletedUsesDeleteEvent,
+		"DeletedSkillFilesAreInert":    deletedSkillFilesAreInert,
+		"CategoryOfDeletedSkill":       categoryOfDeletedSkill,
+		"SearchOrder":                  searchOrder,
 	}
 	if postgres {
 		cases["ConcurrentVersionConflicts"] = concurrentVersionConflicts
