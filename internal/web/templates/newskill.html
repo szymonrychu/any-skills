@@ -4,8 +4,8 @@
 <form method="post" action="/skills" enctype="multipart/form-data" class="stack">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <p><label>Name <input type="text" name="name" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{.In.Name}}"></label>
-<label>Category <input type="text" name="category" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" list="categories" value="{{.In.Category}}"></label></p>
-<datalist id="categories">{{range .Categories}}<option value="{{.Name}}">{{end}}</datalist>
+<label>Category <select name="category" required>{{$cur := .In.Category}}{{range .Categories}}<option value="{{.Name}}"{{if eq .Name $cur}} selected{{end}}>{{.Name}}</option>{{end}}</select></label></p>
+{{if not .Categories}}<p class="muted">There is no category yet: <a href="/">add one on the home page</a> first.</p>{{end}}
 <p><label>Description <textarea name="description" rows="3" required maxlength="1024">{{.In.Description}}</textarea></label></p>
 <p><label>Trigger line, when the agent should load it <input type="text" name="trigger" maxlength="480" value="{{.In.Trigger}}"></label></p>
 <p><label>Text, markdown <textarea name="markdown" rows="14">{{.In.Markdown}}</textarea></label></p>

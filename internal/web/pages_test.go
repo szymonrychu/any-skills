@@ -90,6 +90,7 @@ func TestHomeLatestPublishesAreTen(t *testing.T) {
 
 func TestHomeEscapes(t *testing.T) {
 	s := newSite(t)
+	s.category("w", "bad")
 	_, err := s.e.CreateSkill(t.Context(), s.who("w"), skills.SkillInput{Name: "evil", Category: "bad", Description: `<script>alert(1)</script> "q" <img src=x onerror=y>`, Trigger: `<b>x</b>`})
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +174,11 @@ func TestNewSkill(t *testing.T) {
 	u := s.as("w")
 	resp, body := u.get("/skills/new")
 	wantStatus(t, resp, body, 200)
+	wantAll(t, body, "There is no category yet")
+	s.category("w", "misc")
+	s.category("w", "other")
+	_, body = u.get("/skills/new?category=other")
+	wantAll(t, body, `<option value="other" selected>`, `<option value="misc">`)
 	wantAll(t, body, `name="name"`, `enctype="multipart/form-data"`, `type="file"`)
 
 	// by fields
@@ -201,6 +207,11 @@ func TestNewSkill(t *testing.T) {
 	if _, err := s.e.GetDraft(t.Context(), s.who("w"), "third"); err == nil {
 		t.Errorf("skill.zip created a skill")
 	}
+
+	// a category that does not exist is shown as a bad input
+	resp, body = u.postFile("/skills", map[string]string{"name": "fourth", "category": "ghost", "description": "d"}, "", "")
+	wantStatus(t, resp, body, 400)
+	wantAll(t, body, "no category is named", `value="fourth"`)
 
 	// a name in use shows the C7 text and keeps the fields
 	resp, body = u.postFile("/skills", map[string]string{"name": "first", "category": "misc", "description": "Again"}, "", "")

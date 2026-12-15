@@ -234,7 +234,6 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Princ
 	code, msg := statusOf(err)
 	data := map[string]any{"Title": "Error", "Message": msg}
 	if text, ok := publicText(err); ok {
-		code = formStatus(err, code)
 		data["Message"] = text
 		if p.TenantID != "" {
 			data["MessageHTML"] = h.linked(r.Context(), p, text, "")
@@ -249,11 +248,10 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Princ
 	h.render(w, r, code, "error.html", data)
 }
 
-// formStatus is the status of a typed error shown on a page: a name the caller
-// typed that does not exist is a bad input, not a missing page.
+// formStatus is the status of a typed error shown on the form it came from: a
+// name the caller typed that does not exist is a bad input, not a missing page.
 func formStatus(err error, code int) int {
-	var unk *skills.UnknownSkillError
-	if errors.As(err, &unk) {
+	if code == http.StatusNotFound {
 		return http.StatusBadRequest
 	}
 	return code

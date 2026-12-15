@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -91,11 +92,20 @@ func (s *site) who(who string) skills.Principal {
 // mk creates a skill as writer w of tenant a, or as the principal given.
 func (s *site) mk(who, name, category, markdown string) skills.Draft {
 	s.t.Helper()
+	s.category(who, category)
 	d, err := s.e.CreateSkill(s.t.Context(), s.who(who), skills.SkillInput{Name: name, Description: "About " + name, Category: category, Markdown: markdown})
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	return d
+}
+
+// category makes the category if it does not exist.
+func (s *site) category(who, name string) {
+	s.t.Helper()
+	if _, err := s.e.CreateCategory(s.t.Context(), s.who(who), name); err != nil && !errors.Is(err, skills.ErrExists) {
+		s.t.Fatal(err)
+	}
 }
 
 // publish stores the draft as published version v, by who, the way Task 10's
