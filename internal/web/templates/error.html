@@ -1,4 +1,4 @@
 {{template "head" .}}
 <h1>{{.Title}}</h1>
-<p class="err">{{.Message}}</p>
+<p class="err flash">{{if .MessageHTML}}{{.MessageHTML}}{{else}}{{.Message}}{{end}}</p>
 {{template "foot" .}}

@@ -17,6 +17,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/api"
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -62,27 +64,43 @@ type pageRegistrar func(pattern string, f pageFunc)
 
 // New builds the UI handler; mount it at "/".
 func New(o Options) http.Handler {
-	return build(o, registerHome)
+	return build(o, areas...)
 }
+
+// areas are the page areas New mounts.
+var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory}
 
 // build mounts the given areas; tests add their own.
 func build(o Options, areas ...func(pageRegistrar)) http.Handler {
+	h, _ := assemble(o, areas...)
+	return h
+}
+
+// assemble is build that also lists the POST patterns the areas registered.
+func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	h := &handler{o: o, tmpl: template.Must(template.ParseFS(templateFS, "templates/*.html"))}
+	funcs := template.FuncMap{"ts": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }}
+	h := &handler{o: o, tmpl: template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))}
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		panic(err)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cached(http.FileServerFS(static))))
-	page := func(pattern string, f pageFunc) { mux.HandleFunc(pattern, h.guard(f)) }
+	var posts []string
+	page := func(pattern string, f pageFunc) {
+		if strings.HasPrefix(pattern, "POST ") {
+			posts = append(posts, pattern)
+		}
+		mux.HandleFunc(pattern, h.guard(f))
+	}
 	for _, a := range areas {
 		a(page)
 	}
 	registerOIDC(mux, h)
-	return secure(mux)
+	return secure(mux), posts
 }
 
 func cached(next http.Handler) http.Handler {
@@ -116,7 +134,7 @@ func (h *handler) guard(f pageFunc) http.HandlerFunc {
 			err = f(h, p, w, r)
 		}
 		if err != nil {
-			h.fail(w, r, err)
+			h.failFor(w, r, p, err)
 		}
 	}
 }
@@ -133,7 +151,13 @@ func (h *handler) checkCSRF(r *http.Request) error {
 	if err != nil || c.Value == "" {
 		return errCSRF
 	}
-	if err := r.ParseForm(); err != nil {
+	// A multipart form (a file upload) carries the token in its own part.
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		err = r.ParseMultipartForm(1 << 20)
+	} else {
+		err = r.ParseForm()
+	}
+	if err != nil {
 		return err
 	}
 	if subtle.ConstantTimeCompare([]byte(c.Value), []byte(r.PostFormValue("csrf"))) != 1 {
@@ -154,30 +178,67 @@ func csrfToken(w http.ResponseWriter, r *http.Request) string {
 	return tok
 }
 
-// fail renders a fixed message per class; the detail is only logged.
+// fail is failFor without a caller, for the paths before authentication.
 func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	h.failFor(w, r, skills.Principal{}, err)
+}
+
+// publicText is the text of an error that is written for the caller (C7, notes
+// for Tasks 8 to 14): the typed errors only. Anything else may wrap store or
+// driver text and gets a fixed message.
+func publicText(err error) (string, bool) {
+	var (
+		ref *skills.Refusal
+		men *skills.MentionedError
+		stl *skills.StaleError
+		unk *skills.UnknownSkillError
+		chk *skills.CheckError
+	)
+	switch {
+	case errors.As(err, &ref), errors.As(err, &men), errors.As(err, &stl), errors.As(err, &unk), errors.As(err, &chk):
+		return err.Error(), true
+	}
+	return "", false
+}
+
+// statusOf is the HTTP status of an error and its fixed message.
+func statusOf(err error) (int, string) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		return http.StatusRequestEntityTooLarge, "the request is too large"
+	case errors.Is(err, skills.ErrUnauthenticated):
+		return http.StatusUnauthorized, "unauthenticated"
+	case errors.Is(err, errCSRF):
+		return http.StatusForbidden, "request rejected: missing or wrong CSRF token"
+	case errors.Is(err, skills.ErrForbidden):
+		return http.StatusForbidden, "forbidden"
+	case errors.Is(err, skills.ErrNotFound):
+		return http.StatusNotFound, "not found"
+	case errors.Is(err, skills.ErrExists), errors.Is(err, skills.ErrConflict):
+		return http.StatusConflict, "conflict"
+	case errors.Is(err, skills.ErrInvalid):
+		return http.StatusBadRequest, "invalid input"
+	case errors.Is(err, skills.ErrNotImplemented):
+		return http.StatusNotImplemented, "not implemented"
+	}
+	return http.StatusInternalServerError, "internal error"
+}
+
+// failFor renders a fixed message per class, or the text of a typed error with
+// the names in it as links; the detail of anything else is only logged.
+func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Principal, err error) {
 	if h.o.OIDC != nil && h.o.OIDC.redirect(w, r, err) {
 		return
 	}
-	var code int
-	var msg string
-	switch {
-	case errors.Is(err, skills.ErrUnauthenticated):
-		code, msg = http.StatusUnauthorized, "unauthenticated"
-	case errors.Is(err, errCSRF):
-		code, msg = http.StatusForbidden, "request rejected: missing or wrong CSRF token"
-	case errors.Is(err, skills.ErrForbidden):
-		code, msg = http.StatusForbidden, "forbidden"
-	case errors.Is(err, skills.ErrNotFound):
-		code, msg = http.StatusNotFound, "not found"
-	case errors.Is(err, skills.ErrExists), errors.Is(err, skills.ErrConflict):
-		code, msg = http.StatusConflict, "conflict"
-	case errors.Is(err, skills.ErrInvalid):
-		code, msg = http.StatusBadRequest, "invalid input"
-	case errors.Is(err, skills.ErrNotImplemented):
-		code, msg = http.StatusNotImplemented, "not implemented"
-	default:
-		code, msg = http.StatusInternalServerError, "internal error"
+	code, msg := statusOf(err)
+	data := map[string]any{"Title": "Error", "Message": msg}
+	if text, ok := publicText(err); ok {
+		code = formStatus(err, code)
+		data["Message"] = text
+		if p.TenantID != "" {
+			data["MessageHTML"] = h.linked(r.Context(), p, text, "")
+		}
 	}
 	if code == http.StatusUnauthorized && h.o.Resource != nil {
 		w.Header().Set("WWW-Authenticate", h.o.Resource.Challenge())
@@ -185,7 +246,17 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if code == http.StatusInternalServerError {
 		h.o.Log.Error("ui request failed", "error", err)
 	}
-	h.render(w, r, code, "error.html", map[string]any{"Title": "Error", "Message": msg})
+	h.render(w, r, code, "error.html", data)
+}
+
+// formStatus is the status of a typed error shown on a page: a name the caller
+// typed that does not exist is a bad input, not a missing page.
+func formStatus(err error, code int) int {
+	var unk *skills.UnknownSkillError
+	if errors.As(err, &unk) {
+		return http.StatusBadRequest
+	}
+	return code
 }
 
 // render executes the named page into a buffer first, so a template error
@@ -196,6 +267,9 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	}
 	if h.o.OIDC != nil {
 		data["Login"] = h.o.OIDC.header(r)
+	}
+	if _, ok := data["Nav"]; !ok {
+		data["Nav"] = ""
 	}
 	if _, ok := data["CSRF"]; !ok {
 		data["CSRF"] = csrfToken(w, r)

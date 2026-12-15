@@ -1,0 +1,15 @@
+{{template "head" .}}
+<h1>New skill</h1>
+{{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/skills" enctype="multipart/form-data" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p><label>Name <input type="text" name="name" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{.In.Name}}"></label>
+<label>Category <input type="text" name="category" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" list="categories" value="{{.In.Category}}"></label></p>
+<datalist id="categories">{{range .Categories}}<option value="{{.Name}}">{{end}}</datalist>
+<p><label>Description <textarea name="description" rows="3" required maxlength="1024">{{.In.Description}}</textarea></label></p>
+<p><label>Trigger line, when the agent should load it <input type="text" name="trigger" maxlength="480" value="{{.In.Trigger}}"></label></p>
+<p><label>Text, markdown <textarea name="markdown" rows="14">{{.In.Markdown}}</textarea></label></p>
+<p><label>Or one markdown file, which replaces the text <input type="file" name="file" accept=".md,.markdown,text/markdown"></label></p>
+<p class="primary"><button type="submit">Create skill</button> <a href="/">Cancel</a></p>
+</form>
+{{template "foot" .}}

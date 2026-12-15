@@ -43,6 +43,15 @@ func (s *principalService) Roles(_ context.Context, p skills.Principal) ([]skill
 	return []skills.Role{skills.RoleRead}, nil
 }
 
+// Categories and Skills are what the home page reads after Roles.
+func (s *principalService) Categories(context.Context, skills.Principal) ([]skills.Category, error) {
+	return nil, nil
+}
+
+func (s *principalService) Skills(context.Context, skills.Principal, skills.SkillFilter) ([]skills.SkillSummary, error) {
+	return nil, nil
+}
+
 func (s *principalService) principal() skills.Principal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
