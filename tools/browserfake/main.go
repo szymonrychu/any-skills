@@ -87,7 +87,9 @@ func run(listen, db string, ttl time.Duration) error {
 	defer stop()
 	cfg := config.Default()
 	cfg.Database = config.Database{Driver: "sqlite", URL: db}
-	cfg.Access.Admins = []string{"admins"} // the signed-in user of -oidc-ttl; the local principal needs none
+	if ttl > 0 {
+		cfg.Access.Admins = []string{"admins"} // the signed-in user of -oidc-ttl
+	}
 	f := ghskillstest.Server(tb{}, "example-org/skills", map[string]string{"v1": shaV1, "v2": shaV2, "main": shaV2},
 		map[string][]ghskillstest.Entry{shaV1: fixture(1), shaV2: fixture(2)})
 	e, err := engine.New(ctx, &cfg, "", engine.WithGitHub(ghskills.New(f)))

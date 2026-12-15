@@ -292,7 +292,7 @@ async function runSession(browser) {
   });
 
   await step(L("session: sign in again in a new tab, then Send again saves the exact text"), async () => {
-    const [popup] = await Promise.all([ctx.waitForEvent("page"), page.getByRole("link", { name: /Sign in again/ }).click()]);
+    const [popup] = await Promise.all([ctx.waitForEvent("page"), page.getByRole("link", { name: /Sign in in a new tab/ }).click()]);
     await popup.waitForLoadState("load");
     assert.equal(new URL(popup.url()).pathname, "/");
     await popup.close();

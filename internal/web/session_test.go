@@ -59,8 +59,8 @@ func TestSessionAndChoiceCookiesEndAtTheTTL(t *testing.T) {
 			exp = c.Expires
 		}
 	}
-	if exp.Before(before.Add(ttl-time.Second)) || exp.After(time.Now().Add(ttl+time.Second)) {
-		t.Errorf("session cookie expires %s, want about %s from now", exp, ttl)
+	if exp.Before(before.Add(ttl+24*time.Hour-time.Second)) || exp.After(time.Now().Add(ttl+24*time.Hour+time.Second)) {
+		t.Errorf("session cookie expires %s, want the ttl plus the 24 h the browser keeps it (%s) from now", exp, ttl)
 	}
 	e.follow(t, e.base+"/")
 	resp = e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "tenant": {"beta"}})
@@ -87,11 +87,26 @@ func TestIDTokenIsStillVerifiedAtTheCallback(t *testing.T) {
 // ended signs in, loads a page for the CSRF cookie and moves the clock past the session.
 func ended(t *testing.T) *loginEnv {
 	t.Helper()
-	clock := time.Now()
-	e := startLogin(t, loginOpt{now: func() time.Time { return clock }, ttl: 5 * time.Minute, login: map[string]any{"exp": clock.Add(3 * time.Hour).Unix()}})
-	e.follow(t, e.base+"/")
-	clock = clock.Add(time.Hour)
+	e, _ := endedWith(t, loginOpt{})
 	return e
+}
+
+// endedWith is ended for given options (the clock and ttl are set here); it
+// also returns the clock, which tests move.
+func endedWith(t *testing.T, o loginOpt, prep ...func(*loginEnv)) (*loginEnv, *time.Time) {
+	t.Helper()
+	clock := new(time.Time)
+	*clock = time.Now()
+	o.now = func() time.Time { return *clock }
+	o.ttl = 5 * time.Minute
+	o.login = map[string]any{"exp": clock.Add(48 * time.Hour).Unix()}
+	e := startLogin(t, o)
+	e.follow(t, e.base+"/")
+	for _, f := range prep {
+		f(e)
+	}
+	*clock = clock.Add(time.Hour)
+	return e, clock
 }
 
 func (e *loginEnv) postRaw(t *testing.T, path string, form url.Values, hdr ...string) (*http.Response, string) {
@@ -117,8 +132,12 @@ func TestPostAfterSessionEndKeepsTheText(t *testing.T) {
 	if strings.Contains(body, "\r") {
 		t.Errorf("a raw CR is in the page: a browser would turn it into LF")
 	}
-	if strings.Contains(body, "<two>") || strings.Contains(body, "é世") && false {
-		t.Errorf("posted text is not escaped: %s", body)
+	wantAll(t, body, "line &lt;two&gt; &amp; &#34;three&#34; &#39;x&#39;", "[[skill:a-b]]")
+	if strings.Contains(body, "<two>") || strings.Contains(body, `"three"`) {
+		t.Errorf("posted text is not escaped in the raw body: %s", body)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("Cache-Control = %q, want private, no-store", got)
 	}
 	form := hidden(body)
 	if form.Get("body_json") != typed || form.Get("title") != "T" {
@@ -220,4 +239,169 @@ func TestSeveralTenantsNoneChosenAndNoTenantAtAll(t *testing.T) {
 	if resp, _ := o.get(t, o.base+"/", "Authorization", "Bearer "+tok); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("bearer with several tenants = %d, want 403", resp.StatusCode)
 	}
+}
+
+// typedForm posts the typed text to the echo path and returns the form the ended page offers.
+func typedForm(t *testing.T, e *loginEnv) url.Values {
+	t.Helper()
+	resp, body := e.postRaw(t, "/_test/echo", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "body_json": {typed}})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("typed POST = %d: %s", resp.StatusCode, body)
+	}
+	f := hidden(body)
+	if f.Get("_resend") == "" || f.Get("body_json") != typed {
+		t.Fatalf("form %q lacks the resend field or the text", f)
+	}
+	return f
+}
+
+// wantKept checks a refusal that keeps the text: 403, the handler did not run,
+// the text is on the page, and Send again is offered only with offered.
+func wantKept(t *testing.T, name string, resp *http.Response, body string, offered bool, parts ...string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusForbidden || body == typed {
+		t.Errorf("%s: %d, want 403 and no save", name, resp.StatusCode)
+	}
+	if resp.Header.Get("Cache-Control") != "private, no-store" {
+		t.Errorf("%s: Cache-Control %q", name, resp.Header.Get("Cache-Control"))
+	}
+	wantAll(t, body, append([]string{"Nothing was saved", "line &lt;two&gt;"}, parts...)...)
+	if has := strings.Contains(body, "Send again</button>"); has != offered {
+		t.Errorf("%s: Send again offered = %v, want %v", name, has, offered)
+	}
+}
+
+func TestExpiredSessionNeverAuthenticatesWithKeptCookies(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{tenancy: threeTenants, groups: []string{"ops"}})
+	if e.cookie("anyskills_session") == "" {
+		t.Fatal("the browser dropped the session cookie at the sealed expiry: it should keep it for 24 h")
+	}
+	before := e.svc.principal()
+	resp, _ := e.get(t, e.base+"/")
+	wantLoginRedirect(t, "GET page", resp)
+	csrf := e.cookie("anyskills_csrf")
+	for name, path := range map[string]string{"page POST": "/_test/post", "tenant choice": "/auth/tenant"} {
+		resp, _ := e.postRaw(t, path, url.Values{"csrf": {csrf}, "tenant": {"beta"}, "next": {"/"}})
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s with an ended session = %d, want 401", name, resp.StatusCode)
+		}
+		for _, c := range resp.Cookies() {
+			if c.Name == "anyskills_tenant" && c.Value != "" {
+				t.Errorf("%s set a tenant choice", name)
+			}
+		}
+	}
+	if got := e.svc.principal(); got.Subject != before.Subject || got.TenantID != before.TenantID {
+		t.Errorf("a service call ran for an ended session: %+v", got)
+	}
+}
+
+func TestResendRefusedForAnotherLogin(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{})
+	form := typedForm(t, e)
+	e.issuer.SetLogin(map[string]any{"sub": "bob", "groups": []string{"eng"}, "exp": time.Now().Add(48 * time.Hour).Unix()})
+	e.follow(t, e.base+"/")
+	resp, body := e.postRaw(t, "/_test/echo", form)
+	wantKept(t, "other login", resp, body, true, "different login", "alice")
+}
+
+func TestResendTenantMustMatch(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{tenancy: threeTenants, groups: []string{"eng", "ops"}}, func(e *loginEnv) {
+		if code := e.pick(t, "beta"); code != http.StatusSeeOther {
+			t.Fatalf("pick = %d", code)
+		}
+	})
+	form := typedForm(t, e)
+	wantAll(t, hiddenPage(t, e, form), "beta")
+	e.follow(t, e.base+"/") // a new sign-in: the tenant choice starts empty
+
+	// No tenant chosen yet: the text is kept and says what to do.
+	resp, body := e.postRaw(t, "/_test/echo", form)
+	wantKept(t, "no tenant chosen", resp, body, true, "No tenant is chosen yet", "beta")
+	// Without the resend field the refusal stays plain.
+	plain := url.Values{"csrf": form["csrf"], "body_json": {typed}}
+	if resp, body := e.postRaw(t, "/_test/echo", plain); resp.StatusCode != http.StatusForbidden || strings.Contains(body, "line &lt;two&gt;") || strings.Contains(body, "Send again") {
+		t.Errorf("no tenant, no resend field = %d, want the plain 403: %s", resp.StatusCode, body)
+	}
+
+	if code := e.pick(t, "gamma"); code != http.StatusSeeOther {
+		t.Fatalf("pick gamma = %d", code)
+	}
+	resp, body = e.postRaw(t, "/_test/echo", form)
+	wantKept(t, "other tenant", resp, body, true, "different tenant", "beta")
+
+	if code := e.pick(t, "beta"); code != http.StatusSeeOther {
+		t.Fatalf("pick beta = %d", code)
+	}
+	if resp, got := e.postRaw(t, "/_test/echo", form); resp.StatusCode != http.StatusOK || got != typed {
+		t.Errorf("same login and tenant = %d %q, want the exact text", resp.StatusCode, got)
+	}
+}
+
+// hiddenPage returns the body of the ended page for form (a second look at it).
+func hiddenPage(t *testing.T, e *loginEnv, form url.Values) string {
+	t.Helper()
+	_, body := e.postRaw(t, "/_test/echo", url.Values{"csrf": form["csrf"], "body_json": {"x"}})
+	return body
+}
+
+func TestResendFieldTamperedOrForeignIsRefused(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{})
+	form := typedForm(t, e)
+	e.follow(t, e.base+"/") // signed in again as the same login
+	// Intact: accepted.
+	if resp, got := e.postRaw(t, "/_test/echo", form); resp.StatusCode != http.StatusOK || got != typed {
+		t.Fatalf("intact resend = %d %q", resp.StatusCode, got)
+	}
+	b := []byte(form.Get("_resend"))
+	b[len(b)/2] ^= 1
+	bad := url.Values{"csrf": form["csrf"], "body_json": form["body_json"], "_resend": {string(b)}}
+	resp, body := e.postRaw(t, "/_test/echo", bad)
+	wantKept(t, "tampered", resp, body, false, "could not be tied", "<textarea readonly")
+	// Made for another path.
+	resp, body = e.postRaw(t, "/_test/post", form)
+	wantKept(t, "other path", resp, body, false, "could not be tied")
+	// A missing value is not "no field": it is refused too when the name is there.
+	resp, body = e.postRaw(t, "/_test/echo", url.Values{"csrf": form["csrf"], "body_json": form["body_json"], "_resend": {"x"}})
+	wantKept(t, "garbage", resp, body, false, "could not be tied")
+}
+
+func TestResendFieldNeverReachesTheHandler(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{})
+	resp, body := e.postRaw(t, "/_test/seen", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "body_json": {typed}})
+	form := hidden(body)
+	if resp.StatusCode != http.StatusUnauthorized || form.Get("_resend") == "" {
+		t.Fatalf("setup: %d %s", resp.StatusCode, body)
+	}
+	e.follow(t, e.base+"/")
+	if resp, got := e.postRaw(t, "/_test/seen", form); resp.StatusCode != http.StatusOK || got != "seen:" {
+		t.Errorf("handler saw the resend field: %d %q", resp.StatusCode, got)
+	}
+}
+
+func TestEndedPageWithoutReadableCookieShowsTextReadOnly(t *testing.T) {
+	e := ended(t)
+	csrf := e.cookie("anyskills_csrf")
+	e.setCookie("anyskills_session", "not-a-session")
+	resp, body := e.postRaw(t, "/_test/echo", url.Values{"csrf": {csrf}, "body_json": {typed}})
+	if resp.StatusCode != http.StatusUnauthorized || strings.Contains(body, "Send again</button>") || strings.Contains(body, `name="_resend"`) {
+		t.Fatalf("unreadable cookie = %d, want 401 with no Send again: %s", resp.StatusCode, body)
+	}
+	wantAll(t, body, "Nothing was saved", "<textarea readonly", "line &lt;two&gt;")
+	if resp.Header.Get("Cache-Control") != "private, no-store" {
+		t.Errorf("Cache-Control = %q", resp.Header.Get("Cache-Control"))
+	}
+}
+
+func TestNonPositiveSessionTTLTakesTheDefault(t *testing.T) {
+	clock := time.Now()
+	e := startLogin(t, loginOpt{now: func() time.Time { return clock }, ttl: -time.Minute})
+	e.follow(t, e.base+"/")
+	clock = clock.Add(7 * time.Hour)
+	if resp, _ := e.get(t, e.base+"/"); resp.StatusCode != http.StatusOK {
+		t.Errorf("at 7h = %d, want the 8h default", resp.StatusCode)
+	}
+	clock = clock.Add(2 * time.Hour)
+	resp, _ := e.get(t, e.base+"/")
+	wantLoginRedirect(t, "at 9h", resp)
 }
