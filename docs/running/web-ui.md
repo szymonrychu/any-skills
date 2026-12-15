@@ -13,7 +13,15 @@ The `ui` role (on by default: `server.roles` is `api,mcp,ui`) serves a server-re
 
 | Path | Shows |
 |---|---|
-| `/` | the signed-in subject, the tenant and the roles held |
+| `/` | categories, search, skills with an unpublished-changes mark, latest publishes |
+| `/skills/new` | create a skill, or import one markdown file |
+| `/skills/{name}` | the skill as cards (writers edit, readers see the published text); side panel with files, mentions and settings |
+| `/skills/{name}/changes` | what a publish would change, with the publish check; admins can publish over it |
+| `/skills/{name}/versions` | published versions, view one, load it into the draft |
+| `/graph` | all skills and their mentions as a graph |
+| `/history` | who changed what, and when |
+| `/import` | scan a GitHub repository at a version, pick skills, import |
+| `/deleted` | admins only: deleted skills and a button to bring each back |
 
 ```sh ci
 export ANY_SKILLS_DATABASE__URL="file:$PWD/web-ui.db"
