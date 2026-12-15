@@ -50,7 +50,7 @@ type tools struct {
 }
 
 // toolSets register the tools of the server; each calls add.
-var toolSets = []func(s *mcp.Server, t tools){registerGet, registerEdit}
+var toolSets = []func(s *mcp.Server, t tools){registerGet, registerEdit, registerRepo}
 
 // schemas is shared by every server object, so each type's schema is built once.
 var schemas = mcp.NewSchemaCache()
@@ -278,6 +278,8 @@ func kindName(kind error) string {
 		return "exists"
 	case errors.Is(kind, skills.ErrConflict):
 		return "conflict"
+	case errors.Is(kind, skills.ErrUnavailable):
+		return "unavailable"
 	}
 	return "invalid"
 }

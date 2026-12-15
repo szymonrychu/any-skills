@@ -189,13 +189,17 @@ func readArchive(body io.Reader, sha, folder string, only []string, lim limits) 
 		}
 	}
 	if !c.matched {
-		return Tree{}, cutInvalid("the downloaded archive is not the one of commit " + c.sha)
+		return Tree{}, &Error{Msg: c.mismatchText(), Kind: skills.ErrInvalid, cut: true}
 	}
 	return c.tree(), nil
 }
 
 func (c *collector) mismatch() error {
-	return invalid("the downloaded archive is not the one of commit " + c.sha)
+	return invalid(c.mismatchText())
+}
+
+func (c *collector) mismatchText() string {
+	return "the downloaded archive is not the one of commit " + c.sha
 }
 
 func (c *collector) inFolder(p string) bool {

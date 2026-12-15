@@ -27,13 +27,12 @@ func TestUndelete(t *testing.T) {
 		ok(t, fill(e, w, "a", "# A\n\nDraft text, unpublished.\n"))
 		before := must(e.GetDraft(ctx, w, "a"))
 		aID := store1(t, e, "a")
-		xID := store1(t, e, "x")
-		if v := must(e.VersionEditingForTest(ctx, w, xID, 1)); v != "# Steps\n\nUse [[skill:a]] first.\n" {
+		if v := versionEditing(t, e, w, "x", 1); v != "# Steps\n\nUse [[skill:a]] first.\n" {
 			t.Fatalf("version 1 of x before: %q", v)
 		}
 
 		ok(t, e.DeleteSkill(ctx, w, "a", before.Rev))
-		if v := must(e.VersionEditingForTest(ctx, w, xID, 1)); v != "# Steps\n\nUse `a` first.\n" {
+		if v := versionEditing(t, e, w, "x", 1); v != "# Steps\n\nUse `a` first.\n" {
 			t.Fatalf("version 1 of x while a is deleted: %q", v)
 		}
 		deleted := must(e.DeletedSkills(ctx, adm))
@@ -68,7 +67,7 @@ func TestUndelete(t *testing.T) {
 		if got := names(list); !slices.Equal(got, []string{"a", "x"}) || list[0].Version != 1 || list[0].Description != "About a" {
 			t.Errorf("a reader sees %v %+v", got, list)
 		}
-		if v := must(e.VersionEditingForTest(ctx, w, xID, 1)); v != "# Steps\n\nUse [[skill:a]] first.\n" {
+		if v := versionEditing(t, e, w, "x", 1); v != "# Steps\n\nUse [[skill:a]] first.\n" {
 			t.Errorf("version 1 of x after: %q", v)
 		}
 		if got := must(e.DeletedSkills(ctx, adm)); len(got) != 0 {
@@ -115,11 +114,9 @@ func TestUndeleteSourceTaken(t *testing.T) {
 	defer guard(t)
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		ctx, w, adm := t.Context(), writer(), admin()
-		a := mk(t, e, "tdd", "git", "# T\n")
-		ok(t, e.SetSourceForTest(ctx, w, "tdd", "owner/repo", "skills/tdd"))
-		ok(t, e.DeleteSkill(ctx, w, "tdd", a.Rev+0))
-		mk(t, e, "tdd-2", "git", "")
-		ok(t, e.SetSourceForTest(ctx, w, "tdd-2", "owner/repo", "skills/tdd"))
+		importAs(t, e, "tdd", "git", "owner/repo", "skills/tdd", "# T\n")
+		ok(t, e.DeleteSkill(ctx, w, "tdd", must(e.GetDraft(ctx, w, "tdd")).Rev))
+		importAs(t, e, "tdd-2", "git", "owner/repo", "skills/tdd", "# T\n")
 
 		_, err := e.UndeleteSkill(ctx, adm, idOf(t, e, "tdd"), skills.UndeleteInput{})
 		wantText(t, err, skills.ErrExists, "tdd cannot be brought back: its source owner/repo skills/tdd now belongs to the skill tdd-2")
@@ -311,8 +308,7 @@ func TestUndeleteRebuildsAMentionInAHeading(t *testing.T) {
 		must(e.UndeleteSkill(ctx, admin(), idOf(t, e, "b"), skills.UndeleteInput{}))
 		publish(t, e, w, "b", 1)
 		// The heading of the published text names the deleted skill, not its id.
-		xID := store1(t, e, "b")
-		got := must(e.VersionEditingForTest(ctx, w, xID, 1))
+		got := versionEditing(t, e, w, "b", 1)
 		if got != "# Use `c` and [[skill:d]]\n\nText.\n" {
 			t.Errorf("published text = %q", got)
 		}
