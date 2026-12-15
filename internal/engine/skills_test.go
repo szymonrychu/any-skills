@@ -68,7 +68,7 @@ func TestDeleteMentioned(t *testing.T) {
 			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start) and release (card Before you start, published version 1)")
 
 		// Only the published version of release mentions it now.
-		ok(t, e.FillDraftForTest(ctx, w, "release", "# Notes\n\nNothing.\n"))
+		ok(t, fill(e, w, "release", "# Notes\n\nNothing.\n"))
 		wantText(t, del(), skills.ErrConflict,
 			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start) and release (published version 1)")
 
@@ -95,7 +95,7 @@ func TestDeleteSelfAndOldMentionsDoNotBlock(t *testing.T) {
 		// A mention only in an old version does not count either.
 		x := mk(t, e, "x", "git", uses("Steps", "a"))
 		publish(t, e, w, "x", 1)
-		ok(t, e.FillDraftForTest(ctx, w, "x", "# Steps\n\nNo mention.\n"))
+		ok(t, fill(e, w, "x", "# Steps\n\nNo mention.\n"))
 		publish(t, e, w, "x", 2)
 		_ = x
 		wantNoDelete("a", a.Rev)
@@ -146,7 +146,7 @@ func TestCircleAllowed(t *testing.T) {
 		ctx, w := t.Context(), writer()
 		mk(t, e, "a", "git", "# A\n")
 		mk(t, e, "b", "git", uses("Steps", "a"))
-		ok(t, e.FillDraftForTest(ctx, w, "a", uses("Steps", "b")))
+		ok(t, fill(e, w, "a", uses("Steps", "b")))
 		g := must(e.Graph(ctx, w, true))
 		if len(g.Edges) != 2 || g.Edges[0] != (skills.GraphEdge{From: "a", To: "b"}) || g.Edges[1] != (skills.GraphEdge{From: "b", To: "a"}) {
 			t.Errorf("edges = %v", g.Edges)
@@ -267,7 +267,7 @@ func TestSearch(t *testing.T) {
 		publish(t, e, w, n, 1)
 	}
 	// A published text and a later draft.
-	ok(t, e.FillDraftForTest(ctx, w, "git-workflow", "# Git\n\nNew needle.\n"))
+	ok(t, fill(e, w, "git-workflow", "# Git\n\nNew needle.\n"))
 
 	find := func(p skills.Principal, q string) []string {
 		return names(must(e.SearchSkills(ctx, p, q, 0)))
@@ -446,7 +446,7 @@ func TestReusedNameIsADifferentSkill(t *testing.T) {
 		old := mk(t, e, "a", "git", "# A\n")
 		mk(t, e, "b", "git", uses("Steps", "a"))
 		publish(t, e, w, "b", 1)
-		ok(t, e.FillDraftForTest(ctx, w, "b", "# Steps\n\nNo mention.\n"))
+		ok(t, fill(e, w, "b", "# Steps\n\nNo mention.\n"))
 		publish(t, e, w, "b", 2)
 		ok(t, e.DeleteSkill(ctx, w, "a", old.Rev))
 		fresh := mk(t, e, "a", "git", "# New a\n")

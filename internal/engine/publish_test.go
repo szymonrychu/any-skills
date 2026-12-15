@@ -217,7 +217,7 @@ func TestRestoreMakesADraft(t *testing.T) {
 			return tx.UpdateSkillRow(ctx, tenantA, s)
 		}))
 		_ = d
-		ok(t, e.FillDraftForTest(ctx, w, "a", "# A\n\nSecond.\n"))
+		ok(t, fill(e, w, "a", "# A\n\nSecond.\n"))
 		publish(t, e, w, "a", 2)
 
 		cur := rev(t, e, "a")
@@ -259,7 +259,7 @@ func TestRestoreWithDeletedMention(t *testing.T) {
 		mk(t, e, "keep", "git", "")
 		mk(t, e, "b", "git", "# Steps\n\nUse [[skill:gone]] and [[skill:keep]].\n")
 		publish(t, e, w, "b", 1)
-		ok(t, e.FillDraftForTest(ctx, w, "b", "# Steps\n\nNothing.\n"))
+		ok(t, fill(e, w, "b", "# Steps\n\nNothing.\n"))
 		publish(t, e, w, "b", 2)
 		// Version 1 of b still mentions gone, so gone cannot be deleted while it is live.
 		// Drop the published mention first by making version 2 current: it is.
@@ -302,7 +302,7 @@ func TestChanges(t *testing.T) {
 		must(e.DeleteFile(ctx, w, "a", "drop.txt", d.DraftRev))
 		desc, trig := "New description", "When needed"
 		must(e.UpdateSkill(ctx, w, "a", skills.SkillPatch{Rev: d.Rev, Description: &desc, Trigger: &trig}))
-		ok(t, e.FillDraftForTest(ctx, w, "a", "# A\n\nText.\n\nSee [[skill:other]].\n"))
+		ok(t, fill(e, w, "a", "# A\n\nText.\n\nSee [[skill:other]].\n"))
 
 		ch = must(e.Changes(ctx, w, "a"))
 		if !slices.Equal(ch.Added, []string{"bad.txt", "new.txt"}) || !slices.Equal(ch.Removed, []string{"drop.txt"}) || !slices.Equal(ch.Edited, []string{"edit.txt"}) {
