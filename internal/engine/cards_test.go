@@ -148,6 +148,23 @@ func TestImportWithoutHeader(t *testing.T) {
 		if got.Description != "Other text" {
 			t.Errorf("description %q", got.Description)
 		}
+		// A description that changes raises the skill revision: a stale update is refused.
+		sk := draftOf(t, e, "b")
+		imp := must(e.ImportOutline(ctx, w, "b", "SKILL.md", "---\nname: b\ndescription: Third text\n---\n# N\n", sk.DraftRev))
+		if imp.Rev != sk.Rev+1 {
+			t.Errorf("rev %d, was %d", imp.Rev, sk.Rev)
+		}
+		_, err := e.UpdateSkill(ctx, w, "b", skills.SkillPatch{Rev: sk.Rev, Trigger: ptr("x")})
+		wantErr(t, err, skills.ErrConflict)
+		if evs := eventsOf(t, e, "outline_imported"); len(evs) == 0 || !strings.Contains(string(evs[0].Data), `"description_changed":true`) {
+			t.Errorf("events %+v", evs)
+		}
+		// A byte order mark on a file without a header is kept.
+		bomText := "\ufeff# Notes\n"
+		must(e.ImportOutline(ctx, w, "b", "SKILL.md", bomText, imp.DraftRev))
+		if got := textOf(t, e, "b"); !strings.HasPrefix(got, "\ufeff---\nname: b\n") || !strings.HasSuffix(got, "---\n\n# Notes\n") {
+			t.Errorf("text %q", got)
+		}
 		// A skill without a description cannot take a file without one.
 		ok(t, e.ClearDescriptionForTest(ctx, w, "b"))
 		wantText(t, errOf(e.ImportOutline(ctx, w, "b", "SKILL.md", "# N\n", rev(t, e, "b"))), skills.ErrInvalid,
@@ -223,9 +240,7 @@ func TestUnclosedFenceIsRefused(t *testing.T) {
 		_, err = e.MoveCard(ctx, w, open.ID, skills.CardMove{Rev: open.Rev, Parent: d2.Cards[0].ID, Position: ptr(0)})
 		wantText(t, err, skills.ErrInvalid, swallow)
 		_, err = e.JoinCard(ctx, w, open.ID, open.Rev)
-		if !errors.Is(err, skills.ErrInvalid) {
-			t.Errorf("join into a card with children: %v", err)
-		}
+		wantText(t, err, skills.ErrInvalid, swallow)
 		if textOf(t, e, "c") != before {
 			t.Errorf("a refusal changed the text")
 		}
@@ -626,6 +641,7 @@ func TestOperationsStayLinear(t *testing.T) {
 	mid := d.Cards[cards/2]
 	run := func(name string, f func() error) {
 		start := time.Now()
+		defer func() { t.Logf("%s %v", name, time.Since(start)) }()
 		ok(t, f())
 		if took := time.Since(start); took > 5*time.Second {
 			t.Errorf("%s took %v", name, took)
@@ -641,6 +657,44 @@ func TestOperationsStayLinear(t *testing.T) {
 	})
 	run("add", func() error {
 		_, err := e.AddCard(ctx, w, "a", skills.CardInput{Parent: d.Cards[0].ID, Title: "New", Body: "x"})
+		return err
+	})
+	run("tree add", func() error {
+		nodes := make([]skills.CardNode, 500)
+		for i := range nodes {
+			nodes[i] = skills.CardNode{Title: fmt.Sprintf("T%d", i), Body: "text"}
+		}
+		_, err := e.AddCardTree(ctx, w, "a", d.Cards[0].ID, nodes)
+		return err
+	})
+	run("tree add refused", func() error {
+		nodes := make([]skills.CardNode, 500)
+		for i := range nodes {
+			nodes[i] = skills.CardNode{Title: fmt.Sprintf("U%d", i), Body: "text"}
+		}
+		nodes[499].Body = "```\nopen"
+		one := draftOf(t, e, "a").Cards[1]
+		_, err := e.AddCardTree(ctx, w, "a", one.ID, nodes)
+		if !errors.Is(err, skills.ErrInvalid) {
+			return fmt.Errorf("want a refusal, got %v", err)
+		}
+		return nil
+	})
+	run("split join explode", func() error {
+		c := draftOf(t, e, "a").Cards[20]
+		parts, err := e.SplitCard(ctx, w, c.ID, c.Rev, 100, "Part")
+		if err != nil {
+			return err
+		}
+		j, err := e.JoinCard(ctx, w, parts[1].ID, parts[1].Rev)
+		if err != nil {
+			return err
+		}
+		u, err := e.UpdateCard(ctx, w, j.ID, skills.CardPatch{Rev: j.Rev, Body: ptr("x\n\n#### In\n\ny")})
+		if err != nil {
+			return err
+		}
+		_, err = e.ExplodeCard(ctx, w, u.ID, u.Rev)
 		return err
 	})
 	run("delete", func() error {

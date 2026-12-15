@@ -23,7 +23,10 @@ func importName(name string) string {
 // ImportOutline implements skills.Service: it replaces the draft text of the
 // skill with a SKILL.md read from markdown, as cards, keeping every byte. A
 // description in the header becomes the skill's description; a file without a
-// header gets one, with the description the skill has.
+// header gets one, with the description the skill has. Every card gets a new id
+// and revision, so card ids and revisions read before an import are not found
+// or stale afterwards. A description in the header that differs from the
+// skill's raises the skill's revision, as UpdateSkill does.
 func (e *Engine) ImportOutline(ctx context.Context, p skills.Principal, name, fileName, markdown string, draftRev int) (out skills.Draft, err error) {
 	err = e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
 		if ext := strings.ToLower(path.Ext(fileName)); ext != ".md" && ext != ".markdown" {
@@ -51,13 +54,16 @@ func (e *Engine) ImportOutline(ctx context.Context, p skills.Principal, name, fi
 		if err != nil {
 			return public(err)
 		}
+		descChanged := false
 		switch {
 		case h.Found && h.Description != "":
 			d := h.Description
 			if err := (skills.SkillPatch{Rev: 1, Description: &d}).Validate(); err != nil {
 				return public(err)
 			}
-			s.Description = d
+			if d != s.Description {
+				s.Description, descChanged = d, true
+			}
 		case s.Description == "":
 			return skills.Refused(skills.ErrInvalid, "the file has no description: add a header with name and description, or give the skill a description first")
 		}
@@ -66,10 +72,13 @@ func (e *Engine) ImportOutline(ctx context.Context, p skills.Principal, name, fi
 		}
 		s.DraftRev++
 		s.Changed = true
+		if descChanged {
+			s.Rev++
+		}
 		if err := tx.UpdateSkillRow(ctx, t, s); err != nil {
 			return err
 		}
-		if err := e.event(ctx, tx, p, &s.ID, "outline_imported", map[string]any{"skill": s.Name, "draft_rev": s.DraftRev, "file": importName(fileName)}); err != nil {
+		if err := e.event(ctx, tx, p, &s.ID, "outline_imported", map[string]any{"skill": s.Name, "draft_rev": s.DraftRev, "file": importName(fileName), "description_changed": descChanged}); err != nil {
 			return err
 		}
 		out, err = e.draftOf(ctx, tx, t, s.ID)
