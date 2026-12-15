@@ -9,7 +9,8 @@
 <p><label>Text, markdown <textarea name="body" data-editor rows="14" class="ce-body">
 {{.BodyField}}</textarea></label></p>
 <p><button type="submit" class="primary">Save on top of the current text</button></p>
-</form></div>{{end}}
+</form></div>
+<script src="/static/editor.min.js" defer></script><script src="/static/edit.js" defer></script>{{end}}
 <div class="narrow panel"><h2>What happened</h2><pre class="current">{{.Text}}</pre></div>
 </div>
 {{template "foot" .}}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the release zips in DIST (default dist): one zip per platform with the binary,
-# LICENSE, README.md and third-party notices; every zip listed in checksums.txt and the
+# LICENSE, README.md and third-party notices (with the editor's web/editor.LICENSE); every zip listed in checksums.txt and the
 # checksums verify; the linux amd64 binary runs `any-skills version`.
 # Usage: scripts/check-zips.sh [DIST]
 set -euo pipefail
@@ -14,7 +14,7 @@ for p in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64 windows_amd64 windows
   bin=any-skills
   case "$p" in windows_*) bin=any-skills.exe ;; esac
   list=$(unzip -Z1 "$z")
-  for want in "$bin" LICENSE README.md; do
+  for want in "$bin" LICENSE README.md THIRD_PARTY_NOTICES/web/editor.LICENSE; do
     grep -qxF "$want" <<<"$list" || { echo "FAIL: $z lacks $want" >&2; fail=1; }
   done
   grep -q '^THIRD_PARTY_NOTICES/.*LICENSE' <<<"$list" || { echo "FAIL: $z lacks third-party notices" >&2; fail=1; }
