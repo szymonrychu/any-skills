@@ -37,6 +37,23 @@ func Run(t *testing.T, open func(t *testing.T) *store.Store, postgres bool) {
 		"SearchSkills":                 searchSkills,
 		"EventsFilters":                eventsFilters,
 		"ErrorTextsStayClean":          errorTextsStayClean,
+		"CardsOfOtherSkillsAreRefused": cardsOfOtherSkillsAreRefused,
+		"CardCycleIsRefused":           cardCycleIsRefused,
+		"DeleteCategoryIsTenantScoped": deleteCategoryIsTenantScoped,
+		"SameContentInTwoTenants":      sameContentInTwoTenants,
+		"GraphRowsFilters":             graphRowsFilters,
+		"SearchCaseAndEscapes":         searchCaseAndEscapes,
+		"PublishedOnlyFilters":         publishedOnlyFilters,
+		"DeletedSkillsAreInert":        deletedSkillsAreInert,
+		"PublishedMentionsReplace":     publishedMentionsReplace,
+		"DraftFileReplaces":            draftFileReplaces,
+		"VersionFilesByVersion":        versionFilesByVersion,
+		"EmptyEventDataIsAnObject":     emptyEventDataIsAnObject,
+		"MentionsInChunks":             mentionsInChunks,
+		"DeletedAndBackAgain":          deletedAndBackAgain,
+		"OrdersAndCounts":              ordersAndCounts,
+		"SaveCardsUnderPastTheEnd":     saveCardsUnderPastTheEnd,
+		"RefusedMentionCall":           refusedMentionCallChangesNothing,
 	}
 	if postgres {
 		cases["ConcurrentVersionConflicts"] = concurrentVersionConflicts

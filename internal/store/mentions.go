@@ -2,10 +2,28 @@ package store
 
 import (
 	"context"
-	"slices"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
+
+// liveTargets fails with skills.ErrNotFound unless every id is a live skill of
+// the tenant; ids are sorted and without duplicates.
+func (tx *Tx) liveTargets(ctx context.Context, t skills.TenantID, ids []skills.SkillID) error {
+	for _, chunk := range chunksSorted(ids) {
+		args := []any{t}
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		var n int
+		if err := tx.row(ctx, `SELECT count(*) FROM skills WHERE tenant_id = ? AND deleted_at IS NULL AND id IN (`+marks(len(chunk))+`)`, args...).Scan(&n); err != nil {
+			return err
+		}
+		if n != len(chunk) {
+			return skills.NotFound("skill")
+		}
+	}
+	return nil
+}
 
 // SetDraftMentions makes ids the skills the card mentions. Every id must be a
 // live skill of the tenant, else skills.ErrNotFound and nothing changes. A card
@@ -14,18 +32,24 @@ func (tx *Tx) SetDraftMentions(ctx context.Context, t skills.TenantID, card skil
 	if _, err := tx.GetCard(ctx, t, card); err != nil {
 		return err
 	}
+	if err := tx.liveTargets(ctx, t, ids); err != nil {
+		return err
+	}
 	if _, err := tx.exec(ctx, `DELETE FROM draft_mentions WHERE tenant_id = ? AND card_id = ?`, t, card); err != nil {
 		return err
 	}
-	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
-	for _, id := range ids {
+	for _, chunk := range chunksSorted(ids) {
+		args := []any{t, card, t}
+		for _, id := range chunk {
+			args = append(args, id)
+		}
 		n, err := tx.exec(ctx, `INSERT INTO draft_mentions (tenant_id, skill_id, card_id, target_id)
-			SELECT c.tenant_id, c.skill_id, c.id, s.id FROM cards c, skills s
-			WHERE c.tenant_id = ? AND c.id = ? AND s.tenant_id = c.tenant_id AND s.id = ? AND s.deleted_at IS NULL`, t, card, id)
+			SELECT c.tenant_id, c.skill_id, c.id, s.id FROM cards c JOIN skills s ON s.tenant_id = c.tenant_id
+			WHERE c.tenant_id = ? AND c.id = ? AND s.tenant_id = ? AND s.deleted_at IS NULL AND s.id IN (`+marks(len(chunk))+`)`, args...)
 		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if n != int64(len(chunk)) {
 			return skills.NotFound("skill")
 		}
 	}
@@ -39,17 +63,23 @@ func (tx *Tx) SetPublishedMentions(ctx context.Context, t skills.TenantID, skill
 	if _, err := tx.SkillByID(ctx, t, skill); err != nil {
 		return err
 	}
+	if err := tx.liveTargets(ctx, t, ids); err != nil {
+		return err
+	}
 	if _, err := tx.exec(ctx, `DELETE FROM published_mentions WHERE tenant_id = ? AND skill_id = ?`, t, skill); err != nil {
 		return err
 	}
-	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
-	for _, id := range ids {
+	for _, chunk := range chunksSorted(ids) {
+		args := []any{t, skill, t}
+		for _, id := range chunk {
+			args = append(args, id)
+		}
 		n, err := tx.exec(ctx, `INSERT INTO published_mentions (tenant_id, skill_id, target_id)
-			SELECT ?, ?, s.id FROM skills s WHERE s.tenant_id = ? AND s.id = ? AND s.deleted_at IS NULL`, t, skill, t, id)
+			SELECT ?, ?, s.id FROM skills s WHERE s.tenant_id = ? AND s.deleted_at IS NULL AND s.id IN (`+marks(len(chunk))+`)`, args...)
 		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if n != int64(len(chunk)) {
 			return skills.NotFound("skill")
 		}
 	}
