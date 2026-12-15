@@ -150,7 +150,7 @@ func readLenient(h Header, start, stop int) (Header, error) {
 			seen[key] = true
 			end := pos + len(strings.TrimRight(l.text, " \t"))
 			v, p := "", place{start: end, stop: end, before: " "}
-			if m[4] >= 0 {
+			if m[5] > m[4] {
 				v, p = l.text[m[4]:m[5]], place{start: pos + m[4], stop: end}
 			}
 			if aliasValue.MatchString(v) {
