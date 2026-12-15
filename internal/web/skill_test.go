@@ -128,10 +128,19 @@ func TestCardForms(t *testing.T) {
 	if c := s.card("deploy", "Deep"); c.Parent != nt.Parent || c.Position != nt.Position+1 {
 		t.Errorf("after drop after: %+v, notes %+v", c, nt)
 	}
-	// the neighbour is no longer under that parent: stale, nothing moved
+	// the neighbour changed since the page was drawn: stale, nothing moved
 	deep = s.card("deploy", "Deep")
 	before := s.text("deploy")
-	resp, body := u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {idStr(steps)}})
+	resp, body := u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {"99"}, "parent": {strconv.FormatInt(int64(nt.Parent), 10)}})
+	wantStatus(t, resp, body, http.StatusConflict)
+	wantAll(t, fullMain(body), "so nothing was saved. Current text:")
+	if s.text("deploy") != before {
+		t.Errorf("a stale drop moved the card")
+	}
+	// the neighbour is no longer under that parent: stale, nothing moved
+	deep = s.card("deploy", "Deep")
+	before = s.text("deploy")
+	resp, body = u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {idStr(steps)}})
 	wantStatus(t, resp, body, http.StatusConflict)
 	wantAll(t, fullMain(body), "so nothing was saved. Current text:")
 	if s.text("deploy") != before {
@@ -469,6 +478,14 @@ func TestRefusedSplitPutsTheCardBack(t *testing.T) {
 	s.seedDeploy()
 	c := s.card("deploy", "Steps") // "Do [[skill:other]] first."
 	before := s.text("deploy")
+	events := func() int {
+		h, err := s.e.History(t.Context(), s.who("w"), skills.HistoryFilter{Skill: "deploy", Limit: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(h)
+	}
+	nEvents := events()
 	u := s.as("w")
 	typed := "Do [[skill:other]] first. Typed."
 	resp, body := u.post("/cards/"+idStr(c)+"/split", url.Values{"rev": {revStr(c)}, "at": {"8"}, "split_title": {"Cut"}, "title": {"Steps"}, "body": {typed}})
@@ -477,8 +494,11 @@ func TestRefusedSplitPutsTheCardBack(t *testing.T) {
 	if s.text("deploy") != before {
 		t.Errorf("a refused split left the typed text saved")
 	}
-	if got := s.card("deploy", "Steps"); got.Body != c.Body {
-		t.Errorf("body %q", got.Body)
+	if got := s.card("deploy", "Steps"); got.Body != c.Body || got.Rev != c.Rev {
+		t.Errorf("body %q rev %d, want rev %d", got.Body, got.Rev, c.Rev)
+	}
+	if n := events(); n != nEvents {
+		t.Errorf("%d events, want %d", n, nEvents)
 	}
 }
 
