@@ -139,7 +139,6 @@ func TestCardForms(t *testing.T) {
 	}
 	// the neighbour is no longer under that parent: stale, nothing moved
 	deep = s.card("deploy", "Deep")
-	deep = s.card("deploy", "Deep")
 	before = s.text("deploy")
 	resp, body = u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {idStr(steps)}})
 	wantStatus(t, resp, body, http.StatusConflict)
