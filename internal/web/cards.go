@@ -3,11 +3,13 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/szymonrychu/any-skills/internal/skillmd"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -161,6 +163,9 @@ func (h *handler) cardSplit(p skills.Principal, w http.ResponseWriter, r *http.R
 		title := strings.TrimSpace(cc.r.PostFormValue("split_title"))
 		if title == "" {
 			return 0, skills.Refused(skills.ErrInvalid, "the new card needs a title")
+		}
+		if err := h.checkSplit(cc, at, title); err != nil {
+			return 0, err
 		}
 		card, err := h.save(cc)
 		if err != nil {
@@ -354,7 +359,7 @@ func (h *handler) drop(cc cardCtx) (skills.CardMove, error) {
 		if !ok {
 			return in, skills.ErrNotFound
 		}
-		if nb.Parent != skills.CardID(parent) {
+		if nb.Parent != skills.CardID(parent) || nb.Rev != got {
 			return in, &skills.StaleError{What: "card " + strconv.FormatInt(after, 10), Got: got, Now: nb.Rev, Title: nb.Title, Text: nb.Body}
 		}
 		if nb.ID == cc.id {
@@ -367,4 +372,51 @@ func (h *handler) drop(cc cardCtx) (skills.CardMove, error) {
 	}
 	in.Position = &pos
 	return in, nil
+}
+
+// checkSplit runs the split on the text the card will have, in memory, with
+// the engine's refusals, so a refused split leaves the revision and the history
+// alone. The engine stays the judge: it checks again, and when it still
+// refuses (the check here only has the card's text, not its place in the
+// whole document) cardSplit puts the card back.
+func (h *handler) checkSplit(cc cardCtx, at int, title string) error {
+	body := cc.card.Body
+	if b, ok, err := formBody(cc.r); err != nil {
+		return err
+	} else if ok && lf(b) != lf(body) {
+		eol := "\n"
+		if strings.Count(body, "\r\n")*2 > strings.Count(body, "\n") {
+			eol = "\r\n"
+		}
+		body = skillmd.MergeEOL(body, b, eol)
+	}
+	if t := strings.TrimSpace(title); utf8.RuneCountInString(t) > 200 || strings.ContainsAny(t, "\r\n\u0085\u2028\u2029") {
+		return skills.Refused(skills.ErrInvalid, "a card title is one line of 1 to 200 characters")
+	}
+	off := characterOffset(body, at)
+	size := utf8.RuneCountInString(body)
+	if off <= 0 || off >= size {
+		return skills.Refused(skills.ErrInvalid, fmt.Sprintf("offset %d is not inside the text of the card (1 to %d)", off, size-1))
+	}
+	refs, err := skillmd.FindRefs(body)
+	if err != nil {
+		return nil // the engine says what is wrong with the text
+	}
+	for _, r := range refs {
+		if start, stop := utf8.RuneCountInString(body[:r.Start]), utf8.RuneCountInString(body[:r.Stop]); off > start && off < stop {
+			return skills.Refused(skills.ErrInvalid, fmt.Sprintf("offset %d is inside a reference; cut before or after it", off))
+		}
+	}
+	d, err := skillmd.Parse("# t\n\n## c\n\n"+body+"\n", "t")
+	if err != nil || d.Root == nil || len(d.Root.Children) != 1 {
+		return nil
+	}
+	if _, err := d.Split(d.Root.Children[0], off, strings.TrimSpace(title)); err != nil {
+		var ref *skills.Refusal
+		if !errors.As(err, &ref) && errors.Is(err, skills.ErrInvalid) {
+			return skills.Refused(skills.ErrInvalid, strings.TrimPrefix(err.Error(), skills.ErrInvalid.Error()+": "))
+		}
+		return err
+	}
+	return nil
 }

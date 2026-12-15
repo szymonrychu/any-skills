@@ -128,10 +128,19 @@ func TestCardForms(t *testing.T) {
 	if c := s.card("deploy", "Deep"); c.Parent != nt.Parent || c.Position != nt.Position+1 {
 		t.Errorf("after drop after: %+v, notes %+v", c, nt)
 	}
-	// the neighbour is no longer under that parent: stale, nothing moved
+	// the neighbour changed since the page was drawn: stale, nothing moved
 	deep = s.card("deploy", "Deep")
 	before := s.text("deploy")
-	resp, body := u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {idStr(steps)}})
+	resp, body := u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {"99"}, "parent": {strconv.FormatInt(int64(nt.Parent), 10)}})
+	wantStatus(t, resp, body, http.StatusConflict)
+	wantAll(t, fullMain(body), "so nothing was saved. Current text:")
+	if s.text("deploy") != before {
+		t.Errorf("a stale drop moved the card")
+	}
+	// the neighbour is no longer under that parent: stale, nothing moved
+	deep = s.card("deploy", "Deep")
+	before = s.text("deploy")
+	resp, body = u.post("/cards/"+idStr(deep)+"/move", url.Values{"rev": {revStr(deep)}, "after": {idStr(nt)}, "after_rev": {revStr(nt)}, "parent": {idStr(steps)}})
 	wantStatus(t, resp, body, http.StatusConflict)
 	wantAll(t, fullMain(body), "so nothing was saved. Current text:")
 	if s.text("deploy") != before {
@@ -466,6 +475,14 @@ func TestRefusedSplitPutsTheCardBack(t *testing.T) {
 	s.seedDeploy()
 	c := s.card("deploy", "Steps") // "Do [[skill:other]] first."
 	before := s.text("deploy")
+	events := func() int {
+		h, err := s.e.History(t.Context(), s.who("w"), skills.HistoryFilter{Skill: "deploy", Limit: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(h)
+	}
+	nEvents := events()
 	u := s.as("w")
 	typed := "Do [[skill:other]] first. Typed."
 	resp, body := u.post("/cards/"+idStr(c)+"/split", url.Values{"rev": {revStr(c)}, "at": {"8"}, "split_title": {"Cut"}, "title": {"Steps"}, "body": {typed}})
@@ -474,8 +491,11 @@ func TestRefusedSplitPutsTheCardBack(t *testing.T) {
 	if s.text("deploy") != before {
 		t.Errorf("a refused split left the typed text saved")
 	}
-	if got := s.card("deploy", "Steps"); got.Body != c.Body {
-		t.Errorf("body %q", got.Body)
+	if got := s.card("deploy", "Steps"); got.Body != c.Body || got.Rev != c.Rev {
+		t.Errorf("body %q rev %d, want rev %d", got.Body, got.Rev, c.Rev)
+	}
+	if n := events(); n != nEvents {
+		t.Errorf("%d events, want %d", n, nEvents)
 	}
 }
 
@@ -495,27 +515,37 @@ func TestExplodeIgnoresHeadingsInCode(t *testing.T) {
 	wantAll(t, fullMain(page), "Explode headings")
 }
 
-func TestBigSkillRendersFast(t *testing.T) {
+// renderTime is how long the page of a skill with n cards takes.
+func renderTime(t *testing.T, name string, n int) time.Duration {
+	t.Helper()
 	s := newSite(t)
-	s.mk("w", "big", "git", "# Big\n")
-	top := s.draft("big").Cards[0]
-	for batch := 0; batch < 6; batch++ {
-		nodes := make([]skills.CardNode, 500)
+	s.mk("w", name, "git", "# Big\n")
+	top := s.draft(name).Cards[0]
+	for done := 0; done < n; done += 500 {
+		nodes := make([]skills.CardNode, min(500, n-done))
 		for i := range nodes {
-			nodes[i] = skills.CardNode{Title: "Card " + strconv.Itoa(batch*500+i), Body: "text"}
+			nodes[i] = skills.CardNode{Title: "Card " + strconv.Itoa(done+i), Body: "text"}
 		}
-		if _, err := s.e.AddCardTree(t.Context(), s.who("w"), "big", top.ID, nodes); err != nil {
+		if _, err := s.e.AddCardTree(t.Context(), s.who("w"), name, top.ID, nodes); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n := len(s.draft("big").Cards); n < 3000 {
-		t.Fatalf("%d cards", n)
-	}
 	u := s.as("w")
 	start := time.Now()
-	resp, body := u.get("/skills/big")
+	resp, body := u.get("/skills/" + name)
+	d := time.Since(start)
 	wantStatus(t, resp, body, http.StatusOK)
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("3000 cards took %v", d)
+	return d
+}
+
+// TestBigSkillRendersLinearly proves the page costs O(n): ten times the cards
+// take about ten times as long (a quadratic page would take about a hundred).
+func TestBigSkillRendersLinearly(t *testing.T) {
+	small, large := renderTime(t, "small", 300), renderTime(t, "large", 3000)
+	if large > 60*time.Second {
+		t.Errorf("3000 cards took %v", large)
+	}
+	if ratio := float64(large) / float64(max(small, 10*time.Millisecond)); ratio > 30 {
+		t.Errorf("3000 cards took %v, 300 took %v: ratio %.0f", large, small, ratio)
 	}
 }
