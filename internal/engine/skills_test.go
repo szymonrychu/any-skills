@@ -63,18 +63,18 @@ func TestDeleteMentioned(t *testing.T) {
 		wantText(t, del(), skills.ErrConflict, "git-workflow cannot be deleted: it is mentioned by code-review (card Before you start)")
 
 		mk(t, e, "release", "git", uses("Before you start", "git-workflow"))
-		ok(t, e.PublishForTest(ctx, w, "release", 4))
+		publish(t, e, w, "release", 1)
 		wantText(t, del(), skills.ErrConflict,
-			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start) and release (card Before you start, published version 4)")
+			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start) and release (card Before you start, published version 1)")
 
 		// Only the published version of release mentions it now.
 		ok(t, e.FillDraftForTest(ctx, w, "release", "# Notes\n\nNothing.\n"))
 		wantText(t, del(), skills.ErrConflict,
-			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start) and release (published version 4)")
+			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start) and release (published version 1)")
 
 		mk(t, e, "docs", "git", uses("Steps", "git-workflow"))
 		wantText(t, del(), skills.ErrConflict,
-			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start), docs (card Steps) and release (published version 4)")
+			"git-workflow cannot be deleted: it is mentioned by code-review (card Before you start), docs (card Steps) and release (published version 1)")
 
 		var m *skills.MentionedError
 		if err := del(); !errors.As(err, &m) || len(m.By) != 3 {
@@ -94,9 +94,9 @@ func TestDeleteSelfAndOldMentionsDoNotBlock(t *testing.T) {
 		}
 		// A mention only in an old version does not count either.
 		x := mk(t, e, "x", "git", uses("Steps", "a"))
-		ok(t, e.PublishForTest(ctx, w, "x", 1))
+		publish(t, e, w, "x", 1)
 		ok(t, e.FillDraftForTest(ctx, w, "x", "# Steps\n\nNo mention.\n"))
-		ok(t, e.PublishForTest(ctx, w, "x", 2))
+		publish(t, e, w, "x", 2)
 		_ = x
 		wantNoDelete("a", a.Rev)
 		if list := must(e.Skills(ctx, w, skills.SkillFilter{Drafts: true})); len(list) != 1 || list[0].Name != "x" {
@@ -234,7 +234,7 @@ func TestMoveToCategoryIsLive(t *testing.T) {
 	e := newEngine(t)
 	ctx, w := t.Context(), writer()
 	a := mk(t, e, "a", "git", "")
-	ok(t, e.PublishForTest(ctx, w, "a", 1))
+	publish(t, e, w, "a", 1)
 	ops := "ops"
 	d := must(e.UpdateSkill(ctx, w, "a", skills.SkillPatch{Rev: a.Rev, Category: &ops}))
 	if d.Category != "ops" || d.Changed {
@@ -261,7 +261,7 @@ func TestSearch(t *testing.T) {
 	must(e.UpdateSkill(ctx, w, "release", skills.SkillPatch{Rev: r.Rev, Trigger: &trig}))
 	mk(t, e, "draft-only", "git", "# Secret\n\nNeedle in a draft.\n")
 	for _, n := range []string{"git-workflow", "release"} {
-		ok(t, e.PublishForTest(ctx, w, n, 1))
+		publish(t, e, w, n, 1)
 	}
 	// A published text and a later draft.
 	ok(t, e.FillDraftForTest(ctx, w, "git-workflow", "# Git\n\nNew needle.\n"))
@@ -367,8 +367,8 @@ func TestDeleteKeepsContent(t *testing.T) {
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		ctx, w := t.Context(), writer()
 		a := mk(t, e, "a", "git", "# A\n\nText.\n\n## Sub\n\nMore.\n")
-		ok(t, e.PutFileForTest(ctx, w, "a", "scripts/run.sh", []byte("echo\n")))
-		ok(t, e.PublishForTest(ctx, w, "a", 1))
+		putFile(t, e, w, "a", "scripts/run.sh", []byte("echo\n"))
+		publish(t, e, w, "a", 1)
 		before := countRows(t, e)
 		ok(t, e.DeleteSkill(ctx, w, "a", a.Rev))
 
@@ -441,9 +441,9 @@ func TestReusedNameIsADifferentSkill(t *testing.T) {
 		ctx, w := t.Context(), writer()
 		old := mk(t, e, "a", "git", "# A\n")
 		mk(t, e, "b", "git", uses("Steps", "a"))
-		ok(t, e.PublishForTest(ctx, w, "b", 1))
+		publish(t, e, w, "b", 1)
 		ok(t, e.FillDraftForTest(ctx, w, "b", "# Steps\n\nNo mention.\n"))
-		ok(t, e.PublishForTest(ctx, w, "b", 2))
+		publish(t, e, w, "b", 2)
 		ok(t, e.DeleteSkill(ctx, w, "a", old.Rev))
 		fresh := mk(t, e, "a", "git", "# New a\n")
 
@@ -477,7 +477,7 @@ func TestTenantsAreIsolated(t *testing.T) {
 		ctx := t.Context()
 		wa, wb := writer(), who(tenantB, "w")
 		a := must(e.CreateSkill(ctx, wa, skills.SkillInput{Name: "secret", Description: "d", Category: "git", Markdown: "# S\n\nSecret text.\n"}))
-		ok(t, e.PublishForTest(ctx, wa, "secret", 1))
+		publish(t, e, wa, "secret", 1)
 		mk(t, e, "other", "git", uses("Steps", "secret"))
 
 		if got := must(e.Skills(ctx, wb, skills.SkillFilter{Drafts: true})); len(got) != 0 {

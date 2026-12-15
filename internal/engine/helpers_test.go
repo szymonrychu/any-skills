@@ -132,3 +132,20 @@ func idOf(t *testing.T, e *engine.Engine, name string) skills.SkillID {
 	t.Fatalf("no deleted skill %s", name)
 	return 0
 }
+
+// publish publishes the draft of name as it is now and checks the version number.
+func publish(t *testing.T, e *engine.Engine, p skills.Principal, name string, version int) {
+	t.Helper()
+	d := must(e.GetDraft(t.Context(), p, name))
+	v := must(e.Publish(t.Context(), p, name, skills.PublishInput{DraftRev: d.DraftRev}))
+	if v.Version != version {
+		t.Fatalf("%s published as version %d, want %d", name, v.Version, version)
+	}
+}
+
+// putFile sets a draft file on the current draft revision.
+func putFile(t *testing.T, e *engine.Engine, p skills.Principal, name, path string, content []byte) {
+	t.Helper()
+	d := must(e.GetDraft(t.Context(), p, name))
+	must(e.PutFile(t.Context(), p, name, skills.FileInput{Path: path, Content: content, DraftRev: d.DraftRev}))
+}
