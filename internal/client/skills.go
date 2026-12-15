@@ -172,7 +172,8 @@ func (s *Service) Graph(ctx context.Context, _ skills.Principal, drafts bool) (s
 	return getJSON[skills.Graph](s, ctx, http.MethodGet, "/graph", q, nil)
 }
 
-// History implements skills.Service.
+// History implements skills.Service. Newest first; with After and no Before,
+// the oldest Limit events above After, to poll forward without gaps.
 func (s *Service) History(ctx context.Context, _ skills.Principal, f skills.HistoryFilter) ([]skills.Event, error) {
 	q := url.Values{"limit": {strconv.Itoa(f.Limit)}, "after": {strconv.FormatInt(f.After, 10)}, "before": {strconv.FormatInt(f.Before, 10)}}
 	if f.Skill != "" {

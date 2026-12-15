@@ -56,6 +56,9 @@ func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.Histo
 		if err := f.Validate(); err != nil {
 			return err
 		}
+		if f.After > 0 && f.Before > 0 {
+			return invalidf("give after or before, not both")
+		}
 		limit := f.Limit
 		if limit == 0 {
 			limit = historyDefault

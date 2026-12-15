@@ -371,6 +371,9 @@ func TestHistoryAndEvents(t *testing.T) {
 	if n := must(e.History(ctx, writer(), skills.HistoryFilter{After: last[2].Seq})); len(n) != 2 {
 		t.Errorf("after = %+v", n)
 	}
+	if _, err := e.History(ctx, writer(), skills.HistoryFilter{After: 1, Before: 5}); !errors.Is(err, skills.ErrInvalid) {
+		t.Errorf("after and before: %v", err)
+	}
 	if _, err := e.History(ctx, writer(), skills.HistoryFilter{Before: -1}); !errors.Is(err, skills.ErrInvalid) {
 		t.Errorf("negative before: %v", err)
 	}
@@ -553,4 +556,40 @@ func TestStoredFormKeepsCodeAndEscapes(t *testing.T) {
 	if _, _, err := e.ToStoredForTest(t.Context(), writer(), "[[skill:@1]]"); !errors.Is(err, skills.ErrInvalid) {
 		t.Errorf("the stored form written by hand: %v", err)
 	}
+}
+
+// TestHistoryPollsForwardWithoutGaps: 120 events above a seq, polled 50 at a
+// time with after, arrive oldest first with no gap.
+func TestHistoryPollsForwardWithoutGaps(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		must(e.CreateCategory(ctx, w, "git"))
+		start := must(e.History(ctx, w, skills.HistoryFilter{Limit: 1}))[0].Seq
+		for i := range 120 {
+			mk(t, e, fmt.Sprintf("p-%03d", i), "git", "")
+		}
+		var got []string
+		after := start
+		for range 3 {
+			page := must(e.History(ctx, w, skills.HistoryFilter{After: after, Limit: 50}))
+			for i, ev := range page {
+				if i > 0 && ev.Seq <= page[i-1].Seq {
+					t.Fatalf("not ascending: %d after %d", ev.Seq, page[i-1].Seq)
+				}
+				got = append(got, ev.Skill)
+			}
+			if len(page) > 0 {
+				after = page[len(page)-1].Seq
+			}
+		}
+		if len(got) != 120 {
+			t.Fatalf("got %d events, want 120", len(got))
+		}
+		for i, n := range got {
+			if want := fmt.Sprintf("p-%03d", i); n != want {
+				t.Fatalf("event %d is %s, want %s", i, n, want)
+			}
+		}
+	})
 }

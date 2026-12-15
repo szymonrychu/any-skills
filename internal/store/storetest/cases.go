@@ -788,7 +788,7 @@ func eventsFilters(t *testing.T, s *store.Store) {
 		if l, _ := tx.ListEvents(ctx, tenantA, f.Release.ID, 0, 0, 0); len(l) != 1 || l[0].Action != "skill_created" {
 			t.Errorf("by skill: %+v", l)
 		}
-		if l, _ := tx.ListEvents(ctx, tenantA, 0, all[2].Seq, 0, 0); len(l) != 2 || l[0].Seq != all[0].Seq {
+		if l, _ := tx.ListEvents(ctx, tenantA, 0, all[2].Seq, 0, 0); len(l) != 2 || l[0].Seq != all[1].Seq || l[1].Seq != all[0].Seq {
 			t.Errorf("after: %+v", l)
 		}
 		// Newest first: the limit keeps the newest, and before walks back.

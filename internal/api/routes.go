@@ -411,6 +411,7 @@ func (s *Server) routes() {
 		}
 		return orNil(svc.Graph(r.Context(), p, drafts))
 	})
+	// History: newest first; with after (and no before) oldest first, to poll forward without gaps.
 	get("/history", func(p skills.Principal, r *http.Request) (any, error) {
 		f := skills.HistoryFilter{Skill: r.URL.Query().Get("skill")}
 		var err error

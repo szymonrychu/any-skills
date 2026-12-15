@@ -92,7 +92,7 @@ type (
 	}
 	historyIn struct {
 		Skill  string `json:"skill,omitempty"`
-		After  int64  `json:"after,omitempty" jsonschema:"only events after this seq"`
+		After  int64  `json:"after,omitempty" jsonschema:"only events after this seq; with after, oldest first, to poll without gaps"`
 		Before int64  `json:"before,omitempty" jsonschema:"only events before this seq, to page back from the oldest seq of the last page"`
 		Limit  int    `json:"limit,omitempty" jsonschema:"most events, 50 when absent"`
 	}
@@ -252,7 +252,7 @@ func registerGet(s *mcp.Server, t tools) {
 			}
 			return graphOut(g), err
 		})
-	hist := ro("history", "Recent events of the skills, newest first: who did what and when. Pass before (the oldest seq you have) to page back.")
+	hist := ro("history", "Recent events of the skills, newest first: who did what and when. Pass before (the oldest seq you have) to page back; with after the order is oldest first, to poll forward without gaps.")
 	hist.InputSchema = withMaximum(schemaFor[historyIn](), maxHistoryLimit)
 	add(s, t, hist,
 		func(ctx context.Context, p skills.Principal, in historyIn) (historyOut, error) {
