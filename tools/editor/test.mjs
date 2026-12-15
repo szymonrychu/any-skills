@@ -223,7 +223,7 @@ async function runImport(browser) {
   await step(L("import: the skill page links to GitHub at the imported commit"), async () => {
     await page.goto(fakeBase + "/skills/tdd");
     const a = page.locator("p.source a[rel='noopener noreferrer']");
-    assert.equal(await a.getAttribute("href"), "https://github.com/example-org/skills/tree/" + "a".repeat(40) + "/engineering/tdd");
+    assert.equal(await a.getAttribute("href"), "https://github.com/" + "example-org/skills" + "/tree/" + "a".repeat(40) + "/engineering/tdd");
     await shot("skill-source");
     await Promise.all([page.waitForURL(/\/import\?/), page.click("text=Look for another version")]);
     assert.equal(await page.locator("input[name=repo]").inputValue(), "example-org/skills");

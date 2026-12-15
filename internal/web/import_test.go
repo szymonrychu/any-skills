@@ -323,7 +323,7 @@ func TestSourceOnSkillPage(t *testing.T) {
 	s.scanned()
 	u := s.as("w")
 	_, body := u.get("/skills/tdd")
-	link := `href="https://github.com/example-org/skills/tree/` + shaV1 + `/engineering/tdd"`
+	link := `href="https://github.com/` + repoName + `/tree/` + shaV1 + `/engineering/tdd"`
 	wantAll(t, fullMain(body), link, `rel="noopener noreferrer"`, "v1", "aaaaaaa", `href="/import?folder=engineering%2Ftdd&amp;repo=example-org%2Fskills"`)
 	lacks(t, fullMain(body), "changed here")
 	s.publishReal("w", "review") // the published text differs from the import: modified
