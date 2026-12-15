@@ -363,11 +363,14 @@ type UndeleteInput struct {
 	Category string `json:"category"`
 }
 
-// HistoryFilter narrows History.
+// HistoryFilter narrows History. Events come newest first; with After and no
+// Before they come oldest first, the oldest Limit above After, to poll forward
+// without gaps. After and Before together are refused.
 type HistoryFilter struct {
-	Skill string `json:"skill"`
-	After int64  `json:"after"`
-	Limit int    `json:"limit"`
+	Skill  string `json:"skill"`
+	After  int64  `json:"after"`
+	Before int64  `json:"before"` // above 0: only events with a seq below it
+	Limit  int    `json:"limit"`
 }
 
 // Import from GitHub (C12).

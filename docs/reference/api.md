@@ -26,7 +26,7 @@ Reading a draft is always under `/draft`; the plain `GET /skills/{name}` is the 
 | `POST /skills/{name}/cards`, `POST /skills/{name}/cards/tree` | add a card, add a tree (`parent`, `nodes`) | 201 |
 | `GET`, `PATCH`, `DELETE /cards/{id}` | read (`{"card","skill"}`), change, delete (`?rev=`) | 200, 204 |
 | `POST /cards/{id}/move`, `/split`, `/join`, `/explode` | restructure; each takes the card's `rev` | 200 |
-| `GET /graph?drafts=1`, `GET /history?skill=&after=&limit=` | the mention graph, the event log | 200 |
+| `GET /graph?drafts=1`, `GET /history?skill=&after=&before=&limit=` | the mention graph, the event log: newest first, or with `after` oldest first to poll without gaps | 200 |
 | `POST /repos/scan`, `POST /repos/import` | import from GitHub | 200 |
 | `/mcp` | MCP streamable HTTP, same principal | |
 

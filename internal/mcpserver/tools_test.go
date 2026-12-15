@@ -338,13 +338,17 @@ func TestHistoryByAndOrder(t *testing.T) {
 		if f.Limit != 50 {
 			t.Errorf("limit = %d, want 50", f.Limit)
 		}
+		if f.Before != 3 {
+			t.Errorf("before = %d, want 3", f.Before)
+		}
+		// The service lists newest first and the tool keeps that order.
 		return []skills.Event{
-			{Seq: 1, Skill: "a", Action: "created", Actor: "sub-1", ActorName: "alice", Data: json.RawMessage(`{"k":1}`)},
 			{Seq: 2, Skill: "a", Action: "published", Actor: "sub-2", ActorName: "agents", Agent: "implementor"},
+			{Seq: 1, Skill: "a", Action: "created", Actor: "sub-1", ActorName: "alice", Data: json.RawMessage(`{"k":1}`)},
 		}, nil
 	}
 	srv := New(context.Background(), svc, Fixed(skills.Principal{}), quiet, Options{})
-	res := callTool(t, srv, "history", nil)
+	res := callTool(t, srv, "history", map[string]any{"before": 3})
 	ev := res.StructuredContent.(map[string]any)["events"].([]any)
 	first, second := ev[0].(map[string]any), ev[1].(map[string]any)
 	if fmt.Sprint(first["seq"]) != "2" || first["by"] != "agents (implementor)" || first["agent"] != "implementor" || second["by"] != "alice" {

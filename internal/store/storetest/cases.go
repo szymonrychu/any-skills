@@ -104,9 +104,9 @@ func roundTrip(t *testing.T, s *store.Store) {
 		if l, _ := tx.ListSkills(ctx, tenantA, store.SkillFilter{PublishedOnly: true}); len(l) != 2 {
 			t.Errorf("published filter: %+v", l)
 		}
-		evs, err := tx.ListEvents(ctx, tenantA, 0, 0, 0)
-		if err != nil || len(evs) != 3 || evs[0].Skill != "release" || string(evs[0].Data) != `{"name":"release"}` || evs[1].Skill != "" || string(evs[1].Data) != "{}" ||
-			evs[1].Agent != "implementor" || evs[2].Skill != "gone" || evs[0].At.IsZero() || evs[1].Seq <= evs[0].Seq {
+		evs, err := tx.ListEvents(ctx, tenantA, 0, 0, 0, 0)
+		if err != nil || len(evs) != 3 || evs[2].Skill != "release" || string(evs[2].Data) != `{"name":"release"}` || evs[1].Skill != "" || string(evs[1].Data) != "{}" ||
+			evs[1].Agent != "implementor" || evs[0].Skill != "gone" || evs[2].At.IsZero() || evs[1].Seq >= evs[0].Seq {
 			t.Errorf("events: %+v %v", evs, err)
 		}
 		return nil
@@ -207,10 +207,10 @@ func tenantIsolation(t *testing.T, s *store.Store) {
 		if n, e, _ := tx.GraphRows(ctx, tenantB, true); len(n) != 0 || len(e) != 0 {
 			t.Errorf("GraphRows: %v %v", n, e)
 		}
-		if l, _ := tx.ListEvents(ctx, tenantB, 0, 0, 0); len(l) != 0 {
+		if l, _ := tx.ListEvents(ctx, tenantB, 0, 0, 0, 0); len(l) != 0 {
 			t.Errorf("ListEvents: %v", l)
 		}
-		if l, _ := tx.ListEvents(ctx, tenantB, f.Release.ID, 0, 0); len(l) != 0 {
+		if l, _ := tx.ListEvents(ctx, tenantB, f.Release.ID, 0, 0, 0); len(l) != 0 {
 			t.Errorf("ListEvents of skill: %v", l)
 		}
 		return nil
@@ -781,18 +781,25 @@ func eventsFilters(t *testing.T, s *store.Store) {
 	f := Fill(t, s, tenantA)
 	Fill(t, s, tenantB)
 	read(t, s, func(ctx context.Context, tx *store.Tx) error {
-		all, _ := tx.ListEvents(ctx, tenantA, 0, 0, 0)
+		all, _ := tx.ListEvents(ctx, tenantA, 0, 0, 0, 0)
 		if len(all) != 3 {
 			t.Fatalf("events %d", len(all))
 		}
-		if l, _ := tx.ListEvents(ctx, tenantA, f.Release.ID, 0, 0); len(l) != 1 || l[0].Action != "skill_created" {
+		if l, _ := tx.ListEvents(ctx, tenantA, f.Release.ID, 0, 0, 0); len(l) != 1 || l[0].Action != "skill_created" {
 			t.Errorf("by skill: %+v", l)
 		}
-		if l, _ := tx.ListEvents(ctx, tenantA, 0, all[0].Seq, 0); len(l) != 2 || l[0].Seq != all[1].Seq {
+		if l, _ := tx.ListEvents(ctx, tenantA, 0, all[2].Seq, 0, 0); len(l) != 2 || l[0].Seq != all[1].Seq || l[1].Seq != all[0].Seq {
 			t.Errorf("after: %+v", l)
 		}
-		if l, _ := tx.ListEvents(ctx, tenantA, 0, 0, 2); len(l) != 2 {
+		// Newest first: the limit keeps the newest, and before walks back.
+		if l, _ := tx.ListEvents(ctx, tenantA, 0, 0, 0, 2); len(l) != 2 || l[0].Seq != all[0].Seq || l[1].Seq != all[1].Seq {
 			t.Errorf("limit: %+v", l)
+		}
+		if l, _ := tx.ListEvents(ctx, tenantA, 0, 0, all[1].Seq, 5); len(l) != 1 || l[0].Seq != all[2].Seq {
+			t.Errorf("before: %+v", l)
+		}
+		if l, _ := tx.ListPublishedEvents(ctx, tenantA, 0, all[0].Seq, 1); len(l) != 1 || l[0].Seq >= all[0].Seq {
+			t.Errorf("published before: %+v", l)
 		}
 		return nil
 	})

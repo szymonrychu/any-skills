@@ -31,29 +31,39 @@ func (tx *Tx) InsertEvent(ctx context.Context, t skills.TenantID, e NewEvent) (i
 	return seq, err
 }
 
-// ListEvents returns the tenant's events in ascending seq, those after seq
-// after, about one skill (0: any) and at most limit (0: all). The skill is named
-// as it is now, deleted ones too.
-func (tx *Tx) ListEvents(ctx context.Context, t skills.TenantID, skill skills.SkillID, after int64, limit int) ([]skills.Event, error) {
+// eventOrder is the order of a list of events: oldest first when polling
+// forward (after without before), so a limit cuts the newest and never the
+// middle; otherwise newest first.
+func eventOrder(after, before int64) string {
+	if after > 0 && before == 0 {
+		return "ASC"
+	}
+	return "DESC"
+}
+
+// ListEvents returns the tenant's events newest first (oldest first with after and no before), those with seq above
+// after and, when before is above 0, below before, about one skill (0: any) and
+// at most limit (0: all). The skill is named as it is now, deleted ones too.
+func (tx *Tx) ListEvents(ctx context.Context, t skills.TenantID, skill skills.SkillID, after, before int64, limit int) ([]skills.Event, error) {
 	q := `SELECT e.seq, COALESCE(s.name, ''), e.action, e.actor, e.actor_name, e.agent, e.created_at, e.data FROM events e
 		LEFT JOIN skills s ON s.tenant_id = e.tenant_id AND s.id = e.skill_id
-		WHERE e.tenant_id = ? AND e.seq > ? AND (? = 0 OR e.skill_id = ?) ORDER BY e.seq`
-	args := []any{t, after, skill, skill}
+		WHERE e.tenant_id = ? AND e.seq > ? AND (? = 0 OR e.seq < ?) AND (? = 0 OR e.skill_id = ?) ORDER BY e.seq ` + eventOrder(after, before)
+	args := []any{t, after, before, before, skill, skill}
 	if limit > 0 {
 		q, args = q+` LIMIT ?`, append(args, limit)
 	}
 	return collect(ctx, tx, scanEvent, q, args...)
 }
 
-// ListPublishedEvents returns the tenant's events after seq in ascending order,
-// at most limit (0: all): those about no skill and those about a live skill
+// ListPublishedEvents returns the tenant's events newest first, with seq above
+// after and, when before is above 0, below before, at most limit (0: all): those about no skill and those about a live skill
 // that has a published version, matched by skill id (a deleted skill that
 // shared a name is not).
-func (tx *Tx) ListPublishedEvents(ctx context.Context, t skills.TenantID, after int64, limit int) ([]skills.Event, error) {
+func (tx *Tx) ListPublishedEvents(ctx context.Context, t skills.TenantID, after, before int64, limit int) ([]skills.Event, error) {
 	q := `SELECT e.seq, COALESCE(s.name, ''), e.action, e.actor, e.actor_name, e.agent, e.created_at, e.data FROM events e
 		LEFT JOIN skills s ON s.tenant_id = e.tenant_id AND s.id = e.skill_id
-		WHERE e.tenant_id = ? AND e.seq > ? AND (e.skill_id IS NULL OR (s.deleted_at IS NULL AND s.published_version IS NOT NULL)) ORDER BY e.seq`
-	args := []any{t, after}
+		WHERE e.tenant_id = ? AND e.seq > ? AND (? = 0 OR e.seq < ?) AND (e.skill_id IS NULL OR (s.deleted_at IS NULL AND s.published_version IS NOT NULL)) ORDER BY e.seq ` + eventOrder(after, before)
+	args := []any{t, after, before, before}
 	if limit > 0 {
 		q, args = q+` LIMIT ?`, append(args, limit)
 	}

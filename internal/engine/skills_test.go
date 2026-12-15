@@ -351,15 +351,30 @@ func TestHistoryAndEvents(t *testing.T) {
 			t.Errorf("%s by %q %q %q", ev.Action, ev.Actor, ev.ActorName, ev.Agent)
 		}
 	}
-	want := "category_created,skill_created,skill_renamed,skill_deleted"
+	want := "skill_deleted,skill_renamed,skill_created,category_created" // newest first
 	if strings.Join(actions, ",") != want {
 		t.Errorf("actions = %v, want %s", actions, want)
 	}
 	var data struct{ Name, Category string }
 	last := must(e.History(ctx, writer(), skills.HistoryFilter{}))
-	ok(t, json.Unmarshal(last[len(last)-1].Data, &data))
+	ok(t, json.Unmarshal(last[0].Data, &data))
 	if data.Name != "b" || data.Category != "git" {
 		t.Errorf("skill_deleted data = %+v", data)
+	}
+	// Before pages back without gaps or repeats, After keeps the newer ones.
+	if p := must(e.History(ctx, writer(), skills.HistoryFilter{Limit: 2})); len(p) != 2 || p[0].Seq != last[0].Seq {
+		t.Errorf("first page = %+v", p)
+	} else if q := must(e.History(ctx, writer(), skills.HistoryFilter{Limit: 2, Before: p[1].Seq})); len(q) != 2 || q[0].Seq != last[2].Seq || q[1].Seq != last[3].Seq {
+		t.Errorf("page before = %+v", q)
+	}
+	if n := must(e.History(ctx, writer(), skills.HistoryFilter{After: last[2].Seq})); len(n) != 2 {
+		t.Errorf("after = %+v", n)
+	}
+	if _, err := e.History(ctx, writer(), skills.HistoryFilter{After: 1, Before: 5}); !errors.Is(err, skills.ErrInvalid) {
+		t.Errorf("after and before: %v", err)
+	}
+	if _, err := e.History(ctx, writer(), skills.HistoryFilter{Before: -1}); !errors.Is(err, skills.ErrInvalid) {
+		t.Errorf("negative before: %v", err)
 	}
 	if _, err := e.History(ctx, writer(), skills.HistoryFilter{Skill: "nobody"}); !errors.Is(err, skills.ErrNotFound) {
 		t.Errorf("history of an unknown skill: %v", err)
@@ -540,4 +555,40 @@ func TestStoredFormKeepsCodeAndEscapes(t *testing.T) {
 	if _, _, err := e.ToStoredForTest(t.Context(), writer(), "[[skill:@1]]"); !errors.Is(err, skills.ErrInvalid) {
 		t.Errorf("the stored form written by hand: %v", err)
 	}
+}
+
+// TestHistoryPollsForwardWithoutGaps: 120 events above a seq, polled 50 at a
+// time with after, arrive oldest first with no gap.
+func TestHistoryPollsForwardWithoutGaps(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		must(e.CreateCategory(ctx, w, "git"))
+		start := must(e.History(ctx, w, skills.HistoryFilter{Limit: 1}))[0].Seq
+		for i := range 120 {
+			mk(t, e, fmt.Sprintf("p-%03d", i), "git", "")
+		}
+		var got []string
+		after := start
+		for range 3 {
+			page := must(e.History(ctx, w, skills.HistoryFilter{After: after, Limit: 50}))
+			for i, ev := range page {
+				if i > 0 && ev.Seq <= page[i-1].Seq {
+					t.Fatalf("not ascending: %d after %d", ev.Seq, page[i-1].Seq)
+				}
+				got = append(got, ev.Skill)
+			}
+			if len(page) > 0 {
+				after = page[len(page)-1].Seq
+			}
+		}
+		if len(got) != 120 {
+			t.Fatalf("got %d events, want 120", len(got))
+		}
+		for i, n := range got {
+			if want := fmt.Sprintf("p-%03d", i); n != want {
+				t.Fatalf("event %d is %s, want %s", i, n, want)
+			}
+		}
+	})
 }

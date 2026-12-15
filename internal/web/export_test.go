@@ -16,3 +16,9 @@ func NewWithPostPage(o Options) http.Handler {
 		})
 	})
 }
+
+// PostRoutes lists the POST patterns New registers.
+func PostRoutes(o Options) []string {
+	_, posts := assemble(o, areas...)
+	return posts
+}

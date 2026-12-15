@@ -46,14 +46,18 @@ func (e *Engine) Graph(ctx context.Context, p skills.Principal, drafts bool) (ou
 	return out, err
 }
 
-// History implements skills.Service. A filter without a limit gets 100 events
-// and no call returns more than 500. A reader sees the events of published
+// History implements skills.Service. Events come newest first: After keeps
+// those above a seq, Before those below one. A filter without a limit gets 100
+// events and no call returns more than 500. A reader sees the events of published
 // skills and those about no skill (categories) only, and a skill that is not
 // published is an unknown skill to it.
 func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.HistoryFilter) (out []skills.Event, err error) {
 	err = e.read(ctx, p, skills.RoleRead, func(tx *store.Tx) error {
 		if err := f.Validate(); err != nil {
 			return err
+		}
+		if f.After > 0 && f.Before > 0 {
+			return invalidf("give after or before, not both")
 		}
 		limit := f.Limit
 		if limit == 0 {
@@ -71,14 +75,14 @@ func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.Histo
 		}
 		out = []skills.Event{}
 		if !published {
-			out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, limit)
+			out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, f.Before, limit)
 			if out == nil {
 				out = []skills.Event{}
 			}
 			return err
 		}
 		if id != 0 {
-			out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, limit)
+			out, err = tx.ListEvents(ctx, p.TenantID, id, f.After, f.Before, limit)
 			if out == nil {
 				out = []skills.Event{}
 			}
@@ -86,7 +90,7 @@ func (e *Engine) History(ctx context.Context, p skills.Principal, f skills.Histo
 		}
 		// One query: the events about no skill, and those of live published
 		// skills matched by id (a name can be shared with a deleted skill).
-		out, err = tx.ListPublishedEvents(ctx, p.TenantID, f.After, limit)
+		out, err = tx.ListPublishedEvents(ctx, p.TenantID, f.After, f.Before, limit)
 		if out == nil {
 			out = []skills.Event{}
 		}

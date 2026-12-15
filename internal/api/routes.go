@@ -411,6 +411,7 @@ func (s *Server) routes() {
 		}
 		return orNil(svc.Graph(r.Context(), p, drafts))
 	})
+	// History: newest first; with after (and no before) oldest first, to poll forward without gaps.
 	get("/history", func(p skills.Principal, r *http.Request) (any, error) {
 		f := skills.HistoryFilter{Skill: r.URL.Query().Get("skill")}
 		var err error
@@ -422,6 +423,11 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		f.After = int64(after)
+		before, err := intQuery(r, "before")
+		if err != nil {
+			return nil, err
+		}
+		f.Before = int64(before)
 		if err := f.Validate(); err != nil {
 			return nil, err
 		}
