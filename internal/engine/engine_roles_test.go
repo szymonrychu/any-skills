@@ -20,7 +20,7 @@ import (
 
 // TestRolesPerMethod: every method of this task with the lowest role it needs.
 // One role below is refused before the input is looked at (the input here is
-// invalid on purpose). Tasks 9, 10 and 19 add their methods.
+// invalid on purpose). Tasks 9 and 19 add their methods.
 func TestRolesPerMethod(t *testing.T) {
 	defer guard(t)
 	e := newEngine(t)
@@ -56,19 +56,38 @@ func TestRolesPerMethod(t *testing.T) {
 		},
 		"DeletedSkills": func(p skills.Principal) error { _, err := e.DeletedSkills(ctx, p); return err },
 		"UndeleteSkill": func(p skills.Principal) error { _, err := e.UndeleteSkill(ctx, p, 1, one); return err },
+		"GetSkill":      func(p skills.Principal) error { _, err := e.GetSkill(ctx, p, bad, -1); return err },
+		"GetFile":       func(p skills.Principal) error { _, err := e.GetFile(ctx, p, bad, "x", -1); return err },
+		"Versions":      func(p skills.Principal) error { _, err := e.Versions(ctx, p, bad); return err },
+		"DraftFile":     func(p skills.Principal) error { _, err := e.DraftFile(ctx, p, bad, "x"); return err },
+		"PutFile": func(p skills.Principal) error {
+			_, err := e.PutFile(ctx, p, bad, skills.FileInput{Path: "SKILL.md"})
+			return err
+		},
+		"DeleteFile": func(p skills.Principal) error { _, err := e.DeleteFile(ctx, p, bad, "x", 0); return err },
+		"Changes":    func(p skills.Principal) error { _, err := e.Changes(ctx, p, bad); return err },
+		"Publish":    func(p skills.Principal) error { _, err := e.Publish(ctx, p, bad, skills.PublishInput{}); return err },
+		"Restore":    func(p skills.Principal) error { _, err := e.Restore(ctx, p, bad, 0, 0); return err },
+		"PutSkill": func(p skills.Principal) error {
+			_, err := e.PutSkill(ctx, p, skills.PutInput{SkillInput: skills.SkillInput{Name: bad}})
+			return err
+		},
 	}
 	lowest := map[string]skills.Role{
 		"Categories": skills.RoleRead, "Skills": skills.RoleRead, "SearchSkills": skills.RoleRead, "Graph": skills.RoleRead, "History": skills.RoleRead,
 		"CreateCategory": skills.RoleWrite, "UpdateCategory": skills.RoleWrite, "DeleteCategory": skills.RoleWrite, "CreateSkill": skills.RoleWrite,
 		"UpdateSkill": skills.RoleWrite, "DeleteSkill": skills.RoleWrite, "GetDraft": skills.RoleWrite, "GraphDrafts": skills.RoleWrite, "SkillsDrafts": skills.RoleWrite,
 		"DeletedSkills": skills.RoleAdmin, "UndeleteSkill": skills.RoleAdmin,
+		"GetSkill": skills.RoleRead, "GetFile": skills.RoleRead, "Versions": skills.RoleRead,
+		"DraftFile": skills.RoleWrite, "PutFile": skills.RoleWrite, "DeleteFile": skills.RoleWrite, "Changes": skills.RoleWrite,
+		"Publish": skills.RoleWrite, "Restore": skills.RoleWrite, "PutSkill": skills.RoleWrite,
 	}
 	below := map[skills.Role]skills.Principal{skills.RoleRead: who(tenantA, "x"), skills.RoleWrite: reader(), skills.RoleAdmin: writer()}
 	for name, call := range calls {
 		role := lowest[name]
 		err := call(below[role])
 		switch {
-		case role == skills.RoleWrite && name != "GetDraft" && name != "GraphDrafts" && name != "SkillsDrafts":
+		case role == skills.RoleWrite && name != "GetDraft" && name != "GraphDrafts" && name != "SkillsDrafts" && name != "DraftFile" && name != "Changes":
 			wantText(t, err, skills.ErrForbidden, "this login may read skills, not change them")
 		case name == "DeletedSkills":
 			wantText(t, err, skills.ErrForbidden, "only an admin can see deleted skills")

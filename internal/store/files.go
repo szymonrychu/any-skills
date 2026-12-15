@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -82,4 +84,42 @@ func (tx *Tx) DropUnusedBlobs(ctx context.Context, t skills.TenantID) (int64, er
 	return tx.exec(ctx, `DELETE FROM blobs WHERE tenant_id = ?
 		AND NOT EXISTS (SELECT 1 FROM draft_files f WHERE f.tenant_id = blobs.tenant_id AND f.sha256 = blobs.sha256)
 		AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.tenant_id = blobs.tenant_id AND f.sha256 = blobs.sha256)`, t)
+}
+
+// LockBlob takes a share lock on the blob row (Postgres) so that no
+// DropBlobIfUnused of another transaction can delete it before this transaction
+// ends, and says whether the blob is there. A caller that gets false stores the
+// blob again and asks again.
+func (tx *Tx) LockBlob(ctx context.Context, t skills.TenantID, sha string) (bool, error) {
+	q := `SELECT 1 FROM blobs WHERE tenant_id = ? AND sha256 = ?`
+	if tx.pg {
+		q += ` FOR SHARE`
+	}
+	var one int
+	err := tx.row(ctx, q, t, sha).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// DropBlobIfUnused removes the blob when no draft file and no version file holds
+// it. It waits for the transactions that hold or take the row first (Postgres:
+// FOR UPDATE), and looks for users in a later statement, so a file another
+// transaction has just stored is seen.
+func (tx *Tx) DropBlobIfUnused(ctx context.Context, t skills.TenantID, sha string) error {
+	if tx.pg {
+		var one int
+		err := tx.row(ctx, `SELECT 1 FROM blobs WHERE tenant_id = ? AND sha256 = ? FOR UPDATE`, t, sha).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := tx.exec(ctx, `DELETE FROM blobs WHERE tenant_id = ? AND sha256 = ?
+		AND NOT EXISTS (SELECT 1 FROM draft_files f WHERE f.tenant_id = blobs.tenant_id AND f.sha256 = blobs.sha256)
+		AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.tenant_id = blobs.tenant_id AND f.sha256 = blobs.sha256)`, t, sha)
+	return err
 }
