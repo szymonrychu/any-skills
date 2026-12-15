@@ -21,6 +21,10 @@ import (
 type Error struct {
 	Msg  string
 	Kind error
+
+	// cut marks a complaint about the archive that a stream cut short also
+	// causes; when the download ran out of time it is a timeout instead.
+	cut bool
 }
 
 func (e *Error) Error() string { return e.Msg }
@@ -29,6 +33,11 @@ func (e *Error) Error() string { return e.Msg }
 func (e *Error) Unwrap() error { return e.Kind }
 
 func invalid(msg string) error { return &Error{Msg: msg, Kind: skills.ErrInvalid} }
+
+// cutInvalid is invalid for a complaint that a cut stream explains.
+func cutInvalid(msg string) error {
+	return &Error{Msg: msg, Kind: skills.ErrInvalid, cut: true}
+}
 
 var (
 	ownerRE   = regexp.MustCompile(`^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$`)

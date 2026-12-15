@@ -160,7 +160,7 @@ func readArchive(body io.Reader, sha, folder string, only []string, lim limits) 
 		case rec.err != nil:
 			return rec.err
 		}
-		return invalid("the archive could not be read: it is not a valid tar.gz")
+		return cutInvalid("the archive could not be read: it is not a valid tar.gz")
 	}
 	zr, err := gzip.NewReader(comp)
 	if err != nil {
@@ -189,7 +189,7 @@ func readArchive(body io.Reader, sha, folder string, only []string, lim limits) 
 		}
 	}
 	if !c.matched {
-		return Tree{}, c.mismatch()
+		return Tree{}, cutInvalid("the downloaded archive is not the one of commit " + c.sha)
 	}
 	return c.tree(), nil
 }
