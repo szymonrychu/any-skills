@@ -105,7 +105,7 @@ func roundTrip(t *testing.T, s *store.Store) {
 			t.Errorf("published filter: %+v", l)
 		}
 		evs, err := tx.ListEvents(ctx, tenantA, 0, 0, 0)
-		if err != nil || len(evs) != 3 || evs[0].Skill != "release" || string(evs[0].Data) != `{"name":"release"}` || evs[1].Skill != "" || evs[1].Data == nil ||
+		if err != nil || len(evs) != 3 || evs[0].Skill != "release" || string(evs[0].Data) != `{"name":"release"}` || evs[1].Skill != "" || string(evs[1].Data) != "{}" ||
 			evs[1].Agent != "implementor" || evs[2].Skill != "gone" || evs[0].At.IsZero() || evs[1].Seq <= evs[0].Seq {
 			t.Errorf("events: %+v %v", evs, err)
 		}
@@ -468,7 +468,7 @@ func softDeleteKeepsContent(t *testing.T, s *store.Store) {
 		if d := dl[0]; d.ID != g.ID || d.Name != "doomed" || d.Category != "git" || d.Version != 1 || d.By != "Alice" || d.Agent != "" || d.DeletedAt.IsZero() {
 			t.Errorf("doomed: %+v", d)
 		}
-		if d := dl[1]; d.ID != f.Gone.ID || d.Name != "gone" || d.Category != "git" || d.Version != 0 || d.By != "kagent-agents" || d.Agent != "implementor" {
+		if d := dl[1]; d.ID != f.Gone.ID || d.Name != "gone" || d.Category != "git" || d.Version != 0 || d.By != "agents" || d.Agent != "implementor" {
 			t.Errorf("gone: %+v", d)
 		}
 		names, err := tx.NamesOf(ctx, tenantA, []skills.SkillID{f.Gone.ID, f.Release.ID, 9999})

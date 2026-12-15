@@ -76,7 +76,7 @@ func Fill(t *testing.T, s *store.Store, tenant skills.TenantID) Filled {
 			return err
 		}
 		if err := tx.InsertVersion(ctx, tenant, store.Version{Skill: f.Tdd.ID, Version: 1, Name: "tdd", Category: "ops", Description: "d", ManualOnly: true,
-			Actor: "agent-1", ActorName: "kagent-agents", Agent: "implementor", Note: "first"}, nil); err != nil {
+			Actor: "agent-1", ActorName: "agents", Agent: "implementor", Note: "first"}, nil); err != nil {
 			return err
 		}
 		if err := tx.SetPublishedMentions(ctx, tenant, f.Release.ID, []skills.SkillID{f.Tdd.ID}); err != nil {
@@ -92,8 +92,8 @@ func Fill(t *testing.T, s *store.Store, tenant skills.TenantID) Filled {
 		}
 		for _, e := range []store.NewEvent{
 			{Skill: f.Release.ID, Action: "skill_created", Actor: "alice", Data: []byte(`{"name":"release"}`)},
-			{Action: "category_created", Actor: "agent-1", ActorName: "kagent-agents", Agent: "implementor"},
-			{Skill: f.Gone.ID, Action: "skill_deleted", Actor: "agent-1", ActorName: "kagent-agents", Agent: "implementor", Data: []byte(`{"name":"gone","category":"git"}`)},
+			{Action: "category_created", Actor: "agent-1", ActorName: "agents", Agent: "implementor"},
+			{Skill: f.Gone.ID, Action: "skill_deleted", Actor: "agent-1", ActorName: "agents", Agent: "implementor", Data: []byte(`{"name":"gone","category":"git"}`)},
 		} {
 			if _, err := tx.InsertEvent(ctx, tenant, e); err != nil {
 				return err
