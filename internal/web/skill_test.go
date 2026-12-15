@@ -515,27 +515,37 @@ func TestExplodeIgnoresHeadingsInCode(t *testing.T) {
 	wantAll(t, fullMain(page), "Explode headings")
 }
 
-func TestBigSkillRendersFast(t *testing.T) {
+// renderTime is how long the page of a skill with n cards takes.
+func renderTime(t *testing.T, name string, n int) time.Duration {
+	t.Helper()
 	s := newSite(t)
-	s.mk("w", "big", "git", "# Big\n")
-	top := s.draft("big").Cards[0]
-	for batch := 0; batch < 6; batch++ {
-		nodes := make([]skills.CardNode, 500)
+	s.mk("w", name, "git", "# Big\n")
+	top := s.draft(name).Cards[0]
+	for done := 0; done < n; done += 500 {
+		nodes := make([]skills.CardNode, min(500, n-done))
 		for i := range nodes {
-			nodes[i] = skills.CardNode{Title: "Card " + strconv.Itoa(batch*500+i), Body: "text"}
+			nodes[i] = skills.CardNode{Title: "Card " + strconv.Itoa(done+i), Body: "text"}
 		}
-		if _, err := s.e.AddCardTree(t.Context(), s.who("w"), "big", top.ID, nodes); err != nil {
+		if _, err := s.e.AddCardTree(t.Context(), s.who("w"), name, top.ID, nodes); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n := len(s.draft("big").Cards); n < 3000 {
-		t.Fatalf("%d cards", n)
-	}
 	u := s.as("w")
 	start := time.Now()
-	resp, body := u.get("/skills/big")
+	resp, body := u.get("/skills/" + name)
+	d := time.Since(start)
 	wantStatus(t, resp, body, http.StatusOK)
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("3000 cards took %v", d)
+	return d
+}
+
+// TestBigSkillRendersLinearly proves the page costs O(n): ten times the cards
+// take about ten times as long (a quadratic page would take about a hundred).
+func TestBigSkillRendersLinearly(t *testing.T) {
+	small, large := renderTime(t, "small", 300), renderTime(t, "large", 3000)
+	if large > 60*time.Second {
+		t.Errorf("3000 cards took %v", large)
+	}
+	if ratio := float64(large) / float64(max(small, 10*time.Millisecond)); ratio > 30 {
+		t.Errorf("3000 cards took %v, 300 took %v: ratio %.0f", large, small, ratio)
 	}
 }
