@@ -70,6 +70,9 @@ func TestDeviceLoginCachesToken(t *testing.T) {
 	if e.AccessToken == "" || !strings.Contains(out.String(), "ABCD-EFGH") {
 		t.Fatalf("entry %+v output %q", e, out.String())
 	}
+	if iss.BadChallenge() {
+		t.Fatal("device token request carried a verifier that does not match the challenge")
+	}
 }
 
 func TestExpiredTokenRefreshes(t *testing.T) {
