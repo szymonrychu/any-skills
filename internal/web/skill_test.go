@@ -317,6 +317,9 @@ func TestRenderedReferenceIsALink(t *testing.T) {
 	s.mk("w", "ref", "git", "# Ref <img src=x>\n\nSee [[skill:other]] and `[[skill:other]]` and <b>raw</b> and <script>alert(1)</script>.\n\n```\n[[skill:other]]\n```\n")
 	_, page := s.as("w").get("/skills/ref")
 	main := fullMain(page)
+	if i := strings.Index(main, `<aside`); i >= 0 { // the side panel lists mentions as links too
+		main = main[:i]
+	}
 	if n := strings.Count(main, `href="/skills/other"`); n != 1 {
 		t.Errorf("%d links to other, want 1:\n%s", n, main)
 	}

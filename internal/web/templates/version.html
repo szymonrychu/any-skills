@@ -1,0 +1,9 @@
+{{template "head" .}}
+<div class="crumbs"><a href="/">Skills</a> / <a href="{{.SkillHref}}">{{.Name}}</a> / <a href="{{.SkillHref}}/versions">versions</a></div>
+<h1>{{.Name}} version {{.N}}</h1>
+<p class="bar"><a class="btn" href="{{.SkillHref}}/SKILL.md?version={{.N}}">Download SKILL.md</a>
+{{if .Write}}<form method="post" action="{{.SkillHref}}/restore" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="draft_rev" value="{{.DraftRev}}"><input type="hidden" name="version" value="{{.N}}"><button type="submit">Restore as the draft</button></form>{{end}}</p>
+<p>{{.Doc.Description}}</p>
+{{if .Doc.Files}}<section class="panel"><h2>Files</h2><ul>{{range .Doc.Files}}<li><a href="{{$.SkillHref}}/files/{{.Path}}?version={{$.N}}">{{.Path}}</a> <span class="muted">{{.Size}} bytes</span></li>{{end}}</ul></section>{{end}}
+<div id="outline" class="outline">{{range .Cards}}<article class="ol-card lvl-{{.Depth}}"><h2 class="ct">{{.Title}}</h2><div class="ol-body">{{.BodyHTML}}</div></article>{{end}}</div>
+{{template "foot" .}}

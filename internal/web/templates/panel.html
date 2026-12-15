@@ -1,1 +1,73 @@
-{{define "panel"}}{{end}}
+{{define "panel"}}<aside class="side-panel" aria-label="Skill panel">
+{{if .Write}}{{$d := .Draft}}
+<section class="panel">
+<h2>Settings</h2>
+<form method="post" action="/skills/{{.Skill.Name}}/settings" id="form-settings" class="stack">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev" value="{{.Set.Rev}}">
+<label>Name <input type="text" name="name" value="{{.Set.Name}}" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+<label>Category <select name="category">{{$cur := .Set.Category}}{{range .Categories}}<option value="{{.Name}}"{{if eq .Name $cur}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Description <textarea name="description" rows="3" maxlength="1024" required>{{.Set.Description}}</textarea></label>
+<label>Trigger line <input type="text" name="trigger" value="{{.Set.Trigger}}" maxlength="120"></label>
+<button type="submit">Save settings</button>
+</form>
+</section>
+<section class="panel">
+<h2>Publish</h2>
+<p>{{if .Skill.Version}}Published version {{.Skill.Version}}{{if .Skill.Changed}}, the draft has changes{{end}}.{{else}}Not published yet.{{end}}</p>
+<p class="bar"><a class="btn primary" href="{{.SkillHref}}/changes">Review changes and publish</a> <a class="btn" href="{{.SkillHref}}/versions">Versions</a> <a class="btn" href="/history?skill={{.Skill.Name}}">History</a></p>
+</section>
+<section class="panel">
+<h2>Mentions</h2>
+{{if $d.Mentions}}<ul>{{range $d.Mentions}}<li><a href="/skills/{{.}}">{{.}}</a></li>{{end}}</ul>{{else}}<p class="muted">Mentions no skill.</p>{{end}}
+<h2>Mentioned by</h2>
+{{if $d.MentionedBy}}<ul>{{range $d.MentionedBy}}<li><a href="/skills/{{.Skill}}">{{.Skill}}</a> - {{if .Version}}published version {{.Version}}{{else}}card {{.CardTitle}}{{end}}</li>{{end}}</ul>{{else}}<p class="muted">Mentioned by no skill.</p>{{end}}
+</section>
+<section class="panel">
+<h2>Files</h2>
+{{if $d.Files}}<table>
+<tr><th>Path</th><th>Size</th><th></th></tr>
+{{range $d.Files}}<tr><td><a href="{{$.SkillHref}}/files/{{.Path}}">{{.Path}}</a>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</td><td>{{.Size}} bytes</td><td>
+<form method="post" action="{{$.SkillHref}}/files" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}">{{if not .Executable}}<input type="hidden" name="executable" value="1"><button type="submit">Make executable</button>{{else}}<button type="submit">Make not executable</button>{{end}}</form>
+<form method="post" action="{{$.SkillHref}}/files/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="danger">Delete</button></form></td></tr>{{end}}
+</table>{{else}}<p class="muted">No supporting files.</p>{{end}}
+<form method="post" action="{{.SkillHref}}/files" enctype="multipart/form-data" class="stack" id="form-upload">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="draft_rev" value="{{.DraftRev}}">
+<label>File <input type="file" name="file" required></label>
+<label>Path in the skill (empty: the file's name; an existing path is replaced) <input type="text" name="path" maxlength="512"></label>
+<label><input type="checkbox" name="executable" value="1"> Executable</label>
+<button type="submit">Upload</button>
+</form>
+</section>
+<section class="panel">
+<h2>Replace the draft</h2>
+<form method="post" action="{{.SkillHref}}/import" enctype="multipart/form-data" class="stack" id="form-import">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="draft_rev" value="{{.DraftRev}}">
+<label>Markdown file <input type="file" name="file" accept=".md,.markdown" required></label>
+<button type="submit">Import into the draft</button>
+</form>
+</section>
+<section class="panel">
+<h2>Download</h2>
+<p><a class="btn" href="{{.SkillHref}}/SKILL.md">SKILL.md (published)</a></p>
+</section>
+<section class="panel">
+<h2>Delete</h2>
+<details class="ol-del"><summary>Delete this skill</summary>
+<form method="post" action="{{.SkillHref}}/delete" id="form-delete-skill"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev" value="{{.Set.Rev}}"><button type="submit" class="danger">Delete {{.Skill.Name}}</button></form></details>
+</section>
+{{else}}{{$doc := .Doc}}
+<section class="panel">
+<h2>Mentions</h2>
+{{if $doc.Mentions}}<ul>{{range $doc.Mentions}}<li><a href="/skills/{{.}}">{{.}}</a></li>{{end}}</ul>{{else}}<p class="muted">Mentions no skill.</p>{{end}}
+</section>
+<section class="panel">
+<h2>Files</h2>
+{{if $doc.Files}}<ul>{{range $doc.Files}}<li><a href="{{$.SkillHref}}/files/{{.Path}}">{{.Path}}</a> <span class="muted">{{.Size}} bytes</span>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">No supporting files.</p>{{end}}
+</section>
+<section class="panel">
+<h2>Version</h2>
+<p>Version {{$doc.Version}}. <a href="{{.SkillHref}}/versions">Versions</a></p>
+<p><a class="btn" href="{{.SkillHref}}/SKILL.md">Download SKILL.md</a></p>
+</section>
+{{end}}
+</aside>{{end}}

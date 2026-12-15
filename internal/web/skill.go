@@ -33,6 +33,7 @@ type pageOpts struct {
 	open  skills.CardID
 	edit  bool
 	mine  *mine
+	set   *settingsForm // the settings a refused form typed
 }
 
 // cardView is one card of the page.
@@ -148,7 +149,7 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 			return err
 		}
 		sum, cards = d.SkillSummary, draftCards(d, o)
-		data["DraftRev"] = d.DraftRev
+		data["DraftRev"], data["Draft"] = d.DraftRev, d
 	} else {
 		doc, err := h.o.Service.GetSkill(ctx, p, o.name, 0)
 		if err != nil {
@@ -162,6 +163,9 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 	data["Selected"] = o.open
 	data["CategoryHref"] = categoryURL(sum.Category)
 	data["SkillHref"] = skillURL(sum.Name)
+	if err := h.panelData(ctx, p, c, data, o); err != nil {
+		return err
+	}
 	h.render(w, r, o.code, "skill.html", data)
 	return nil
 }
