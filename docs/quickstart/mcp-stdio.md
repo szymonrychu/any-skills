@@ -1,8 +1,8 @@
 # Quickstart: MCP over stdio
 
-`any-skills mcp` serves MCP on stdin and stdout for a local MCP client. It starts with no tools. Stdout carries only protocol frames; logs go to stderr.
+`any-skills mcp` serves MCP on stdin and stdout for a local MCP client. It serves the getting tools and, for a writer, the editing tools. Stdout carries only protocol frames; logs go to stderr.
 
-Speak the protocol by hand: initialize, then list the tools. The server answers every request it read before stdin closes, then exits.
+Speak the protocol by hand: initialize, list the tools, then list the skills (the local user is admin, so all 29 tools are there). The server answers every request it read before stdin closes, then exits.
 
 ```sh ci
 export ANY_SKILLS_DATABASE__URL="file:$PWD/mcp-stdio.db"
@@ -13,6 +13,8 @@ printf '%s\n' \
   any-skills mcp 2>/dev/null >mcp.out
 grep -q '"id":1' mcp.out
 grep -q '"id":2' mcp.out
+grep -q '"skill_get"' mcp.out
+grep -q '"card_update"' mcp.out
 ```
 
 Register it in an MCP client as a command with the database URL in its environment:
