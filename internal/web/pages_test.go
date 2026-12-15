@@ -453,6 +453,8 @@ func TestCSRFOnEveryPost(t *testing.T) {
 		"POST /skills/{name}/settings":     "/skills/git-workflow/settings",
 		"POST /skills/{name}/delete":       "/skills/git-workflow/delete",
 		"POST /skills/{name}/import":       "/skills/git-workflow/import",
+		"POST /import/scan":                "/import/scan",
+		"POST /import":                     "/import",
 		"POST /skills/{name}/files":        "/skills/git-workflow/files",
 		"POST /skills/{name}/files/delete": "/skills/git-workflow/files/delete",
 		"POST /skills/{name}/publish":      "/skills/git-workflow/publish",

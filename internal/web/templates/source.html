@@ -1,1 +1,1 @@
-{{define "source"}}{{end}}
+{{define "source"}}{{with .Src}}<p class="muted source">Imported from <a href="{{.Link}}" rel="noopener noreferrer">{{.Repo}}</a>, {{if eq .Path "."}}repository root{{else}}<code>{{.Path}}</code>{{end}}, version <code>{{.Version}}</code>, commit <code>{{.Short}}</code>{{if .Modified}} <span class="badge changed">changed here</span>{{end}}{{if $.Write}} <a href="{{.Look}}">Look for another version</a>{{end}}</p>{{end}}{{end}}

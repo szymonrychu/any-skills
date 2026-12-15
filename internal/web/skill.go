@@ -166,6 +166,9 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 		data["Doc"] = doc
 	}
 	data["Skill"] = skillView{sum, c.Write}
+	if sum.Source != nil {
+		data["Src"] = newSourceView(*sum.Source)
+	}
 	data["Cards"] = cards
 	data["Selected"] = o.open
 	data["CategoryHref"] = categoryURL(sum.Category)

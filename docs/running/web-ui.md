@@ -20,7 +20,7 @@ The `ui` role (on by default: `server.roles` is `api,mcp,ui`) serves a server-re
 | `/skills/{name}/versions` | published versions, view one, load it into the draft |
 | `/graph` | all skills and their mentions as a graph |
 | `/history` | who changed what, and when |
-| `/import` | scan a GitHub repository at a version, pick skills, import |
+| `/import` | writers and admins: scan a GitHub repository at a version, pick skills, import (see [Import from GitHub](../guides/github-import.md#in-the-web-ui)) |
 | `/deleted` | admins only: deleted skills and a button to bring each back |
 
 Pages are server-rendered and work without JavaScript, except drag and drop, the graph and the rich editor.
@@ -53,6 +53,10 @@ Files are served as text or as downloads, never as pages: text (valid UTF-8) is 
 
 The changes page lists the diff of `SKILL.md`, the files and fields that changed and the findings of the publish check (file, line and kind, never the text). A refused publish shows the same list. Only an admin sees the checkbox "Publish over the check", in the web UI and the HTTP API only; the version and the history then say `published over the check`. Restoring a version makes it the draft and leads to the changes page. Bringing back a deleted skill (`/deleted`) is for admins only, in the web UI and the HTTP API, never over MCP and never for an agent login.
 
+### Import from GitHub
+
+`/import` (and the `Import` entry in the navigation, for writers and admins) scans a public GitHub repository at a tag, branch or commit, lists its skills with a status each (`new`, `update`, `edited`, `unchanged`, `taken`, `blocked`), and imports the ones you pick. An imported skill's page shows where it came from, with a link to `github.com/<repo>/tree/<sha>/<path>`, and `Look for another version`. People may import from any public repository and may give a commit sha (the scan says it is taken as given and may come from a fork); the publish check applies and only an admin publishes over it. A slow GitHub gives `GitHub did not answer in time; try again` with the form kept. The whole flow, its limits and the API are in [Import from GitHub](../guides/github-import.md#in-the-web-ui).
+
 ```sh ci
 export ANY_SKILLS_DATABASE__URL="file:$PWD/web-ui.db"
 (exec any-skills serve --listen 127.0.0.1:7882) &
@@ -80,7 +84,7 @@ The bundle `internal/web/static/editor.min.js` is built from `tools/editor` with
 mise run editor:build
 ```
 
-The browser tests start `any-skills serve` on SQLite, fill it through the API and drive the skill and graph pages in Chromium, Firefox or WebKit (`npx playwright-core install <browser>` in `tools/editor` first):
+The browser tests start `any-skills serve` on SQLite, fill it through the API and drive the skill and graph pages in Chromium, Firefox or WebKit; the import pages are driven on a second server, `tools/browserfake`, which serves a made-up repository in place of GitHub, so no test touches the network (`npx playwright-core install <browser>` in `tools/editor` first):
 
 ```sh
 BROWSER=firefox mise run test:browser

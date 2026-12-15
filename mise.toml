@@ -50,9 +50,11 @@ description = "Run the browser tests of the web UI against a fresh binary: BROWS
 run = """
 bin=$(mktemp -d)/any-skills
 go build -o "$bin" ./cmd/any-skills
+fake=$(mktemp -d)/browserfake
+go build -o "$fake" ./tools/browserfake
 cd tools/editor
 [ -d node_modules ] || npm ci --ignore-scripts --no-audit --no-fund
-SERVER_BIN="$bin" node test.mjs
+SERVER_BIN="$bin" FAKE_BIN="$fake" node test.mjs
 """
 
 [tasks.lint]
