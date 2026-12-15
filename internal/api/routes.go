@@ -571,6 +571,8 @@ func refusalStatus(kind error) int {
 		return http.StatusNotFound
 	case errors.Is(kind, skills.ErrExists), errors.Is(kind, skills.ErrConflict):
 		return http.StatusConflict
+	case errors.Is(kind, skills.ErrUnavailable):
+		return http.StatusBadGateway
 	}
 	return http.StatusBadRequest
 }

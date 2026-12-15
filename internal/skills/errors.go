@@ -79,7 +79,7 @@ func Exists(format string, args ...any) error {
 // Refusal is a refusal whose text is written for the caller and shown to it as
 // it is by every frontend, whatever the transport: Error returns Text exactly
 // and Unwrap returns Kind. Kind is one of ErrForbidden, ErrConflict, ErrExists,
-// ErrNotFound and ErrInvalid. Through JSON it keeps its kind. An error that is
+// ErrNotFound, ErrInvalid and ErrUnavailable. Through JSON it keeps its kind. An error that is
 // not a Refusal is never shown, only its status: it may wrap store or driver
 // text.
 type Refusal struct {
@@ -98,7 +98,7 @@ func (e *Refusal) Unwrap() error { return e.Kind }
 var refusalKinds = map[string]error{}
 
 func init() {
-	for name, kind := range map[string]error{"forbidden": ErrForbidden, "conflict": ErrConflict, "exists": ErrExists, "not_found": ErrNotFound, "invalid": ErrInvalid} {
+	for name, kind := range map[string]error{"forbidden": ErrForbidden, "conflict": ErrConflict, "exists": ErrExists, "not_found": ErrNotFound, "invalid": ErrInvalid, "unavailable": ErrUnavailable} {
 		refusalKinds[name] = kind
 	}
 }
@@ -108,7 +108,7 @@ type refusalJSON struct {
 	Text string `json:"text"`
 }
 
-// MarshalJSON writes the kind (forbidden, conflict, exists, not_found, invalid)
+// MarshalJSON writes the kind (forbidden, conflict, exists, not_found, invalid, unavailable)
 // and the text.
 func (e *Refusal) MarshalJSON() ([]byte, error) {
 	kind := ""
@@ -139,6 +139,9 @@ var (
 	ErrConflict        = errors.New("conflict")
 	ErrUnauthenticated = errors.New("unauthenticated")
 	ErrNotImplemented  = errors.New("not implemented yet")
+	// ErrUnavailable is something a service outside this one cannot answer now
+	// (GitHub's rate limit, a timeout, a 5xx). It is a kind of Refusal, HTTP 502.
+	ErrUnavailable = errors.New("unavailable")
 )
 
 // Unauthenticated is an ErrUnauthenticated carrying a reason.
