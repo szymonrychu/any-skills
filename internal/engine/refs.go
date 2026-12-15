@@ -1,0 +1,226 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/szymonrychu/any-skills/internal/skillmd"
+	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
+)
+
+func errorsIsNotFound(err error) bool { return errors.Is(err, skills.ErrNotFound) }
+
+// joinAnd joins items with ", " and a last " and ".
+func joinAnd(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// public turns an invalid-input error of skillmd, whose text is written for the
+// caller, into a refusal that shows that text. Anything else is returned as it
+// is.
+func public(err error) error {
+	var r *skills.Refusal
+	if err == nil || errors.As(err, &r) || !errors.Is(err, skills.ErrInvalid) {
+		return err
+	}
+	return skills.Refused(skills.ErrInvalid, strings.TrimPrefix(err.Error(), skills.ErrInvalid.Error()+": "))
+}
+
+// liveNames lists the names of the tenant's live skills; with published only the
+// ones that have a published version.
+func liveNames(ctx context.Context, tx *store.Tx, t skills.TenantID, published bool) ([]string, error) {
+	list, err := tx.ListSkills(ctx, t, store.SkillFilter{PublishedOnly: published})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(list))
+	for i, s := range list {
+		names[i] = s.Name
+	}
+	return names, nil
+}
+
+// unknownSkill is the refusal for a name that is not a live skill (and, when
+// published is set, not a published one) of the tenant.
+func unknownSkill(ctx context.Context, tx *store.Tx, t skills.TenantID, name string, published bool) error {
+	valid, err := liveNames(ctx, tx, t, published)
+	if err != nil {
+		return err
+	}
+	return &skills.UnknownSkillError{Name: name, Valid: valid}
+}
+
+// skillNamed returns the live skill called name; with published set only when it
+// has a published version, else it is an unknown skill to the caller.
+func skillNamed(ctx context.Context, tx *store.Tx, t skills.TenantID, name string, published bool) (store.Skill, error) {
+	s, err := tx.SkillByName(ctx, t, name)
+	if err == nil && (!published || s.PublishedVersion > 0) {
+		return s, nil
+	}
+	if err != nil && !errorsIsNotFound(err) {
+		return store.Skill{}, err
+	}
+	return store.Skill{}, unknownSkill(ctx, tx, t, name, published)
+}
+
+// storedForms turns texts written by a person or an agent into the stored form
+// ([[skill:@ID]], C6) and returns the skills each one mentions, in order of
+// appearance. Every name must be a live skill of the tenant (UnknownSkillError
+// otherwise); the skills are locked against deletion until the transaction ends,
+// so a delete that is racing this write either sees the mention or is seen by
+// it.
+func (e *Engine) storedForms(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string) ([]string, [][]skills.SkillID, error) {
+	refs := make([][]skillmd.Ref, len(texts))
+	var names []string
+	for i, text := range texts {
+		r, err := skillmd.FindUserRefs(text)
+		if err != nil {
+			return nil, nil, public(err)
+		}
+		refs[i] = r
+		for _, ref := range r {
+			if !slices.Contains(names, ref.Name) {
+				names = append(names, ref.Name)
+			}
+		}
+	}
+	ids := map[string]skills.SkillID{}
+	var all []skills.SkillID
+	for _, name := range names {
+		s, err := tx.SkillByName(ctx, t, name)
+		if errorsIsNotFound(err) {
+			return nil, nil, unknownSkill(ctx, tx, t, name, false)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		ids[name] = s.ID
+		all = append(all, s.ID)
+	}
+	if len(all) > 0 {
+		locked, err := tx.LockMentionTargets(ctx, t, all)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, name := range names {
+			if !slices.Contains(locked, ids[name]) {
+				return nil, nil, unknownSkill(ctx, tx, t, name, false)
+			}
+		}
+	}
+	out := make([]string, len(texts))
+	mentions := make([][]skills.SkillID, len(texts))
+	for i, text := range texts {
+		var err error
+		out[i], err = skillmd.ReplaceRefs(text, func(r skillmd.Ref) string { return fmt.Sprintf("[[skill:@%d]]", ids[r.Name]) })
+		if err != nil {
+			return nil, nil, public(err)
+		}
+		for _, r := range refs[i] {
+			if !slices.Contains(mentions[i], ids[r.Name]) {
+				mentions[i] = append(mentions[i], ids[r.Name])
+			}
+		}
+	}
+	return out, mentions, nil
+}
+
+// toStored is storedForms for one text.
+func (e *Engine) toStored(ctx context.Context, tx *store.Tx, t skills.TenantID, text string) (string, []skills.SkillID, error) {
+	out, ids, err := e.storedForms(ctx, tx, t, []string{text})
+	if err != nil {
+		return "", nil, err
+	}
+	return out[0], ids[0], nil
+}
+
+// skillsOf finds the skills (live or deleted) that texts in stored form refer to.
+func skillsOf(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string) (map[skills.SkillID]store.Skill, error) {
+	found := map[skills.SkillID]store.Skill{}
+	for _, text := range texts {
+		refs, err := skillmd.FindRefs(text)
+		if err != nil {
+			return nil, public(err)
+		}
+		for _, r := range refs {
+			if _, ok := found[r.ID]; ok || r.ID == 0 {
+				continue
+			}
+			s, err := tx.AnySkillByID(ctx, t, r.ID)
+			if err != nil && !errorsIsNotFound(err) {
+				return nil, err
+			}
+			found[r.ID] = s // the zero value, with no name, when the skill is not there
+		}
+	}
+	return found, nil
+}
+
+// convert rewrites the stored references of texts with f.
+func convert(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string, f func(skillmd.Ref, store.Skill) string) ([]string, error) {
+	found, err := skillsOf(ctx, tx, t, texts)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(texts))
+	for i, text := range texts {
+		out[i], err = skillmd.ReplaceRefs(text, func(r skillmd.Ref) string {
+			if r.ID == 0 {
+				return text[r.Start:r.Stop]
+			}
+			return f(r, found[r.ID])
+		})
+		if err != nil {
+			return nil, public(err)
+		}
+	}
+	return out, nil
+}
+
+func plainName(s store.Skill) string {
+	if s.Name == "" {
+		return "`unknown`"
+	}
+	return "`" + s.Name + "`"
+}
+
+// toEditing turns stored texts into the editing form: [[skill:name]] for a live
+// skill and the last name in backticks for a deleted one.
+func (e *Engine) toEditing(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]string, error) {
+	return convert(ctx, tx, t, texts, func(_ skillmd.Ref, s store.Skill) string {
+		if s.Name == "" || !s.DeletedAt.IsZero() {
+			return plainName(s)
+		}
+		return "[[skill:" + s.Name + "]]"
+	})
+}
+
+// toPlain turns stored texts into the reading form: the current name, or the last
+// one of a deleted skill, in backticks.
+func (e *Engine) toPlain(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]string, error) {
+	return convert(ctx, tx, t, texts, func(_ skillmd.Ref, s store.Skill) string { return plainName(s) })
+}
+
+// mentionNames lists the names of the skills a stored text mentions, in order of
+// appearance, without repeats.
+func mentionNames(found map[skills.SkillID]store.Skill, texts ...string) []string {
+	var out []string
+	for _, text := range texts {
+		refs, _ := skillmd.FindRefs(text)
+		for _, r := range refs {
+			if n := found[r.ID].Name; r.ID != 0 && n != "" && !slices.Contains(out, n) {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+func errorsIsExists(err error) bool { return errors.Is(err, skills.ErrExists) }

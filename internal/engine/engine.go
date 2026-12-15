@@ -3,6 +3,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/szymonrychu/any-skills/internal/config"
@@ -98,4 +100,70 @@ func (e *Engine) Roles(_ context.Context, p skills.Principal) ([]skills.Role, er
 		}
 	}
 	return out, nil
+}
+
+// readOnlyText is what a login that may read but not write is told when it calls
+// an editing method (C7).
+const readOnlyText = "this login may read skills, not change them"
+
+// allow checks that p holds role r in its tenant. A reader that calls an editing
+// method gets the text of C7; every other refusal is a plain ErrForbidden.
+func (e *Engine) allow(p skills.Principal, r skills.Role) error {
+	a := e.access(p.TenantID)
+	if a.Allows(p, r) {
+		return nil
+	}
+	if r == skills.RoleWrite && a.Allows(p, skills.RoleRead) {
+		return skills.Refused(skills.ErrForbidden, readOnlyText)
+	}
+	return fmt.Errorf("%w: %s needs the %s role in tenant %q", skills.ErrForbidden, p.Subject, r, p.TenantID)
+}
+
+// read checks role r and runs fn in a read transaction.
+func (e *Engine) read(ctx context.Context, p skills.Principal, r skills.Role, fn func(*store.Tx) error) error {
+	if err := e.allow(p, r); err != nil {
+		return err
+	}
+	return e.st.Read(ctx, fn)
+}
+
+// write checks role r and runs fn in a write transaction. The role is checked
+// before anything else, so a caller below it never learns whether its input is
+// valid.
+func (e *Engine) write(ctx context.Context, p skills.Principal, r skills.Role, fn func(*store.Tx) error) error {
+	if err := e.allow(p, r); err != nil {
+		return err
+	}
+	return e.st.Tx(ctx, fn)
+}
+
+// event appends an event of p; skill is nil for an event about no skill and data
+// is any value that encodes as a JSON object (nil for none).
+func (e *Engine) event(ctx context.Context, tx *store.Tx, p skills.Principal, skill *skills.SkillID, action string, data any) error {
+	ev := store.NewEvent{Action: action, Actor: p.Subject, ActorName: p.Name, Agent: p.Agent}
+	if skill != nil {
+		ev.Skill = *skill
+	}
+	if data != nil {
+		raw, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
+		ev.Data = raw
+	}
+	_, err := tx.InsertEvent(ctx, p.TenantID, ev)
+	return err
+}
+
+// byOf names who did something from the columns of a row, as Principal.By does:
+// "agents (implementor)" for an agent, "alice" for a person.
+func byOf(actor, actorName, agent string) string {
+	by := actorName
+	if by == "" {
+		by = actor
+	}
+	if agent != "" {
+		by += " (" + agent + ")"
+	}
+	return by
 }
