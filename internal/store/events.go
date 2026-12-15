@@ -42,12 +42,29 @@ func (tx *Tx) ListEvents(ctx context.Context, t skills.TenantID, skill skills.Sk
 	if limit > 0 {
 		q, args = q+` LIMIT ?`, append(args, limit)
 	}
-	return collect(ctx, tx, func(r scanner) (e skills.Event, err error) {
-		var data string
-		if err = r.Scan(&e.Seq, &e.Skill, &e.Action, &e.Actor, &e.ActorName, &e.Agent, ts{&e.At}, &data); err != nil {
-			return e, err
-		}
-		e.Data = json.RawMessage(data)
-		return e, nil
-	}, q, args...)
+	return collect(ctx, tx, scanEvent, q, args...)
+}
+
+// ListPublishedEvents returns the tenant's events after seq in ascending order,
+// at most limit (0: all): those about no skill and those about a live skill
+// that has a published version, matched by skill id (a deleted skill that
+// shared a name is not).
+func (tx *Tx) ListPublishedEvents(ctx context.Context, t skills.TenantID, after int64, limit int) ([]skills.Event, error) {
+	q := `SELECT e.seq, COALESCE(s.name, ''), e.action, e.actor, e.actor_name, e.agent, e.created_at, e.data FROM events e
+		LEFT JOIN skills s ON s.tenant_id = e.tenant_id AND s.id = e.skill_id
+		WHERE e.tenant_id = ? AND e.seq > ? AND (e.skill_id IS NULL OR (s.deleted_at IS NULL AND s.published_version IS NOT NULL)) ORDER BY e.seq`
+	args := []any{t, after}
+	if limit > 0 {
+		q, args = q+` LIMIT ?`, append(args, limit)
+	}
+	return collect(ctx, tx, scanEvent, q, args...)
+}
+
+func scanEvent(r scanner) (e skills.Event, err error) {
+	var data string
+	if err = r.Scan(&e.Seq, &e.Skill, &e.Action, &e.Actor, &e.ActorName, &e.Agent, ts{&e.At}, &data); err != nil {
+		return e, err
+	}
+	e.Data = json.RawMessage(data)
+	return e, nil
 }

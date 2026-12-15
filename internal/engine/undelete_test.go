@@ -271,11 +271,52 @@ func TestUndeleteIsAdminOnly(t *testing.T) {
 			t.Errorf("%s: %q", name, txt)
 		}
 		_, err = e.DeletedSkills(ctx, p)
-		if txt := refusal(t, err, skills.ErrForbidden); txt != text {
+		if txt := refusal(t, err, skills.ErrForbidden); txt != "only an admin can see deleted skills" {
 			t.Errorf("%s list: %q", name, txt)
 		}
 	}
 	if got := must(e.DeletedSkills(ctx, admin())); len(got) != 1 {
 		t.Fatalf("deleted = %+v", got)
 	}
+}
+
+func TestAgentLoginsAreRefusedEvenAsAdmin(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	ctx, w := t.Context(), writer()
+	a := mk(t, e, "a", "git", "")
+	ok(t, e.DeleteSkill(ctx, w, "a", a.Rev))
+	id := idOf(t, e, "a")
+	agent := admin()
+	agent.AgentClient = true
+	_, err := e.UndeleteSkill(ctx, agent, id, skills.UndeleteInput{})
+	wantText(t, err, skills.ErrForbidden, "only an admin can bring back a deleted skill")
+	_, err = e.DeletedSkills(ctx, agent)
+	wantText(t, err, skills.ErrForbidden, "only an admin can see deleted skills")
+	if got := must(e.DeletedSkills(ctx, admin())); len(got) != 1 {
+		t.Errorf("deleted = %+v", got)
+	}
+}
+
+func TestUndeleteRebuildsAMentionInAHeading(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		mk(t, e, "c", "git", "")
+		mk(t, e, "d", "git", "")
+		b := mk(t, e, "b", "git", "# Use [[skill:c]] and [[skill:d]]\n\nText.\n")
+		ok(t, e.DeleteSkill(ctx, w, "b", b.Rev))
+		c := must(e.GetDraft(ctx, w, "c"))
+		ok(t, e.DeleteSkill(ctx, w, "c", c.Rev))
+		must(e.UndeleteSkill(ctx, admin(), idOf(t, e, "b"), skills.UndeleteInput{}))
+		publish(t, e, w, "b", 1)
+		// The heading of the published text names the deleted skill, not its id.
+		xID := store1(t, e, "b")
+		got := must(e.VersionEditingForTest(ctx, w, xID, 1))
+		if got != "# Use `c` and [[skill:d]]\n\nText.\n" {
+			t.Errorf("published text = %q", got)
+		}
+		dd := must(e.GetDraft(ctx, w, "d"))
+		wantText(t, e.DeleteSkill(ctx, w, "d", dd.Rev), skills.ErrConflict, "d cannot be deleted: it is mentioned by b (card Use `c` and [[skill:d]], published version 1)")
+	})
 }
