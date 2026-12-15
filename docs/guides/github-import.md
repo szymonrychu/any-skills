@@ -9,7 +9,7 @@ any-skills skill import example-org/skills --version v1.3.2 --sha <sha from the 
 
 ## What a scan shows
 
-`repo` is `owner/name` or `https://github.com/owner/name`. A longer URL is refused: give the version and the folder in their own fields. The scan resolves the version to a full commit sha, reads the archive of that commit as a stream (nothing is run or written to disk) and lists every folder that holds a `SKILL.md`. A file belongs to the nearest skill above it. A skill at the root of the repository has the path `.`.
+`repo` is `owner/name`, or the `https://github.com/` address of the repository (with `.git` or a final slash allowed). A longer URL is refused: give the version and the folder in their own fields. The scan resolves the version to a full commit sha, reads the archive of that commit as a stream (nothing is run or written to disk) and lists every folder that holds a `SKILL.md`. A file belongs to the nearest skill above it. A skill at the root of the repository has the path `.`.
 
 | Status | Meaning | Import |
 |---|---|---|

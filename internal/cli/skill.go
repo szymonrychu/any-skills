@@ -29,7 +29,7 @@ func (e *localError) Unwrap() error { return e.Err }
 // the typed errors written for the caller show their own text, every other
 // error of the service only a fixed word, as it may wrap store or driver text.
 // Usage, config, local file and network errors are the command's own and pass.
-func publicError(err error) error {
+func publicError(err error, remote bool) error {
 	if err == nil {
 		return nil
 	}
@@ -45,12 +45,21 @@ func publicError(err error) error {
 		subject *skills.SubjectError
 		netErr  net.Error
 		urlErr  *url.Error
+		kept    *keptNothing
 	)
 	pass := func(text string) error { return &publicErr{text: text, err: err} }
 	switch {
-	case errors.As(err, &usage), errors.As(err, &cfg), errors.As(err, &local),
-		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded),
-		errors.As(err, &netErr), errors.As(err, &urlErr):
+	case errors.As(err, &usage), errors.As(err, &cfg), errors.As(err, &local):
+		return err
+	case errors.As(err, &kept):
+		inner := publicError(kept.err, remote)
+		note := "; nothing was kept: files this put added were removed, files it replaced were put back"
+		if kept.undoFail {
+			note = "; the draft may still hold files of this put: check it"
+		}
+		return &publicErr{text: inner.Error() + note, err: inner}
+	case remote && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) || errors.As(err, &urlErr)):
+		// The text names the user's own server address.
 		return err
 	case errors.Is(err, skills.ErrUnauthenticated):
 		return pass("unauthenticated: run any-skills login")
@@ -86,6 +95,15 @@ func publicError(err error) error {
 	return pass("internal error")
 }
 
+// keptNothing marks the failure of a put that undid its own changes.
+type keptNothing struct {
+	err      error
+	undoFail bool // the changes could not all be undone
+}
+
+func (e *keptNothing) Error() string { return e.err.Error() }
+func (e *keptNothing) Unwrap() error { return e.err }
+
 // publicErr shows text and keeps err for errors.Is.
 type publicErr struct {
 	text string
@@ -98,7 +116,11 @@ func (e *publicErr) Unwrap() error { return e.err }
 // run opens the service for one command and runs f; its errors print as
 // publicError says.
 func run(cmd *cobra.Command, f func(ctx context.Context, svc skills.Service, p skills.Principal) error) error {
-	return publicError(withService(cmd, f))
+	remote := false
+	if cfg, err := loadConfig(cmd); err == nil {
+		remote = cfg.Remote.URL != ""
+	}
+	return publicError(withService(cmd, f), remote)
 }
 
 func newSkillCmd() *cobra.Command {
@@ -254,31 +276,59 @@ func runPut(cmd *cobra.Command, name, source string) error {
 }
 
 // putWithFiles stores the files in the draft first and the text last, so the
-// one publish of PutSkill holds both and no version lacks the files.
-func putWithFiles(ctx context.Context, svc skills.Service, p skills.Principal, in skills.PutInput, files []putFile) (skills.Version, error) {
+// one publish of PutSkill holds both and no version lacks the files. If
+// anything fails, the draft is put back as it was: files this put added are
+// deleted, files it replaced get their old content, a skill it created is
+// deleted.
+func putWithFiles(ctx context.Context, svc skills.Service, p skills.Principal, in skills.PutInput, files []putFile) (v skills.Version, err error) {
 	d, err := svc.GetDraft(ctx, p, in.Name)
 	isNew := errors.Is(err, skills.ErrNotFound)
 	switch {
 	case isNew:
 		// A new skill: create it from the text, add the files, publish once.
 		if in.Category == "" || in.Description == "" {
-			return skills.Version{}, svcInvalid("give a category and a description: " + in.Name + " is a new skill")
+			return v, svcInvalid("give a category and a description: " + in.Name + " is a new skill")
 		}
 		d, err = svc.CreateSkill(ctx, p, in.SkillInput)
 		if err != nil {
-			return skills.Version{}, err
+			return v, err
 		}
 	case err != nil:
-		return skills.Version{}, err
+		return v, err
 	case in.DraftRev == 0:
-		return skills.Version{}, svcConflict(fmt.Sprintf("%s exists: pass draft_rev (now %d) to replace its draft", in.Name, d.DraftRev))
-	default:
-		d.DraftRev = in.DraftRev // a stale value is refused by the first call that uses it
+		return v, svcConflict(fmt.Sprintf("%s exists: pass draft_rev (now %d) to replace its draft", in.Name, d.DraftRev))
 	}
-	rev := d.DraftRev
+	before := map[string]skills.FileInfo{}
+	for _, f := range d.Files {
+		before[f.Path] = f
+	}
+	old := map[string][]byte{} // content of the files this put replaced
+	var added []string
+	touched := false
+	defer func() {
+		if err == nil || (!touched && !isNew) {
+			return
+		}
+		err = &keptNothing{err: err, undoFail: undoPut(ctx, svc, p, in.Name, isNew, old, before, added) != nil}
+	}()
+	rev := in.DraftRev
+	if isNew {
+		rev = d.DraftRev
+	}
 	for _, f := range files {
+		if _, ok := before[f.path]; ok {
+			prev, ferr := svc.DraftFile(ctx, p, in.Name, f.path)
+			if ferr != nil {
+				return v, ferr
+			}
+			old[f.path] = prev.Content
+		}
 		if d, err = svc.PutFile(ctx, p, in.Name, skills.FileInput{Path: f.path, Content: f.content, Executable: f.executable, DraftRev: rev}); err != nil {
-			return skills.Version{}, err
+			return v, err
+		}
+		touched = true
+		if _, ok := before[f.path]; !ok {
+			added = append(added, f.path)
 		}
 		rev = d.DraftRev
 	}
@@ -286,6 +336,35 @@ func putWithFiles(ctx context.Context, svc skills.Service, p skills.Principal, i
 		return svc.Publish(ctx, p, in.Name, skills.PublishInput{DraftRev: rev, Note: in.Note})
 	}
 	return svc.PutSkill(ctx, p, skills.PutInput{SkillInput: in.SkillInput, DraftRev: rev, Note: in.Note})
+}
+
+// undoPut puts the draft back as it was before putWithFiles; what it cannot
+// undo is returned.
+func undoPut(ctx context.Context, svc skills.Service, p skills.Principal, name string, isNew bool, old map[string][]byte, before map[string]skills.FileInfo, added []string) error {
+	d, err := svc.GetDraft(ctx, p, name)
+	if err != nil {
+		return err
+	}
+	if isNew {
+		return svc.DeleteSkill(ctx, p, name, d.Rev)
+	}
+	var errs []error
+	rev := d.DraftRev
+	for _, path := range added {
+		if d, err = svc.DeleteFile(ctx, p, name, path, rev); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		rev = d.DraftRev
+	}
+	for path, content := range old {
+		if d, err = svc.PutFile(ctx, p, name, skills.FileInput{Path: path, Content: content, Executable: before[path].Executable, DraftRev: rev}); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		rev = d.DraftRev
+	}
+	return errors.Join(errs...)
 }
 
 func svcInvalid(text string) error  { return skills.Refused(skills.ErrInvalid, text) }
@@ -555,8 +634,13 @@ func exportPathOK(p string) bool {
 	// Names that mean something else on Windows are refused everywhere, so an
 	// exported folder is the same on every system: "C:x" is a drive-relative
 	// path, "a:b" a stream, "nul" a device, "a." and "a " lose their end.
-	for _, seg := range strings.Split(p, "/") {
+	segs := strings.Split(p, "/")
+	for i, seg := range segs {
+		if i < len(segs)-1 && strings.EqualFold(seg, "SKILL.md") {
+			return false
+		}
 		base, _, _ := strings.Cut(seg, ".")
+		base = strings.TrimRight(base, " ")
 		if strings.ContainsAny(seg, ":<>\"|?*") || strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") || windowsDevice[strings.ToLower(base)] {
 			return false
 		}
@@ -564,7 +648,7 @@ func exportPathOK(p string) bool {
 	return true
 }
 
-var windowsDevice = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true,
+var windowsDevice = map[string]bool{"conin$": true, "conout$": true, "con": true, "prn": true, "aux": true, "nul": true,
 	"com1": true, "com2": true, "com3": true, "com4": true, "com5": true, "com6": true, "com7": true, "com8": true, "com9": true,
 	"lpt1": true, "lpt2": true, "lpt3": true, "lpt4": true, "lpt5": true, "lpt6": true, "lpt7": true, "lpt8": true, "lpt9": true}
 
@@ -667,7 +751,7 @@ func newSkillScanCmd() *cobra.Command {
 		Short: "List the skills a GitHub repository holds at one version, and what an import would do",
 		Long: `Read a public GitHub repository at a tag, branch or commit and list its skills with
 the status each would get: new, unchanged, update, edited, taken or blocked. Nothing
-is stored. <repo> is owner/name or https://github.com/owner/name. The output names
+is stored. <repo> is owner/name, or the https://github.com/ address of the repository. The output names
 the commit sha; give it to 'skill import' so a moved tag cannot change what is
 imported.`,
 		Args: cobra.ExactArgs(1),

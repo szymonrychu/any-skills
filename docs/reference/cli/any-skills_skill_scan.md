@@ -6,7 +6,7 @@ List the skills a GitHub repository holds at one version, and what an import wou
 
 Read a public GitHub repository at a tag, branch or commit and list its skills with
 the status each would get: new, unchanged, update, edited, taken or blocked. Nothing
-is stored. <repo> is owner/name or https://github.com/owner/name. The output names
+is stored. <repo> is owner/name, or the https://github.com/ address of the repository. The output names
 the commit sha; give it to 'skill import' so a moved tag cannot change what is
 imported.
 

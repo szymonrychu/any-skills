@@ -31,6 +31,8 @@ Readers get seven tools, writers and admins get 22 more.
 | `graph` | published skills and the mentions between them |
 | `history` | who did what, newest first (`after` polls oldest first) |
 
+`skill_get` returns the published SKILL.md as markdown, with the name, description, trigger line, category, version, the skills it mentions (as names), its source if imported, and the list of its supporting files (path, size, executable) but not their content. To read a supporting file, call `file_get` with the skill's name and the path from that list; `SKILL.md` itself gives the same text as `skill_get`.
+
 | Editing tools (writer) | Purpose |
 |---|---|
 | `skill_create`, `skill_update`, `skill_delete` | the skill record |

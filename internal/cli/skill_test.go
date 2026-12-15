@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -59,8 +62,17 @@ func TestPutThenExportIsIdentical(t *testing.T) {
 					t.Errorf("%s: %q, want %q (%v)", f, got, want, err)
 				}
 			}
-			if st, _ := os.Stat(filepath.Join(out, "scripts", "run.sh")); st.Mode().Perm()&0o100 == 0 {
-				t.Errorf("run.sh lost its executable bit")
+			// Windows file systems keep no executable bit: a folder read there
+			// has none to store and an exported file has none to show. Content
+			// is compared above on every system; the bit only where it exists.
+			if runtime.GOOS != "windows" {
+				if st, _ := os.Stat(filepath.Join(out, "scripts", "run.sh")); st.Mode().Perm()&0o100 == 0 {
+					t.Errorf("run.sh lost its executable bit")
+				}
+				var f skills.File
+				if err := json.Unmarshal([]byte(s.mustRun("-o", "json", "skill", "get", "release", "--file", "scripts/run.sh")), &f); err != nil || !f.Executable {
+					t.Errorf("the stored executable flag did not survive put then get: %v %+v", err, f.FileInfo)
+				}
 			}
 			if got := s.mustRun("skill", "get", "release"); got != sampleSkill {
 				t.Errorf("get %q", got)
@@ -228,6 +240,9 @@ func TestAdminTenantPurgeCommand(t *testing.T) {
 	if out = s.mustRun("admin", "tenant-purge", "b", "--yes"); out != "0 rows\n" {
 		t.Fatalf("second run %q", out)
 	}
+	if out, err = s.run("admin", "tenant-purge", "b"); out != "0 rows\n" || cli.ExitCode(err) != cli.ExitUsage {
+		t.Fatalf("second run without --yes: %v %q", err, out)
+	}
 
 	cfgd := newSession(t, "tenancy: {tenants: [{name: live, groups: [g]}]}\n")
 	if _, err := cfgd.run("admin", "tenant-purge", "live", "--yes"); cli.ExitCode(err) != cli.ExitConfig || !strings.Contains(err.Error(), "tenant live is still configured: remove it from the config first") {
@@ -239,5 +254,62 @@ func TestAdminTenantPurgeCommand(t *testing.T) {
 	}
 	if _, err := s.run("admin", "tenant-purge", "Bad Name", "--yes"); cli.ExitCode(err) != cli.ExitUsage {
 		t.Fatalf("bad name: %v", err)
+	}
+}
+
+// A folder put whose publish is refused leaves nothing behind.
+func TestRefusedFolderPutUndoesItself(t *testing.T) {
+	hidden := "echo\u200b hi\n"
+	fresh := map[string]func(t *testing.T) *session{
+		"local":  func(t *testing.T) *session { return newSession(t, "") },
+		"remote": remoteSession,
+	}
+	for name, mk := range fresh {
+		t.Run(name+" new skill", func(t *testing.T) {
+			s := mk(t)
+			s.mustRun("category", "create", "ops")
+			src := skillFolder(t)
+			if err := os.WriteFile(filepath.Join(src, "scripts", "run.sh"), []byte(hidden), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			_, err := s.run("skill", "put", "release", src, "--category", "ops")
+			if err == nil || !strings.Contains(err.Error(), "hidden character U+200B") || !strings.Contains(err.Error(), "nothing was kept") {
+				t.Fatalf("err %v", err)
+			}
+			if _, err := s.run("skill", "get", "release"); !errors.Is(err, skills.ErrNotFound) {
+				t.Fatalf("the new skill is still there: %v", err)
+			}
+		})
+		t.Run(name+" existing skill", func(t *testing.T) {
+			s := mk(t)
+			s.mustRun("category", "create", "ops")
+			src := skillFolder(t)
+			s.mustRun("skill", "put", "release", src, "--category", "ops")
+			_, err := s.run("skill", "put", "release", src)
+			m := regexp.MustCompile(`now (\d+)\)`).FindStringSubmatch(fmt.Sprint(err))
+			if m == nil {
+				t.Fatalf("no revision in %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(src, "scripts", "run.sh"), []byte(hidden), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(src, "extra.txt"), []byte("new"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.run("skill", "put", "release", src, "--draft-rev", m[1])
+			if err == nil || !strings.Contains(err.Error(), "hidden character U+200B") || !strings.Contains(err.Error(), "nothing was kept") {
+				t.Fatalf("err %v", err)
+			}
+			// The draft is what version 1 was: publishing it gives the old script and no extra file.
+			s.mustRun("skill", "publish", "release")
+			out := filepath.Join(t.TempDir(), "out")
+			s.mustRun("skill", "export", "release", out)
+			if b, _ := os.ReadFile(filepath.Join(out, "scripts", "run.sh")); string(b) != "#!/bin/sh\necho hi\n" {
+				t.Errorf("run.sh = %q", b)
+			}
+			if _, err := os.Stat(filepath.Join(out, "extra.txt")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("extra.txt was kept: %v", err)
+			}
+		})
 	}
 }
