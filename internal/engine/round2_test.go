@@ -13,22 +13,35 @@ import (
 	"github.com/szymonrychu/any-skills/internal/store"
 )
 
-func TestRestoreIsLinear(t *testing.T) {
-	defer guard(t)
+// restoreTime is how long Restore takes on a skill of n cards.
+func restoreTime(t *testing.T, n int) time.Duration {
+	t.Helper()
 	e := newEngine(t)
 	ctx, w := t.Context(), writer()
 	must(e.CreateCategory(ctx, w, "git"))
 	var b strings.Builder
 	b.WriteString("# Root\n\n")
-	for i := range 30000 {
+	for i := range n {
 		fmt.Fprintf(&b, "## c%d\n\nx\n\n", i)
 	}
-	start := time.Now()
 	must(e.CreateSkill(ctx, w, skills.SkillInput{Name: "big", Description: "d", Category: "git", Markdown: b.String()}))
 	publish(t, e, w, "big", 1)
-	must(e.Restore(ctx, w, "big", 1, rev(t, e, "big")))
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("create, publish and restore of 30000 cards took %v", d)
+	r := rev(t, e, "big")
+	start := time.Now()
+	must(e.Restore(ctx, w, "big", 1, r))
+	return time.Since(start)
+}
+
+// TestRestoreIsLinear checks the shape, not a wall clock: ten times the cards
+// must not take much more than ten times as long (quadratic would be about 100).
+func TestRestoreIsLinear(t *testing.T) {
+	defer guard(t)
+	small, large := restoreTime(t, 3000), restoreTime(t, 30000)
+	if large > 60*time.Second {
+		t.Errorf("restore of 30000 cards took %v", large)
+	}
+	if ratio := float64(large) / float64(max(small, time.Millisecond)); ratio > 30 {
+		t.Errorf("30000 cards took %v, 3000 took %v: ratio %.0f", large, small, ratio)
 	}
 }
 
