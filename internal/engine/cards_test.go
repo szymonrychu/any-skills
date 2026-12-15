@@ -371,7 +371,7 @@ func TestCardEventsNameTheAgent(t *testing.T) {
 	ok(t, e.DeleteCard(ctx, agent, added.ID, cardTitled(t, draftOf(t, e, "a"), "New").Rev))
 	_ = moved
 	_ = joined
-	body := must(e.UpdateCard(ctx, agent, cardTitled(t, draftOf(t, e, "a"), "Two").ID, skills.CardPatch{Rev: cardTitled(t, draftOf(t, e, "a"), "Two").Rev, Body: ptr("x\n\n### H\n\nin")}))
+	body := must(e.UpdateCard(ctx, agent, cardTitled(t, draftOf(t, e, "a"), "Two").ID, skills.CardPatch{Rev: cardTitled(t, draftOf(t, e, "a"), "Two").Rev, Body: ptr("x\n\n#### H\n\nin")}))
 	must(e.ExplodeCard(ctx, agent, body.ID, body.Rev))
 	for _, action := range []string{"card_added", "card_updated", "card_moved", "card_split", "card_joined", "card_deleted", "card_exploded"} {
 		evs := eventsOf(t, e, action)
@@ -446,6 +446,13 @@ func TestCardsNestAtMostSixLevels(t *testing.T) {
 	if textOf(t, e, "a") != before {
 		t.Errorf("text changed")
 	}
+	// Two cards at level 6 go in under a level 5 card: the batch check sees
+	// them one level too deep, the answer is still the exact one.
+	two := must(e.AddCardTree(ctx, w, "a", cardTitled(t, draftOf(t, e, "a"), "L5").ID, []skills.CardNode{{Title: "P"}, {Title: "Q"}}))
+	if len(two) != 2 || two[0].Depth != 6 {
+		t.Errorf("cards %+v", two)
+	}
+	wantText(t, errOf(e.AddCardTree(ctx, w, "a", parent, []skills.CardNode{{Title: "R"}, {Title: "S"}})), skills.ErrInvalid, "cards nest at most six heading levels deep")
 }
 
 func TestCardOperationsOnDeletedSkill(t *testing.T) {

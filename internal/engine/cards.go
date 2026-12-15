@@ -15,8 +15,6 @@ import (
 const (
 	cardTitleText  = "a card title is one line of 1 to 200 characters"
 	maxCardTitle   = 200
-	maxCardDepth   = 6
-	nestingText    = "cards nest at most six heading levels deep"
 	wrapperTitle   = "wrapper"
 	notInThisSkill = "card %d is not a card of this skill"
 )
@@ -52,7 +50,6 @@ type cardEdit struct {
 	doc    skillmd.Doc
 	rows   map[*skillmd.Node]store.Card
 	nodes  map[skills.CardID]*skillmd.Node
-	depth  int // deepest card before the change
 	newRev map[*skillmd.Node]int
 	placed map[*skillmd.Node]placement
 }
@@ -72,19 +69,7 @@ func (e *Engine) openSkill(ctx context.Context, tx *store.Tx, t skills.TenantID,
 	for n, c := range rows {
 		ed.nodes[c.ID] = n
 	}
-	ed.depth = depthOf(doc.Root)
 	return ed, nil
-}
-
-func depthOf(n *skillmd.Node) int {
-	if n == nil {
-		return 0
-	}
-	d := 0
-	for _, c := range n.Children {
-		d = max(d, depthOf(c))
-	}
-	return d + 1
 }
 
 // openCard locks the skill of card id and checks the revision of the card. A
@@ -141,9 +126,6 @@ func sameStr(a, b *string) bool {
 // mentions of cards whose text changed are rewritten, and the draft revision
 // grows. It does nothing when nothing differs. Every card keeps its id.
 func (ed *cardEdit) commit(ctx context.Context, p skills.Principal, action string, data map[string]any) error {
-	if d := depthOf(ed.doc.Root); d > maxCardDepth && d > ed.depth {
-		return skills.Refused(skills.ErrInvalid, nestingText)
-	}
 	ed.placed = map[*skillmd.Node]placement{}
 	ed.newRev = map[*skillmd.Node]int{}
 	var order []*skillmd.Node
@@ -426,11 +408,20 @@ func (e *Engine) AddCardTree(ctx context.Context, p skills.Principal, name strin
 			err = ed.doc.Add(under, -1, top[0])
 		default:
 			// One Add checks the whole batch once: the cards go in under a
-			// wrapper, which is then taken out again.
+			// wrapper, which is then taken out again. The wrapper is one level
+			// deeper than the cards will be, so when it is refused the cards
+			// go in one by one, which gives the exact answer (slower, but only
+			// where the levels are at their limit or the text is refused).
 			w := &skillmd.Node{Title: wrapperTitle, Children: top}
 			at := len(under.Children)
 			if err = ed.doc.Add(under, -1, w); err == nil {
 				under.Children = append(slices.Clone(under.Children[:at]), top...)
+			} else {
+				for _, n := range top {
+					if err = ed.doc.Add(under, -1, n); err != nil {
+						break
+					}
+				}
 			}
 		}
 		if err != nil {
