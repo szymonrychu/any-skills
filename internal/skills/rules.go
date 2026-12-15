@@ -362,8 +362,8 @@ func (f HistoryFilter) Validate() error {
 			return err
 		}
 	}
-	if f.After < 0 || f.Limit < 0 {
-		return invalid("after and limit cannot be negative")
+	if f.After < 0 || f.Before < 0 || f.Limit < 0 {
+		return invalid("after, before and limit cannot be negative")
 	}
 	return nil
 }

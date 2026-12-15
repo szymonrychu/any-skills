@@ -451,7 +451,7 @@ func emptyEventDataIsAnObject(t *testing.T, s *store.Store) {
 		return err
 	})
 	read(t, s, func(ctx context.Context, tx *store.Tx) error {
-		l, err := tx.ListEvents(ctx, tenantA, 0, 0, 0)
+		l, err := tx.ListEvents(ctx, tenantA, 0, 0, 0, 0)
 		if err != nil || len(l) != 1 || string(l[0].Data) != "{}" {
 			t.Errorf("events: %+v %v", l, err)
 		}

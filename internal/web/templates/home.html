@@ -1,4 +1,50 @@
+{{define "marks"}}{{if not .Version}}<span class="badge unpub">unpublished</span>{{else if and .Write .Changed}}<span class="badge changed">changed</span>{{end}}{{if .ManualOnly}}<span class="badge manual">manual</span>{{end}}{{end}}
 {{template "head" .}}
 <h1>any-skills</h1>
-<p>Signed in as <b>{{.Subject}}</b> in tenant <b>{{.Tenant}}</b>{{with .Roles}}, with the roles {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}{{else}}, with no role{{end}}.</p>
+{{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
+<p class="muted">Signed in as <b>{{.Subject}}</b> in tenant <b>{{.Tenant}}</b>{{with .Roles}}, with the roles {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}{{else}}, with no role{{end}}.</p>
+<form method="get" action="/" class="bar" role="search">
+<input type="search" name="q" value="{{.Q}}" placeholder="Search skills" aria-label="Search skills">
+<button type="submit">Search</button>
+{{if .Q}}<a href="/">Clear</a>{{end}}
+</form>
+{{if .Admin}}<p><a href="/deleted">Deleted skills ({{.Deleted}})</a></p>{{end}}
+{{if .Searched}}
+{{if .Found}}<ul class="skills">{{range .Found}}<li><a href="/skills/{{.Name}}">{{.Name}}</a> in <a href="/?category={{.Category}}">{{.Category}}</a> {{template "marks" .}} <span class="muted">{{.Line}}</span></li>{{end}}</ul>
+{{else}}<p class="muted">No skills match.</p>{{end}}
+{{else}}
+{{if .Write}}<form method="post" action="/categories" class="bar">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>New category <input type="text" name="name" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+<button type="submit">Add category</button>
+<a class="btn primary" href="/skills/new">New skill</a>
+</form>{{end}}
+{{if .Only}}<p class="muted">Category <b>{{.Only}}</b>. <a href="/">All categories</a></p>{{end}}
+{{range .Groups}}
+<section class="panel cat" id="cat-{{.Category.Name}}">
+<h2><a href="/?category={{.Category.Name}}">{{.Category.Name}}</a> <span class="muted">{{len .Skills}}</span></h2>
+{{if .Skills}}<ul class="skills">{{range .Skills}}<li><a href="/skills/{{.Name}}">{{.Name}}</a> {{template "marks" .}} <span class="muted">{{.Line}}</span></li>{{end}}</ul>{{else}}<p class="muted">No skills in this category.</p>{{end}}
+{{if $.Write}}<div class="bar catforms">
+<form method="post" action="/categories/{{.Category.Name}}" class="inline">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="rev" value="{{.Category.Rev}}">
+<label>Rename <input type="text" name="new_name" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{.Category.Name}}"></label>
+<button type="submit">Rename</button>
+</form>
+<form method="post" action="/categories/{{.Category.Name}}/delete" class="inline">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="rev" value="{{.Category.Rev}}">
+<button type="submit" class="danger">Delete category</button>
+</form>
+</div>{{end}}
+</section>
+{{else}}<p class="muted">No skills yet.</p>{{end}}
+{{if .Latest}}
+<section class="panel latest">
+<h2>Latest publishes</h2>
+<table>
+<tr><th>Skill</th><th>Version</th><th>By</th><th>When</th></tr>
+{{range .Latest}}<tr><td><a href="/skills/{{.Name}}">{{.Name}}</a></td><td>{{.Version}}</td><td>{{.PublishedBy}}</td><td>{{ts .PublishedAt}}</td></tr>{{end}}
+</table>
+</section>
+{{end}}
+{{end}}
 {{template "foot" .}}

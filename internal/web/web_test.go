@@ -21,6 +21,14 @@ type fakeService struct {
 	err   error
 }
 
+func (f *fakeService) Categories(context.Context, skills.Principal) ([]skills.Category, error) {
+	return nil, f.err
+}
+
+func (f *fakeService) Skills(context.Context, skills.Principal, skills.SkillFilter) ([]skills.SkillSummary, error) {
+	return nil, f.err
+}
+
 func (f *fakeService) Roles(_ context.Context, _ skills.Principal) ([]skills.Role, error) {
 	return f.roles, f.err
 }
@@ -56,7 +64,7 @@ func wantAll(t *testing.T, body string, parts ...string) {
 	t.Helper()
 	for _, p := range parts {
 		if !strings.Contains(body, p) {
-			t.Errorf("page lacks %q:\n%s", p, body)
+			t.Errorf("page lacks %q:\n%s", p, mainOf(body))
 		}
 	}
 }
@@ -179,4 +187,18 @@ func TestCSRFGuardOnPost(t *testing.T) {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
+}
+
+// mainOf is the part of a page between <main> and </main>, for failure messages.
+func mainOf(body string) string {
+	if i := strings.Index(body, "<main>"); i >= 0 {
+		body = body[i:]
+	}
+	if i := strings.Index(body, "</main>"); i >= 0 {
+		body = body[:i]
+	}
+	if len(body) > 1500 {
+		body = body[:1500] + "..."
+	}
+	return body
 }

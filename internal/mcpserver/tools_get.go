@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 	"unicode/utf8"
 
@@ -92,9 +91,10 @@ type (
 		Edges []skills.GraphEdge `json:"edges"`
 	}
 	historyIn struct {
-		Skill string `json:"skill,omitempty"`
-		After int64  `json:"after,omitempty" jsonschema:"only events after this seq"`
-		Limit int    `json:"limit,omitempty" jsonschema:"most events, 50 when absent"`
+		Skill  string `json:"skill,omitempty"`
+		After  int64  `json:"after,omitempty" jsonschema:"only events after this seq; with after, oldest first, to poll without gaps"`
+		Before int64  `json:"before,omitempty" jsonschema:"only events before this seq, to page back from the oldest seq of the last page"`
+		Limit  int    `json:"limit,omitempty" jsonschema:"most events, 50 when absent"`
 	}
 	eventOut struct {
 		Seq    int64     `json:"seq"`
@@ -119,7 +119,7 @@ func (i historyIn) check() error {
 	if i.Limit < 0 || i.Limit > maxHistoryLimit {
 		return skills.Refused(skills.ErrInvalid, fmt.Sprintf("limit must be between 0 and %d", maxHistoryLimit))
 	}
-	return notNegative(num{"after", i.After})
+	return notNegative(num{"after", i.After}, num{"before", i.Before})
 }
 func (i skillSearchIn) check() error {
 	if i.Limit < 0 || i.Limit > maxSearchLimit {
@@ -252,7 +252,7 @@ func registerGet(s *mcp.Server, t tools) {
 			}
 			return graphOut(g), err
 		})
-	hist := ro("history", "Recent events of the skills, newest first: who did what and when.")
+	hist := ro("history", "Recent events of the skills, newest first: who did what and when. Pass before (the oldest seq you have) to page back; with after the order is oldest first, to poll forward without gaps.")
 	hist.InputSchema = withMaximum(schemaFor[historyIn](), maxHistoryLimit)
 	add(s, t, hist,
 		func(ctx context.Context, p skills.Principal, in historyIn) (historyOut, error) {
@@ -260,8 +260,7 @@ func registerGet(s *mcp.Server, t tools) {
 			if limit <= 0 {
 				limit = defaultHistoryLimit
 			}
-			ev, err := t.svc.History(ctx, p, skills.HistoryFilter{Skill: in.Skill, After: in.After, Limit: limit})
-			sort.SliceStable(ev, func(i, j int) bool { return ev[i].Seq > ev[j].Seq })
+			ev, err := t.svc.History(ctx, p, skills.HistoryFilter{Skill: in.Skill, After: in.After, Before: in.Before, Limit: limit})
 			out := historyOut{Events: make([]eventOut, 0, len(ev))}
 			for _, e := range ev {
 				by := skills.Principal{Subject: e.Actor, Name: e.ActorName, Agent: e.Agent}.By()
