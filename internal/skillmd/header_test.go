@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -232,6 +233,9 @@ func FuzzHeader(f *testing.F) {
 			t.Skip()
 		}
 		desc = strings.TrimSpace(inLF(desc))
+		if utf8.RuneCountInString(desc) > skills.MaxDescription || len(raw)+6*len(desc) > MaxHeader {
+			t.Skip() // a header this large is refused, and rightly
+		}
 		for _, name := range []string{"b-2", "123", "null"} {
 			got, err := ReadHeader(h.WithName(name))
 			if err != nil || h.HasName && got.Name != name || got.Description != h.Description {
