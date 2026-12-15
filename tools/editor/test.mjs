@@ -43,10 +43,15 @@ const srv = spawn(bin, ["serve", "--listen", `127.0.0.1:${port}`], {
 const fakePort = await freePort();
 const fakeBase = `http://127.0.0.1:${fakePort}`;
 const fake = spawn(fakeBin, ["-listen", `127.0.0.1:${fakePort}`, "-db", "file:" + path.join(dir, "fake.db")], { stdio: ["ignore", "inherit", "inherit"] });
-const stop = () => { srv.kill(); fake.kill(); rmSync(dir, { recursive: true, force: true }); };
+// The same UI behind a sign-in whose sessions last 4 seconds, for the step that lets a session end.
+const sessionTTL = 4000;
+const signPort = await freePort();
+const signBase = `http://127.0.0.1:${signPort}`;
+const sign = spawn(fakeBin, ["-listen", `127.0.0.1:${signPort}`, "-db", "file:" + path.join(dir, "sign.db"), "-oidc-ttl", `${sessionTTL}ms`], { stdio: ["ignore", "inherit", "inherit"] });
+const stop = () => { srv.kill(); fake.kill(); sign.kill(); rmSync(dir, { recursive: true, force: true }); };
 
 async function ready() {
-  for (const b of [base, fakeBase]) {
+  for (const b of [base, fakeBase, signBase]) {
     let up = false;
     for (let i = 0; i < 100 && !up; i++) {
       try { up = (await fetch(b + "/readyz")).ok; } catch { /* not yet */ }
@@ -240,6 +245,66 @@ async function runImport(browser) {
     await shot("scan-error");
     const v = await page.evaluate(() => window.__v || []);
     assert.deepEqual(v, [], "CSP violations");
+  });
+  await ctx.close();
+}
+
+// runSession lets the web session end while an editor is open: the save is
+// answered with a page that keeps the text, and after a new sign-in in another
+// tab "Send again" saves it byte for byte. Also an htmx POST, which must show the page.
+async function runSession(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 1000 }, colorScheme: "light" });
+  const page = await ctx.newPage();
+  const L = (s) => `${which}: ${s}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const isSave = (r) => r.method() === "POST" && /\/cards\/\d+\/save$/.test(r.url());
+  let sent, id;
+
+  await step(L("session: sign in, open the editor on a card with CRLF, change the text"), async () => {
+    await page.goto(signBase + "/skills/notes");
+    const hrefs = await page.locator("a[href*='edit=1']").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+    id = /card=(\d+)/.exec(hrefs.at(-1))[1]; // the last card is "Crlf"
+    await page.goto(`${signBase}/skills/notes?card=${id}&edit=1#card-${id}`);
+    await content(page).waitFor({ timeout: 10000 });
+    await setDoc(page, (await value(page)) + " typed é世\u{1F600} <b>&</b>");
+  });
+
+  await step(L("session: a save after the session ended answers 401 and keeps the text"), async () => {
+    await sleep(sessionTTL + 1500);
+    const [req] = await Promise.all([page.waitForRequest(isSave), page.locator("form.ce button.primary").click()]);
+    sent = new URLSearchParams(req.postData() || "");
+    assert.ok(sent.get("body_json").includes("typed"), "the editor posts its text");
+    assert.equal((await req.response()).status(), 401);
+    await page.getByText("Nothing was saved").waitFor();
+    assert.equal(await page.locator("input[name=body_json]").inputValue(), sent.get("body_json"));
+  });
+
+  await step(L("session: an htmx POST shows the same page, CR and LF kept"), async () => {
+    const crlf = "from htmx\r\nsecond\rlone CR\n\ttab \u00e9\u{1F600} <b>&\"'";
+    await page.evaluate(([id, fields, text]) => {
+      const csrf = document.querySelector("input[name=csrf]").value;
+      return htmx.ajax("POST", `/cards/${id}/save`, { target: "body", swap: "innerHTML", values: { ...fields, csrf, body_json: text } });
+    }, [id, Object.fromEntries(sent), crlf]);
+    await page.waitForFunction((t) => document.querySelector("input[name=body_json]")?.value === t, crlf);
+    assert.ok(await page.getByText("Nothing was saved").isVisible());
+    // Put the typed text back for the next step.
+    await page.evaluate((v) => { document.querySelector("input[name=body_json]").value = v; }, sent.get("body_json"));
+  });
+
+  await step(L("session: sign in again in a new tab, then Send again saves the exact text"), async () => {
+    const [popup] = await Promise.all([ctx.waitForEvent("page"), page.getByRole("link", { name: /Sign in again/ }).click()]);
+    await popup.waitForLoadState("load");
+    assert.equal(new URL(popup.url()).pathname, "/");
+    await popup.close();
+    const [req] = await Promise.all([page.waitForRequest(isSave), page.getByRole("button", { name: "Send again" }).click()]);
+    const again = new URLSearchParams(req.postData() || "");
+    for (const k of ["body_json", "rev", "title"]) assert.equal(again.get(k), sent.get(k), k);
+    assert.equal((await req.response()).status(), 303);
+    await page.waitForLoadState("load");
+    await page.goto(`${signBase}/skills/notes?card=${id}&edit=1#card-${id}`);
+    await content(page).waitFor({ timeout: 10000 });
+    assert.equal(await value(page), JSON.parse(sent.get("body_json")));
+    assert.ok(JSON.parse(sent.get("body_json")).includes("\r\n"), "the card kept its CRLF");
   });
   await ctx.close();
 }
@@ -619,6 +684,7 @@ async function run() {
   });
   await off.close();
   await runImport(browser);
+  await runSession(browser);
   await browser.close();
 }
 

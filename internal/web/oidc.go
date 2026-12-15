@@ -22,6 +22,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/szymonrychu/any-skills/internal/api"
+	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -56,13 +57,18 @@ type OIDCConfig struct {
 	Resolve func(skills.Principal) skills.Principal
 	// Tenants lists the tenants groups grant; with several the UI shows a picker.
 	Tenants func(groups []string) []skills.TenantID
-	Now     func() time.Time // time.Now when nil
+	// SessionTTL is how long a session (and the tenant choice) lasts from
+	// sign-in, whatever the ID token's own expiry is; config.DefaultSessionTTL
+	// when zero. The ID token is verified, expiry included, at the callback only.
+	SessionTTL time.Duration
+	Now        func() time.Time // time.Now when nil
 }
 
 // OIDC is the browser login: the /auth routes and the session authenticator.
-// The session is an AES-GCM sealed cookie: no server state, and no refresh
-// token is stored, so a session ends with the ID token and the user logs in
-// again.
+// The session is an AES-GCM sealed cookie: no server state, no refresh token
+// and no sliding renewal. It ends SessionTTL after sign-in, whatever the ID
+// token's expiry; a group removed at the identity provider therefore keeps
+// working here until then.
 type OIDC struct {
 	c        OIDCConfig
 	oauth    *oauth2.Config
@@ -76,6 +82,9 @@ type OIDC struct {
 func NewOIDC(ctx context.Context, c OIDCConfig) (*OIDC, error) {
 	if c.Now == nil {
 		c.Now = time.Now
+	}
+	if c.SessionTTL == 0 {
+		c.SessionTTL = config.DefaultSessionTTL
 	}
 	client := &http.Client{Timeout: httpTimeout}
 	ctx = oidc.ClientContext(ctx, client)
@@ -108,7 +117,7 @@ func NewOIDC(ctx context.Context, c OIDCConfig) (*OIDC, error) {
 }
 
 // session is the session cookie payload: the mapped principal (its tenant
-// set only without tenancy.tenants) and when the ID token ends.
+// set only without tenancy.tenants) and when the session ends.
 type session struct {
 	Subject string   `json:"s"`
 	Name    string   `json:"n"`
@@ -216,13 +225,27 @@ func (o *OIDC) authenticator(bearer api.Authenticator) api.Authenticator {
 		if selected == "" {
 			selected = o.chosen(r, s)
 		}
+		if selected == "" && len(o.c.Tenants(s.Groups)) > 1 {
+			return skills.Principal{}, errChooseTenant
+		}
 		p, err := o.c.Select(skills.Principal{Subject: s.Subject, Name: s.Name, TenantID: skills.TenantID(s.Tenant), Groups: s.Groups}, selected)
 		if err != nil {
+			if selected == "" && errors.Is(err, skills.ErrForbidden) {
+				return skills.Principal{}, errNoTenant
+			}
 			return skills.Principal{}, err
 		}
 		return o.c.Resolve(p), nil
 	}
 }
+
+var (
+	// errChooseTenant is a login in several tenants that has chosen none: a
+	// page shows the choice, anything else is refused with this text.
+	errChooseTenant = skills.Refused(skills.ErrForbidden, "choose a tenant first: open a page and pick one")
+	// errNoTenant is a login whose groups grant no tenant at all.
+	errNoTenant = skills.Refused(skills.ErrForbidden, "your login is in no tenant: ask an administrator to add one of your groups to a tenant")
+)
 
 // loginHeader is the layout's login data: the tenants to offer (only when
 // several are granted), the one in force and the page to return to.
@@ -389,14 +412,17 @@ func (o *OIDC) callback(w http.ResponseWriter, r *http.Request) error {
 		return errors.New("id token claims unreadable")
 	}
 	pr := o.c.Map(claims, id.Subject)
-	v, err := o.seal("session", session{Subject: pr.Subject, Name: pr.Name, Tenant: string(pr.TenantID), Groups: pr.Groups, Expiry: id.Expiry.Unix()})
+	// The ID token is verified above, expiry included; the session then lasts
+	// SessionTTL from now, whatever the token's own (often 60 s) expiry is.
+	end := o.c.Now().Add(o.c.SessionTTL)
+	v, err := o.seal("session", session{Subject: pr.Subject, Name: pr.Name, Tenant: string(pr.TenantID), Groups: pr.Groups, Expiry: end.Unix()})
 	if err != nil {
 		return err
 	}
 	if len(v) > maxCookie {
 		return errCookieTooLarge
 	}
-	o.setCookie(w, sessionCookie, v, id.Expiry)
+	o.setCookie(w, sessionCookie, v, end)
 	o.setCookie(w, tenantCookie, "", time.Time{}) // a new login starts without a stored choice
 	http.Redirect(w, r, p.Next, http.StatusSeeOther)
 	return nil

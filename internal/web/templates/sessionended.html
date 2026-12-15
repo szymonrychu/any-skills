@@ -1,0 +1,8 @@
+{{template "head" .}}
+<h1>Sign-in ended</h1>
+<p class="err flash">Your sign-in ended. Nothing was saved.</p>
+<p><a href="/auth/login?next=%2F" target="_blank" rel="noopener">Sign in again in a new tab</a>, then come back to this tab{{if not .Multipart}} and press Send again: the same text is sent to the same place{{end}}.</p>
+{{if .Multipart}}<p>This form held a file, which is not kept: after you have signed in, go back to the page and choose the file again.</p>
+{{else}}<form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{.Fields}}<button type="submit" class="primary">Send again</button></form>
+{{end}}
+{{template "foot" .}}

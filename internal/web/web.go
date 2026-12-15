@@ -16,7 +16,10 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,6 +147,9 @@ func secure(next http.Handler) http.Handler {
 func (h *handler) guard(f pageFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := h.o.Auth(r)
+		if err != nil && h.sessionEnded(w, r, err) {
+			return
+		}
 		if err == nil && r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r.Pattern))
 			err = h.checkCSRF(r)
@@ -155,6 +161,59 @@ func (h *handler) guard(f pageFunc) http.HandlerFunc {
 			h.failFor(w, r, p, err)
 		}
 	}
+}
+
+// sessionEnded answers a POST whose browser session ended, so the typed text
+// is not lost, and reports whether it did. It never runs for a request with an
+// Authorization header, and it echoes the fields only after the CSRF check
+// passed for this very request (the same-origin header and the token of the
+// browser's own cookie): without that the answer is the plain error, with no
+// field in it. A multipart form (a file upload) is not echoed.
+func (h *handler) sessionEnded(w http.ResponseWriter, r *http.Request, err error) bool {
+	if h.o.OIDC == nil || r.Method != http.MethodPost || r.Header.Get("Authorization") != "" || !errors.Is(err, skills.ErrUnauthenticated) {
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r.Pattern))
+	if cerr := h.checkCSRF(r); cerr != nil {
+		if errors.Is(cerr, errCSRF) {
+			cerr = err
+		}
+		h.fail(w, r, cerr)
+		return true
+	}
+	data := map[string]any{"Title": "Sign-in ended", "Action": safeNext(r.URL.RequestURI())}
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		data["Multipart"] = true
+	} else {
+		data["Fields"] = hiddenFields(r.PostForm)
+	}
+	if isHTMX(r) {
+		// htmx swaps no 4xx answer unless the layout's responseHandling says so
+		// (it does for 401); the page then replaces the body.
+		w.Header().Set("HX-Retarget", "body")
+		w.Header().Set("HX-Reswap", "innerHTML")
+	}
+	h.render(w, r, http.StatusUnauthorized, "sessionended.html", data)
+	return true
+}
+
+// hiddenFields is the posted form as hidden inputs, in key order, without the
+// CSRF token (the page carries its own). Names and values are escaped by
+// html/template's escaper; CR, LF and TAB are written as character references
+// because a browser would otherwise normalise a raw CR or CRLF in the markup
+// and the text would no longer come back byte for byte.
+func hiddenFields(form url.Values) template.HTML {
+	esc := strings.NewReplacer("\r", "&#13;", "\n", "&#10;", "\t", "&#9;")
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(form)) {
+		if k == "csrf" {
+			continue
+		}
+		for _, v := range form[k] {
+			b.WriteString(`<input type="hidden" name="` + esc.Replace(template.HTMLEscapeString(k)) + `" value="` + esc.Replace(template.HTMLEscapeString(v)) + `">`)
+		}
+	}
+	return template.HTML(b.String()) //nolint:gosec // every byte of the markup above is a literal or escaped
 }
 
 var errCSRF = errors.New("csrf token mismatch")
@@ -257,6 +316,10 @@ func statusOf(err error) (int, string) {
 // the names in it as links; the detail of anything else is only logged.
 func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Principal, err error) {
 	if h.o.OIDC != nil && h.o.OIDC.redirect(w, r, err) {
+		return
+	}
+	if errors.Is(err, errChooseTenant) && r.Method == http.MethodGet {
+		h.render(w, r, http.StatusOK, "tenants.html", map[string]any{"Title": "Choose a tenant"})
 		return
 	}
 	code, msg := statusOf(err)

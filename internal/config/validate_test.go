@@ -3,6 +3,7 @@ package config_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/cli"
 	"github.com/szymonrychu/any-skills/internal/config"
@@ -26,6 +27,10 @@ func TestValidateRejects(t *testing.T) {
 		{"http issuer", "auth: {oidc: {issuer: 'http://idp.example.com'}}", "auth.oidc.issuer"},
 		{"bad remote url", "remote: {url: 'ftp://x'}", "remote.url"},
 		{"bad log level", "log: {level: loud}", "log.level"},
+		{"session ttl too short", "ui: {session_ttl: 4m59s}", "ui.session_ttl"},
+		{"session ttl too long", "ui: {session_ttl: 24h1s}", "ui.session_ttl"},
+		{"session ttl zero", "ui: {session_ttl: 0s}", "ui.session_ttl"},
+		{"session ttl not a duration", "ui: {session_ttl: soon}", "session_ttl"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -37,6 +42,26 @@ func TestValidateRejects(t *testing.T) {
 				t.Errorf("want ErrInvalid: %v", err)
 			}
 		})
+	}
+}
+
+func TestSessionTTLDefaultAndBounds(t *testing.T) {
+	cfg, _, err := config.Load(config.Options{Path: writeYAML(t, "log: {level: info}\n")})
+	if err != nil || cfg.UI.SessionTTL != 8*time.Hour {
+		t.Fatalf("default session_ttl = %v, %v; want 8h", cfg.UI.SessionTTL, err)
+	}
+	for _, v := range []string{"5m", "90m", "24h"} {
+		if _, _, err = config.Load(config.Options{Path: writeYAML(t, "ui: {session_ttl: "+v+"}\n")}); err != nil {
+			t.Errorf("session_ttl %s rejected: %v", v, err)
+		}
+	}
+	_, _, err = config.Load(config.Options{Path: writeYAML(t, "ui: {session_ttl: 1m}\n")})
+	if err == nil || !strings.Contains(err.Error(), "between 5m and 24h") {
+		t.Errorf("message = %v, want it to name the bounds", err)
+	}
+	t.Setenv("ANY_SKILLS_UI__SESSION_TTL", "30m")
+	if cfg, _, err = config.Load(config.Options{}); err != nil || cfg.UI.SessionTTL != 30*time.Minute {
+		t.Errorf("env session_ttl = %v, %v; want 30m", cfg.UI.SessionTTL, err)
 	}
 }
 

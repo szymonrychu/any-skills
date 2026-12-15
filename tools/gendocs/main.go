@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/invopop/jsonschema"
 	"github.com/spf13/cobra/doc"
@@ -126,6 +127,8 @@ func row(out *strings.Builder, key string, envOK bool, typ, def, desc string) {
 
 func typeName(t reflect.Type) string {
 	switch {
+	case t == reflect.TypeFor[time.Duration]():
+		return "duration"
 	case t.Kind() == reflect.Slice:
 		return "list of " + t.Elem().Kind().String()
 	default:
