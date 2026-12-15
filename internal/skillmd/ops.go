@@ -15,8 +15,26 @@ import (
 // mean the same. Every operation that can fail checks Swallowed: when the
 // change would leave a code block or an HTML comment open over the cards after
 // it, it is refused and the document is as it was.
+//
+// Each operation compiles and re-parses the whole text twice (linear in its
+// size) to count swallowed headings; an API that runs many operations at once
+// should check Swallowed once per batch instead.
 
-const swallowText = "this text leaves a code block or an HTML comment open, so the cards after it would disappear; close it first"
+const (
+	swallowText = "this text leaves a code block or an HTML comment open, so the cards after it would disappear; close it first"
+	titleText   = "a card title is one line of 1 to 200 characters"
+	maxTitle    = 200
+)
+
+// checkTitle refuses a title that would not be read back as the same one line
+// heading: empty, over maxTitle characters or holding a line break.
+func checkTitle(title string) error {
+	t := strings.TrimSpace(title)
+	if t == "" || utf8.RuneCountInString(t) > maxTitle || strings.ContainsAny(t, "\r\n\u0085\u2028\u2029") {
+		return skills.Refused(skills.ErrInvalid, titleText)
+	}
+	return nil
+}
 
 func refuse(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{skills.ErrInvalid}, a...)...)
@@ -52,18 +70,27 @@ func (d *Doc) SetBody(n *Node, body string) error {
 
 // Rename gives n a new title and a generated heading line. The same title
 // changes nothing. A root without a heading gets one.
-func (d *Doc) Rename(n *Node, title string) {
-	title = strings.TrimSpace(title)
-	if title == n.Title {
-		return
-	}
-	n.Title, n.Heading = title, nil
-	if n.NoHeading {
-		n.NoHeading, n.Lead = false, nil
-		if n.Body == "" {
-			n.Tail = nil
+func (d *Doc) Rename(n *Node, title string) error {
+	return d.change(func() error {
+		if _, _, _, ok := d.locate(n); !ok {
+			return refuse("the card is not in this text")
 		}
-	}
+		if err := checkTitle(title); err != nil {
+			return err
+		}
+		title = strings.TrimSpace(title)
+		if title == n.Title {
+			return nil
+		}
+		n.Title, n.Heading = title, nil
+		if n.NoHeading {
+			n.NoHeading, n.Lead = false, nil
+			if n.Body == "" {
+				n.Tail = nil
+			}
+		}
+		return nil
+	})
 }
 
 // Move puts n, with everything under it, under parent at pos (counted without
@@ -113,6 +140,9 @@ func (d *Doc) Split(n *Node, offset int, title string) (*Node, error) {
 		}
 		if parent == nil {
 			return refuse("the top card cannot be split, as it can have no card next to it")
+		}
+		if err := checkTitle(title); err != nil {
+			return err
 		}
 		size := utf8.RuneCountInString(n.Body)
 		if offset <= 0 || offset >= size {
@@ -320,6 +350,8 @@ func (d *Doc) Add(parent *Node, pos int, n *Node) error {
 			case err != nil:
 			case in[c]:
 				err = refuse("the card is already in this text")
+			case c.Heading == nil && checkTitle(c.Title) != nil:
+				err = checkTitle(c.Title)
 			default:
 				err = CheckMarkers(c.Body)
 			}

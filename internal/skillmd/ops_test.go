@@ -45,8 +45,7 @@ func TestCardOperations(t *testing.T) {
 		}, "Tidy desk(Papers(Old),Cables)",
 			tidyHeader + tidyRoot + "##   Papers\r\n\r\nSort them.\r\n\r\nFile them by date.\r\n\r\n" + tidyOld + tidyCables},
 		{"rename", func(t *testing.T, d *Doc) error {
-			d.Rename(card(t, *d, "Papers"), " Paper stacks ")
-			return nil
+			return d.Rename(card(t, *d, "Papers"), " Paper stacks ")
 		}, "Tidy desk(Paper stacks(Old),Cables)",
 			tidyHeader + tidyRoot + "## Paper stacks\r\n\r\nSort them.\r\n\r\n\r\nFile them.\r\n\r\n" + tidyOld + tidyCables},
 		{"move", func(t *testing.T, d *Doc) error {
@@ -122,11 +121,15 @@ func TestEditBodyOfEmptyCard(t *testing.T) {
 
 func TestRenameRootWithoutHeading(t *testing.T) {
 	d := parse(t, "---\nname: a\n---\n\nintro\n\n# B\n\nb\n")
-	d.Rename(d.Root, "the-skill") // the same title changes nothing
+	if err := d.Rename(d.Root, "the-skill"); err != nil { // the same title changes nothing
+		t.Fatal(err)
+	}
 	if got := d.Compile(); got != "---\nname: a\n---\n\nintro\n\n# B\n\nb\n" {
 		t.Errorf("same title changed the text: %q", got)
 	}
-	d.Rename(d.Root, "Start")
+	if err := d.Rename(d.Root, "Start"); err != nil {
+		t.Fatal(err)
+	}
 	if got, want := d.Compile(), "---\nname: a\n---\n\n# Start\n\nintro\n\n# B\n\nb\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -399,6 +402,52 @@ func TestCardTextMarkers(t *testing.T) {
 	}
 }
 
+func TestTitleRule(t *testing.T) {
+	long := strings.Repeat("\u0105", 200)
+	for _, title := range []string{"", "  ", "x\n# injected", "x\r# injected", "x\u0085y", "x\u2028y", "x\u2029y", long + "a"} {
+		d := parse(t, tidy)
+		papers := card(t, d, "Papers")
+		for name, err := range map[string]error{
+			"rename":   d.Rename(papers, title),
+			"split":    second(d.Split(papers, 3, title)),
+			"add":      d.Add(d.Root, 0, &Node{Title: title}),
+			"tree add": d.Add(d.Root, 0, &Node{Title: "ok", Children: []*Node{{Title: title}}}),
+		} {
+			if err == nil || err.Error() != titleText || !errors.Is(err, skills.ErrInvalid) {
+				t.Errorf("%s %q: got %v", name, title, err)
+			}
+		}
+		if got := d.Compile(); got != tidy {
+			t.Errorf("%q changed the text: %q", title, got)
+		}
+	}
+	d := parse(t, tidy)
+	if err := d.Rename(card(t, d, "Papers"), long); err != nil {
+		t.Errorf("200 characters: %v", err)
+	}
+}
+
+// TestParseEmptyTitle documents a quirk of Parse: a heading whose text is only
+// a form feed is a card titled "". Join leaves such a title out.
+func TestParseEmptyTitle(t *testing.T) {
+	d := parse(t, "# A\n\na\n\n## \f\n\nb\n")
+	if got := outline(d.Root); got != "A()" {
+		t.Fatalf("tree %s", got)
+	}
+	if _, err := d.Join(d.Root.Children[0]); err == nil {
+		t.Fatal("joined a first child")
+	}
+	if err := d.Add(d.Root, 0, &Node{Title: "Z", Body: "z"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Join(d.Root.Children[1]); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.Compile(), "# A\n\na\n\n## Z\n\nz\n\nb\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func second[T any](_ T, err error) error { return err }
 
 func TestInverses(t *testing.T) {
@@ -527,7 +576,7 @@ var (
 		"", "new text", "line one\nline two\r\n", "```\nopen fence", "<!-- open", "x\n\n## inner\n\ntext\n\n### deeper\nmore",
 		"- item\n\n  ```\ncode", "  \n\nspaced\n\n", "# top in body", "a\rb\r\nc", "~~~\nclosed\n~~~", "    # indented code",
 	}
-	opTitles = []string{"New", "  Spaced  ", "```", "C#", "x ##", "Porz\u0105dek \U0001F9F9", "<!--"}
+	opTitles = []string{"New", "  Spaced  ", "```", "C#", "x ##", "Porz\u0105dek \U0001F9F9", "<!--", "x\n# injected", " ", "a\u2028# b"}
 )
 
 // checkOps runs the operations the script names on src and checks, after
@@ -555,7 +604,7 @@ func checkOps(t *testing.T, src string, s *script) {
 		case 0:
 			err = d.SetBody(n, opBodies[s.next()%len(opBodies)])
 		case 1:
-			d.Rename(n, opTitles[s.next()%len(opTitles)])
+			err = d.Rename(n, opTitles[s.next()%len(opTitles)])
 		case 2:
 			to, pos := all[s.next()%len(all)], s.next()%4-1
 			from, i := placeOf(d, n)
@@ -671,11 +720,31 @@ func checkOps(t *testing.T, src string, s *script) {
 		if n := d.Swallowed(); n != 0 {
 			t.Fatalf("step %d: op %d swallowed %d headings: %q", step, op, n, d.Compile())
 		}
+		checkReparse(t, step, d)
 	}
 	checkUntouched(t, d, func(n *Node) bool {
 		f, ok := original[n]
 		return ok && !touched[n] && f == fieldsOf(n)
 	})
+}
+
+// checkReparse: an import of the compiled text finds exactly the cards of the
+// tree and the headings written inside card text; none is lost and no title
+// adds one. (Nesting is not compared: Compile writes a generated heading at the
+// card's depth, whatever level its parent's source heading has.)
+func checkReparse(t *testing.T, step int, d Doc) {
+	t.Helper()
+	out := d.Compile()
+	want := 0
+	for _, c := range cards(d) {
+		if !c.NoHeading {
+			want++
+		}
+		want += len(headings(c.Body))
+	}
+	if got := len(headings(out[len(d.Header):])); got != want {
+		t.Fatalf("step %d: %q holds %d headings, the tree %d", step, out, got, want)
+	}
 }
 
 func val2(s *string) string {
