@@ -303,7 +303,7 @@ func registerEdit(s *mcp.Server, t tools) {
 			d, err := svc.GetDraft(ctx, p, in.Skill)
 			return outlineOut{draftHead: headOf(d), Header: d.Header, Cards: cardsOf(d.Cards), Files: filesOf(d.Files), MentionedBy: mentionsOf(d.MentionedBy), label: "draft of " + in.Skill}, err
 		})
-	add(s, t, rw("outline_import", "Replace the draft's cards with a markdown document, one card per heading. file_name must end in .md or .markdown. draft_rev is from outline_get (or the error text of a stale call)."),
+	add(s, t, rw("outline_import", "Replace the draft's cards with a markdown document, one card per heading. file_name must end in .md or .markdown. draft_rev is from outline_get (or the error text of a stale call). Every card gets a new id and revision, so read the cards again with outline_get afterwards."),
 		func(ctx context.Context, p skills.Principal, in outlineImportIn) (draftCardsOut, error) {
 			d, err := svc.ImportOutline(ctx, p, in.Skill, in.FileName, in.Markdown, in.DraftRev)
 			return draftCardsOut{headOf(d), cardsOf(d.Cards)}, err
