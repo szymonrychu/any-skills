@@ -167,6 +167,7 @@ CREATE INDEX events_tenant_seq ON events (tenant_id, seq);
 CREATE INDEX events_skill_seq ON events (tenant_id, skill_id, seq);
 CREATE INDEX skills_category ON skills (tenant_id, category_id);
 CREATE INDEX draft_mentions_skill ON draft_mentions (tenant_id, skill_id);
+CREATE INDEX cards_parent ON cards (tenant_id, skill_id, parent_id);
 CREATE INDEX draft_files_blob ON draft_files (tenant_id, sha256);
 CREATE INDEX version_files_blob ON version_files (tenant_id, sha256);
 CREATE INDEX draft_mentions_target ON draft_mentions (tenant_id, target_id);

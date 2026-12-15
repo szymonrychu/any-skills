@@ -17,7 +17,7 @@ func TestReaderSeesNoDraftOnlySkill(t *testing.T) {
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		ctx, w, r := t.Context(), writer(), reader()
 		mk(t, e, "public", "git", "# P\n\nText.\n")
-		ok(t, e.PublishForTest(ctx, w, "public", 1))
+		publish(t, e, w, "public", 1)
 		mk(t, e, "secret-draft", "git", uses("Steps", "public"))
 		mk(t, e, "other-secret", "ops", "")
 
@@ -66,15 +66,16 @@ func TestReaderHistoryMatchesByID(t *testing.T) {
 		old := mk(t, e, "x", "git", "")
 		ok(t, e.DeleteSkill(ctx, w, "x", old.Rev))
 		mk(t, e, "x", "git", "")
-		ok(t, e.PublishForTest(ctx, w, "x", 1))
+		publish(t, e, w, "x", 1)
 		var got []string
 		for _, ev := range must(e.History(ctx, r, skills.HistoryFilter{})) {
 			if ev.Skill != "" {
 				got = append(got, ev.Action)
 			}
 		}
-		if !slices.Equal(got, []string{"skill_created"}) {
-			t.Errorf("a reader sees %v of x, want only the new one's skill_created", got)
+		slices.Sort(got)
+		if !slices.Equal(got, []string{"published", "skill_created"}) {
+			t.Errorf("a reader sees %v of x, want only the new one's skill_created and published", got)
 		}
 	})
 }
@@ -135,7 +136,7 @@ func BenchmarkSearchWithLimit(b *testing.B) {
 		if _, err := e.CreateSkill(ctx, w, skills.SkillInput{Name: name, Description: "d", Category: "git"}); err != nil {
 			b.Fatal(err)
 		}
-		if err := e.PublishForTest(ctx, w, name, 1); err != nil {
+		if _, err := e.Publish(ctx, w, name, skills.PublishInput{DraftRev: 1}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -158,7 +159,7 @@ func TestReaderHistoryIsBounded(t *testing.T) {
 	for i := range 600 {
 		name := fmt.Sprintf("skill-%03d", i)
 		must(e.CreateSkill(ctx, w, skills.SkillInput{Name: name, Description: "d", Category: "git"}))
-		ok(t, e.PublishForTest(ctx, w, name, 1))
+		publish(t, e, w, name, 1)
 	}
 	before := e.Store().QueryCount()
 	got := must(e.History(ctx, reader(), skills.HistoryFilter{Limit: 50}))
