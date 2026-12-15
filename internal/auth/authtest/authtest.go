@@ -39,6 +39,7 @@ type Issuer struct {
 	grants       map[string]grant
 	refreshes    map[string]bool // valid refresh tokens
 	badChallenge bool
+	deviceChall  string // PKCE challenge of the pending device authorization
 }
 
 // grant is an authorization code the authorize endpoint issued.
@@ -58,7 +59,7 @@ func New(t testing.TB) *Issuer {
 			i.token(t, w, r)
 			return
 		case "/device":
-			i.device(w)
+			i.device(w, r)
 			return
 		case "/.well-known/openid-configuration":
 			i.discovery(w, r)
@@ -169,8 +170,18 @@ func (i *Issuer) discovery(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(doc)
 }
 
-// device is the device authorization endpoint (RFC 8628).
-func (i *Issuer) device(w http.ResponseWriter) {
+// device is the device authorization endpoint (RFC 8628). Like a client that
+// requires PKCE, it refuses a request without an S256 challenge.
+func (i *Issuer) device(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil || r.PostForm.Get("code_challenge_method") != "S256" || r.PostForm.Get("code_challenge") == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_request","error_description":"Missing parameter: code_challenge_method"}`))
+		return
+	}
+	i.mu.Lock()
+	i.deviceChall = r.PostForm.Get("code_challenge")
+	i.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"device_code": "dev-1", "user_code": "ABCD-EFGH", "verification_uri": "https://idp.example.com/device", "expires_in": 60, "interval": 1,
@@ -218,7 +229,9 @@ func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 			idClaims[k] = v
 		}
 	case "urn:ietf:params:oauth:grant-type:device_code":
-		if r.PostForm.Get("device_code") != "dev-1" {
+		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
+		if r.PostForm.Get("device_code") != "dev-1" || i.deviceChall == "" || base64.RawURLEncoding.EncodeToString(sum[:]) != i.deviceChall {
+			i.badChallenge = i.badChallenge || r.PostForm.Get("device_code") == "dev-1"
 			i.mu.Unlock()
 			fail("invalid_grant")
 			return

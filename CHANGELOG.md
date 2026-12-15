@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CLI: `any-skills login --device` now sends a PKCE (S256) challenge with the device authorization request and the verifier with the token request, so it works with an identity provider whose client requires PKCE (it failed with "Missing parameter: code_challenge_method"). Refresh is unchanged.
+
 ## v0.1.1 - 2026-12-15
 
 - Web UI: the session no longer ends with the ID token (an identity provider such as Keycloak issues one that lasts 60 seconds, which made every POST after a minute fail with a bare "unauthenticated" and lose the typed text). New `ui.session_ttl` (default `8h`, at least `5m`, at most `24h`): the session and the tenant choice last that long from sign-in. The ID token is still fully verified at sign-in; there is no refresh token and no renewal. A group removed in the identity provider keeps working in the web UI until the session ends; API and MCP bearer tokens are unchanged.
