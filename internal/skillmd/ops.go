@@ -400,38 +400,53 @@ func (d *Doc) Remove(n *Node) error {
 // its text in the file's line ending without blank lines around it; a card
 // that has source text, such as one just removed, is put back as it is.
 func (d *Doc) Add(parent *Node, pos int, n *Node) error {
+	return d.AddAll(parent, pos, []*Node{n})
+}
+
+// AddAll is Add for several cards at once: they go in one after the other from
+// pos, and the document is checked once, so adding many cards costs one check.
+// Either all go in or none does.
+func (d *Doc) AddAll(parent *Node, pos int, ns []*Node) error {
 	return d.change(func() error {
 		if _, _, _, ok := d.locate(parent); !ok {
 			return refuse("the card to add under is not in this text")
 		}
-		if n == nil {
-			return refuse("no card to add")
-		}
 		in := map[*Node]bool{}
 		walk(d.Root, 1, func(c *Node, _ int) { in[c] = true })
 		var err error
-		walk(n, 1, func(c *Node, _ int) {
-			switch {
-			case err != nil:
-			case in[c]:
-				err = refuse("the card is already in this text")
-			case c.Heading == nil && checkTitle(c.Title) != nil:
-				err = checkTitle(c.Title)
-			default:
-				err = CheckMarkers(c.Body)
+		for _, n := range ns {
+			if n == nil {
+				return refuse("no card to add")
 			}
-			in[c] = true
-			c.NoHeading = false
-			if c.Heading == nil && c.Lead == nil && c.Tail == nil {
-				c.Title, c.Body = strings.TrimSpace(c.Title), MergeEOL("", trimBlank(c.Body), d.eol())
-			}
-		})
+			walk(n, 1, func(c *Node, _ int) {
+				switch {
+				case err != nil:
+				case in[c]:
+					err = refuse("the card is already in this text")
+				case c.Heading == nil && checkTitle(c.Title) != nil:
+					err = checkTitle(c.Title)
+				default:
+					err = CheckMarkers(c.Body)
+				}
+				in[c] = true
+				c.NoHeading = false
+				if c.Heading == nil && c.Lead == nil && c.Tail == nil {
+					c.Title, c.Body = strings.TrimSpace(c.Title), MergeEOL("", trimBlank(c.Body), d.eol())
+				}
+			})
+		}
 		if err != nil {
 			return err
 		}
-		parent.Children = insert(parent.Children, pos, n)
+		for i, n := range ns {
+			at := pos
+			if pos >= 0 {
+				at = pos + i
+			}
+			parent.Children = insert(parent.Children, at, n)
+		}
 		return nil
-	}, n)
+	}, ns...)
 }
 
 // change runs f and undoes everything it did when it fails or leaves more
