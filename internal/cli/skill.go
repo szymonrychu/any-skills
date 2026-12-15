@@ -115,12 +115,15 @@ func (e *publicErr) Unwrap() error { return e.err }
 
 // run opens the service for one command and runs f; its errors print as
 // publicError says.
-func run(cmd *cobra.Command, f func(ctx context.Context, svc skills.Service, p skills.Principal) error) error {
-	remote := false
-	if cfg, err := loadConfig(cmd); err == nil {
-		remote = cfg.Remote.URL != ""
+func run(cmd *cobra.Command, f func(ctx context.Context, svc skills.Service, p skills.Principal) error) (err error) {
+	svc, p, closeFn, err := openService(cmd)
+	if err != nil {
+		return publicError(err, false)
 	}
-	return publicError(withService(cmd, f), remote)
+	// Only the remote client answers Whoami: it is the one that talks to the user's own server.
+	_, remote := svc.(remoteWhoami)
+	defer func() { err = publicError(errors.Join(err, closeFn()), remote) }()
+	return f(cmd.Context(), svc, p)
 }
 
 func newSkillCmd() *cobra.Command {
