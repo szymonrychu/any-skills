@@ -150,19 +150,30 @@ func (h *handler) cardSave(p skills.Principal, w http.ResponseWriter, r *http.Re
 }
 
 // cardSplit saves what the editor holds, then cuts the text at the offset the
-// browser counted (a line break is one character there).
+// browser counted (a line break is one character). When the cut is refused
+// after the save, the card gets its text back, so a refusal changes nothing.
 func (h *handler) cardSplit(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	return h.cardOp(p, w, r, true, func(cc cardCtx) (skills.CardID, error) {
 		at, err := strconv.Atoi(strings.TrimSpace(cc.r.PostFormValue("at")))
-		if err != nil {
-			return 0, skills.Refused(skills.ErrInvalid, "the split offset must be a whole number of characters")
+		if err != nil || at < 1 {
+			return 0, skills.Refused(skills.ErrInvalid, "the split offset must be a whole number of characters, 1 or more: put the cursor where the text is cut")
+		}
+		title := strings.TrimSpace(cc.r.PostFormValue("split_title"))
+		if title == "" {
+			return 0, skills.Refused(skills.ErrInvalid, "the new card needs a title")
 		}
 		card, err := h.save(cc)
 		if err != nil {
 			return 0, err
 		}
-		cut, err := h.o.Service.SplitCard(cc.r.Context(), cc.p, cc.id, card.Rev, characterOffset(card.Body, at), cc.r.PostFormValue("split_title"))
+		cut, err := h.o.Service.SplitCard(cc.r.Context(), cc.p, cc.id, card.Rev, characterOffset(card.Body, at), title)
 		if err != nil {
+			if card.Rev != cc.card.Rev {
+				old := cc.card
+				if _, rerr := h.o.Service.UpdateCard(cc.r.Context(), cc.p, cc.id, skills.CardPatch{Rev: card.Rev, Title: &old.Title, Body: &old.Body}); rerr != nil {
+					return 0, rerr
+				}
+			}
 			return 0, err
 		}
 		return cut[0].ID, nil
@@ -209,27 +220,24 @@ func (h *handler) cardDelete(p skills.Principal, w http.ResponseWriter, r *http.
 	})
 }
 
-// cardMove is a button (dir: up, down, in, out) or a drop (parent and position).
+// cardMove is a button (dir: up, down, in, out) or a drop (after or first_under).
 func (h *handler) cardMove(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	return h.cardOp(p, w, r, false, func(cc cardCtx) (skills.CardID, error) {
-		in := skills.CardMove{Rev: cc.rev}
+		var in skills.CardMove
+		var err error
 		if dir := cc.r.PostFormValue("dir"); dir != "" {
 			if cc.card.Parent == 0 {
 				return 0, skills.Refused(skills.ErrInvalid, "the top card cannot be moved")
 			}
-			var err error
 			if in, err = h.step(cc, dir); err != nil {
 				return 0, err
 			}
 		} else {
-			parent, err1 := strconv.ParseInt(cc.r.PostFormValue("parent"), 10, 64)
-			pos, err2 := strconv.Atoi(cc.r.PostFormValue("position"))
-			if err1 != nil || err2 != nil || parent < 0 || pos < 0 {
-				return 0, skills.ErrInvalid
+			if in, err = h.drop(cc); err != nil {
+				return 0, err
 			}
-			in.Parent, in.Position = skills.CardID(parent), &pos
 		}
-		_, err := h.o.Service.MoveCard(cc.r.Context(), cc.p, cc.id, in)
+		_, err = h.o.Service.MoveCard(cc.r.Context(), cc.p, cc.id, in)
 		return cc.id, err
 	})
 }
@@ -309,4 +317,54 @@ func (h *handler) cardAdd(p skills.Principal, w http.ResponseWriter, r *http.Req
 	}
 	http.Redirect(w, r, cardURL(name, c.ID, true), http.StatusSeeOther)
 	return nil
+}
+
+// drop works out where a dropped card goes from the card it follows (after,
+// with after_rev and the parent the page showed it under) or the parent it
+// becomes the first child of (first_under), against the draft as it is now.
+func (h *handler) drop(cc cardCtx) (skills.CardMove, error) {
+	in := skills.CardMove{Rev: cc.rev}
+	d, err := h.o.Service.GetDraft(cc.r.Context(), cc.p, cc.skill)
+	if err != nil {
+		return in, err
+	}
+	find := func(id skills.CardID) (skills.Card, bool) {
+		for _, c := range d.Cards {
+			if c.ID == id {
+				return c, true
+			}
+		}
+		return skills.Card{}, false
+	}
+	pos := 0
+	if v := cc.r.PostFormValue("first_under"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if _, ok := find(skills.CardID(n)); err != nil || n <= 0 || !ok {
+			return in, skills.ErrNotFound
+		}
+		in.Parent = skills.CardID(n)
+	} else {
+		after, err1 := strconv.ParseInt(cc.r.PostFormValue("after"), 10, 64)
+		parent, err2 := strconv.ParseInt(cc.r.PostFormValue("parent"), 10, 64)
+		got, err3 := strconv.Atoi(cc.r.PostFormValue("after_rev"))
+		if err1 != nil || err2 != nil || err3 != nil || after <= 0 || parent < 0 {
+			return in, skills.ErrInvalid
+		}
+		nb, ok := find(skills.CardID(after))
+		if !ok {
+			return in, skills.ErrNotFound
+		}
+		if nb.Parent != skills.CardID(parent) {
+			return in, &skills.StaleError{What: "card " + strconv.FormatInt(after, 10), Got: got, Now: nb.Rev, Title: nb.Title, Text: nb.Body}
+		}
+		if nb.ID == cc.id {
+			return in, skills.Refused(skills.ErrInvalid, "a card cannot be placed after itself")
+		}
+		in.Parent, pos = nb.Parent, nb.Position+1
+		if cc.card.Parent == nb.Parent && cc.card.Position < pos { // positions count without the moved card
+			pos--
+		}
+	}
+	in.Position = &pos
+	return in, nil
 }
