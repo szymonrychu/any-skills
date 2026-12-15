@@ -18,17 +18,18 @@ const adminOnlyText = "only an admin can bring back a deleted skill"
 // passed; the call then looks again to give the right text.
 var errTaken = errors.New("name or source taken")
 
-// requireAdmin refuses anyone below admin with the text of C7.
-func (e *Engine) requireAdmin(p skills.Principal) error {
-	if !e.access(p.TenantID).Allows(p, skills.RoleAdmin) {
-		return skills.Refused(skills.ErrForbidden, adminOnlyText)
+// requireAdmin refuses anyone below admin, and every agent login whatever its
+// role, with text.
+func (e *Engine) requireAdmin(p skills.Principal, text string) error {
+	if p.AgentClient || !e.access(p.TenantID).Allows(p, skills.RoleAdmin) {
+		return skills.Refused(skills.ErrForbidden, text)
 	}
 	return nil
 }
 
 // DeletedSkills implements skills.Service. Admin only.
 func (e *Engine) DeletedSkills(ctx context.Context, p skills.Principal) (out []skills.DeletedSkill, err error) {
-	if err := e.requireAdmin(p); err != nil {
+	if err := e.requireAdmin(p, "only an admin can see deleted skills"); err != nil {
 		return nil, err
 	}
 	err = e.st.Read(ctx, func(tx *store.Tx) error {
@@ -46,7 +47,7 @@ func (e *Engine) DeletedSkills(ctx context.Context, p skills.Principal) (out []s
 // (in.Name, else its own) and the source must be free among live skills. Admin
 // only, and never through MCP.
 func (e *Engine) UndeleteSkill(ctx context.Context, p skills.Principal, id skills.SkillID, in skills.UndeleteInput) (skills.Draft, error) {
-	if err := e.requireAdmin(p); err != nil {
+	if err := e.requireAdmin(p, adminOnlyText); err != nil {
 		return skills.Draft{}, err
 	}
 	var out skills.Draft
@@ -104,8 +105,11 @@ func (e *Engine) undelete(ctx context.Context, tx *store.Tx, p skills.Principal,
 	}
 	t := p.TenantID
 	s, err := tx.AnySkillByID(ctx, t, id)
-	if err != nil {
+	if errorsIsNotFound(err) {
 		return skills.Draft{}, skills.NotFound("deleted skill")
+	}
+	if err != nil {
+		return skills.Draft{}, err
 	}
 	if s.DeletedAt.IsZero() {
 		return skills.Draft{}, skills.NotFound("deleted skill")
@@ -234,7 +238,11 @@ func (e *Engine) rebuildMentions(ctx context.Context, tx *store.Tx, t skills.Ten
 	}
 	for _, c := range cards {
 		var ids []skills.SkillID
-		for _, text := range []string{c.Title, c.Body} {
+		heading := ""
+		if c.Heading != nil {
+			heading = *c.Heading
+		}
+		for _, text := range []string{c.Title, c.Body, heading} {
 			refs, err := skillmd.FindRefs(text)
 			if err != nil {
 				return public(err)

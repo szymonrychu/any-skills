@@ -70,6 +70,8 @@ func TestRolesPerMethod(t *testing.T) {
 		switch {
 		case role == skills.RoleWrite && name != "GetDraft" && name != "GraphDrafts" && name != "SkillsDrafts":
 			wantText(t, err, skills.ErrForbidden, "this login may read skills, not change them")
+		case name == "DeletedSkills":
+			wantText(t, err, skills.ErrForbidden, "only an admin can see deleted skills")
 		case role == skills.RoleAdmin:
 			wantText(t, err, skills.ErrForbidden, "only an admin can bring back a deleted skill")
 		default:

@@ -150,10 +150,18 @@ func (s *Store) run(ctx context.Context, db *sql.DB, readOnly bool, fn func(tx *
 	if err != nil {
 		return err
 	}
+	// A panic in fn must roll back too: the single SQLite write connection
+	// would otherwise stay inside the transaction for good.
+	done := false
+	defer func() {
+		if !done {
+			_ = tx.Rollback()
+		}
+	}()
 	if err := fn(&Tx{tx: tx, pg: s.pg}); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
+	done = true
 	return tx.Commit()
 }
 

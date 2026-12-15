@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
@@ -43,10 +44,28 @@ func (e *Engine) Categories(ctx context.Context, p skills.Principal) ([]skills.C
 	out := []skills.Category{}
 	err := e.read(ctx, p, skills.RoleRead, func(tx *store.Tx) error {
 		list, err := tx.ListCategories(ctx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		// A reader counts the published skills only: a draft is not theirs to know.
+		var published map[string]int
+		if !e.access(p.TenantID).Allows(p, skills.RoleWrite) {
+			pub, err := tx.ListSkills(ctx, p.TenantID, store.SkillFilter{PublishedOnly: true})
+			if err != nil {
+				return err
+			}
+			published = map[string]int{}
+			for _, s := range pub {
+				published[s.Category]++
+			}
+		}
 		for _, c := range list {
+			if published != nil {
+				c.Skills = published[c.Name]
+			}
 			out = append(out, categoryOf(c))
 		}
-		return err
+		return nil
 	})
 	return out, err
 }
@@ -85,6 +104,27 @@ func (e *Engine) categoryFor(ctx context.Context, tx *store.Tx, p skills.Princip
 	return e.newCategory(ctx, tx, p, name)
 }
 
+// existingCategory returns the category called name; an unknown one is refused
+// with the names that exist.
+func (e *Engine) existingCategory(ctx context.Context, tx *store.Tx, t skills.TenantID, name string) (store.Category, error) {
+	c, err := tx.CategoryByName(ctx, t, name)
+	if err == nil || !errorsIsNotFound(err) {
+		return c, err
+	}
+	all, err := tx.ListCategories(ctx, t)
+	if err != nil {
+		return c, err
+	}
+	if len(all) == 0 {
+		return c, skills.Refused(skills.ErrNotFound, fmt.Sprintf("no category is named %q; there are no categories yet; create one with category_create", name))
+	}
+	valid := make([]string, len(all))
+	for i, x := range all {
+		valid[i] = x.Name
+	}
+	return c, skills.Refused(skills.ErrNotFound, fmt.Sprintf("no category is named %q; valid names: %s", name, strings.Join(valid, ", ")))
+}
+
 // UpdateCategory implements skills.Service.
 func (e *Engine) UpdateCategory(ctx context.Context, p skills.Principal, name, newName string, rev int) (out skills.Category, err error) {
 	err = e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
@@ -99,6 +139,10 @@ func (e *Engine) UpdateCategory(ctx context.Context, p skills.Principal, name, n
 		}
 		if c.Rev != rev {
 			return staleCategory(c, rev)
+		}
+		if newName == name {
+			out = categoryOf(c)
+			return nil
 		}
 		ok, err := tx.RenameCategory(ctx, p.TenantID, c.ID, rev, newName)
 		if err != nil {

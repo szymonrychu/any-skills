@@ -90,6 +90,9 @@ func ok(t *testing.T, err error) {
 // mk creates a skill in the category with the markdown, as the writer.
 func mk(t *testing.T, e *engine.Engine, name, category, markdown string) skills.Draft {
 	t.Helper()
+	if _, err := e.CreateCategory(t.Context(), writer(), category); err != nil && !errors.Is(err, skills.ErrExists) {
+		t.Fatal(err)
+	}
 	return must(e.CreateSkill(t.Context(), writer(), skills.SkillInput{Name: name, Description: "About " + name, Category: category, Markdown: markdown}))
 }
 
