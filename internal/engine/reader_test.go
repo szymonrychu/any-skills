@@ -59,6 +59,26 @@ func TestReaderSeesNoDraftOnlySkill(t *testing.T) {
 	})
 }
 
+func TestReaderHistoryMatchesByID(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w, r := t.Context(), writer(), reader()
+		old := mk(t, e, "x", "git", "")
+		ok(t, e.DeleteSkill(ctx, w, "x", old.Rev))
+		mk(t, e, "x", "git", "")
+		ok(t, e.PublishForTest(ctx, w, "x", 1))
+		var got []string
+		for _, ev := range must(e.History(ctx, r, skills.HistoryFilter{})) {
+			if ev.Skill != "" {
+				got = append(got, ev.Action)
+			}
+		}
+		if !slices.Equal(got, []string{"skill_created"}) {
+			t.Errorf("a reader sees %v of x, want only the new one's skill_created", got)
+		}
+	})
+}
+
 func TestUnknownCategoryIsRefused(t *testing.T) {
 	defer guard(t)
 	e := newEngine(t)
