@@ -12,10 +12,17 @@ auth:
     issuer: https://id.example.com/realms/main
     audience: any-skills
     client_id: any-skills-ui
+  # Tokens of this client run agents; the header X-Any-Skills-Agent names which one.
+  agent_clients:
+    agent-proxy: agents
   claims:
     groups: groups
     groups_map:
       eng-leads: skills-admins
+# Agents may import from these repositories only; people are not limited.
+import:
+  agent_repos:
+    - example-org/skills
 tenancy:
   tenants:
     - name: platform

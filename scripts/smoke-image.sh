@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Container smoke test: run the image, wait for /readyz, ask the API who
-# the local principal is. Usage: scripts/smoke-image.sh IMAGE
+# Container smoke test: run the image, wait for /readyz, ask the API who the
+# local principal is, then create a category and a skill, publish it and read
+# it back. Usage: scripts/smoke-image.sh IMAGE
 set -euo pipefail
 
 image=${1:?usage: smoke-image.sh IMAGE}
@@ -20,4 +21,11 @@ done
 curl -fsS "$base/readyz" >/dev/null
 
 curl -fsS "$base/api/v1/whoami" | grep -q '"subject"' || { echo "whoami did not answer with a subject" >&2; exit 1; }
+
+api=$base/api/v1
+json='Content-Type: application/json'
+curl -fsS -X POST -H "$json" -d '{"name":"smoke"}' "$api/categories" | grep -q '"name":"smoke"' || { echo "category was not created" >&2; exit 1; }
+curl -fsS -X PUT -H "$json" -d '{"description":"A smoke test skill","category":"smoke","markdown":"# Smoke\n\nIt works.\n"}' "$api/skills/smoke-skill" | grep -q '"version":1' || { echo "skill was not published" >&2; exit 1; }
+curl -fsS "$api/skills/smoke-skill" | grep -q 'It works' || { echo "published skill was not read back" >&2; exit 1; }
+curl -fsS "$api/skills?category=smoke" | grep -q '"smoke-skill"' || { echo "skill is not listed" >&2; exit 1; }
 echo "smoke ok: $image"

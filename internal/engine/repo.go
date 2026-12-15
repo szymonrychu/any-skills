@@ -91,9 +91,10 @@ func (e *Engine) repoCall(ctx context.Context, p skills.Principal, repo, version
 	if err := e.agentMay(p, name); err != nil {
 		return "", nil, nil, err
 	}
-	if p.AgentClient && ghskills.IsSHA(strings.ToLower(version)) {
+	if p.AgentClient && hexVersion(version) {
 		// GitHub serves the commits of forks under the parent's name, so a raw
-		// sha says nothing about the repository the owner listed.
+		// sha (also an abbreviated one, which /commits/<x> accepts) says
+		// nothing about the repository the owner listed.
 		return "", nil, nil, skills.Refused(skills.ErrForbidden, "agents name a tag or branch; a commit sha is for people")
 	}
 	if err := valid(); err != nil {
@@ -101,6 +102,20 @@ func (e *Engine) repoCall(ctx context.Context, p skills.Principal, repo, version
 	}
 	cctx, cancel := context.WithTimeout(ctx, e.budget)
 	return name, cctx, cancel, nil
+}
+
+// hexVersion reports whether v is 4 to 40 hex digits, a full or abbreviated
+// commit sha, in either case.
+func hexVersion(v string) bool {
+	if len(v) < 4 || len(v) > 40 {
+		return false
+	}
+	for _, r := range v {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // candidate is one skill of an archive, read as far as can be without the
@@ -446,6 +461,17 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 	defer cancel()
 	start := e.now()
 	sha := strings.ToLower(in.SHA)
+	if p.AgentClient {
+		// An agent's sha must be what its version names now, or a fork's commit
+		// could ride in under a listed repository's name.
+		now, err := e.gh.Resolve(ctx, repo, in.Version)
+		if err != nil {
+			return out, upstream(parent, err)
+		}
+		if now != sha {
+			return out, skills.Refused(skills.ErrConflict, quoted(in.Version)+" no longer points at the commit that was scanned (the tag or branch moved); scan again")
+		}
+	}
 	only := make([]string, len(in.Skills))
 	for i, pick := range in.Skills {
 		only[i] = pick.Path

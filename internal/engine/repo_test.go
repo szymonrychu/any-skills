@@ -914,6 +914,10 @@ func TestAgentsCannotNameACommit(t *testing.T) {
 	wantText(t, err, skills.ErrForbidden, text)
 	_, err = e.RepoImport(t.Context(), agentP(), skills.RepoImportInput{Repo: repo, Version: strings.ToUpper(shaV1), SHA: shaV1, Skills: picks("skills/eng/beta")})
 	wantText(t, err, skills.ErrForbidden, text)
+	for _, v := range []string{shaV1[:7], strings.ToUpper(shaV1[:4]), "dead", "beef"} {
+		_, err = e.RepoScan(t.Context(), agentP(), skills.RepoScanInput{Repo: repo, Version: v})
+		wantText(t, err, skills.ErrForbidden, text)
+	}
 	if n := len(f.Requests()); n != 0 {
 		t.Errorf("GitHub saw %d requests", n)
 	}
@@ -925,5 +929,34 @@ func TestAgentsCannotNameACommit(t *testing.T) {
 	s, err := e.RepoScan(t.Context(), writer(), skills.RepoScanInput{Repo: repo, Version: shaV1})
 	if err != nil || len(s.Problems) != 1 || !strings.Contains(s.Problems[0], "taken as given and may belong to a fork") {
 		t.Errorf("person: %+v %v", s.Problems, err)
+	}
+}
+
+func TestAgentImportShaMustBeWhatTheVersionNamesNow(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	f, _ := fakeRepo(t)
+	useGitHub(e, f)
+	e.Apply(engine.WithAgentRepos([]string{"*"}))
+	// "v1" names shaV1; a different sha under it is refused after one resolve
+	// and before anything is fetched.
+	before := len(f.Requests())
+	_, err := e.RepoImport(t.Context(), agentP(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV2, Skills: picks("skills/eng/beta")})
+	if err == nil || !errors.Is(err, skills.ErrConflict) || !strings.Contains(err.Error(), "scan again") {
+		t.Fatalf("want a conflict telling to scan again, got %v", err)
+	}
+	for _, rq := range f.Requests()[before:] {
+		if strings.Contains(rq.Host+rq.Path, "tar") || strings.Contains(rq.Host, "codeload") {
+			t.Errorf("fetched after the mismatch: %s", rq)
+		}
+	}
+	// The sha the version names is imported.
+	out, err := e.RepoImport(t.Context(), agentP(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1, Skills: picks("skills/eng/beta")})
+	if err != nil || len(out.Results) != 1 || out.Results[0].Result != "imported" {
+		t.Errorf("match: %+v %v", out, err)
+	}
+	// A person is not held to it.
+	if _, err := e.RepoImport(t.Context(), writer(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV2, Skills: picks("skills/eng/beta")}); err != nil {
+		t.Errorf("person: %v", err)
 	}
 }
