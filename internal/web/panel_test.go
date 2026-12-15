@@ -423,6 +423,13 @@ func TestReplaceKeepsTheExecutableMark(t *testing.T) {
 			t.Error("the mark was lost")
 		}
 	}
+	resp, body = s.as("w").postFile("/skills/deploy/files", map[string]string{"draft_rev": strconv.Itoa(s.draft("deploy").DraftRev), "path": "run.sh"}, "run.sh", "newer\n")
+	wantStatus(t, resp, body, http.StatusSeeOther)
+	for _, f := range s.draft("deploy").Files {
+		if f.Path == "run.sh" && f.Executable {
+			t.Error("unticking did not drop the mark")
+		}
+	}
 }
 
 func TestAgentAdminCannotOverride(t *testing.T) {

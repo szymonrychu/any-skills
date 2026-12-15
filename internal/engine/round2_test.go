@@ -264,7 +264,7 @@ func TestAgentAdminCannotOverrideTheCheck(t *testing.T) {
 	agent := admin()
 	agent.AgentClient = true
 	_, err := e.Publish(ctx, agent, "a", skills.PublishInput{DraftRev: rev(t, e, "a"), Override: true})
-	wantText(t, err, skills.ErrForbidden, "only an admin can publish over the check")
+	wantText(t, err, skills.ErrForbidden, "publishing over the check is done by an admin in the web UI")
 	if v := must(e.Publish(ctx, admin(), "a", skills.PublishInput{DraftRev: rev(t, e, "a"), Override: true})); !v.Override {
 		t.Errorf("admin version %+v", v)
 	}

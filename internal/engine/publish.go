@@ -57,6 +57,9 @@ func sameAsVersion(s store.Skill, body string, files []store.FileRef, v store.Ve
 // admin says whether the caller holds the admin role of the tenant; Override
 // without it is refused here, so no caller can skip the gate.
 func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal, s *store.Skill, in skills.PublishInput, admin bool) (skills.Version, error) {
+	if in.Override && p.AgentClient {
+		return skills.Version{}, skills.Refused(skills.ErrForbidden, "publishing over the check is done by an admin in the web UI")
+	}
 	if in.Override && !admin {
 		return skills.Version{}, skills.Refused(skills.ErrForbidden, "only an admin can publish over the check")
 	}
