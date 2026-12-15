@@ -5,6 +5,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -135,4 +136,14 @@ func (h *handler) fileGet(p skills.Principal, w http.ResponseWriter, r *http.Req
 // isText reports whether b is UTF-8 text without a NUL byte.
 func isText(b []byte) bool {
 	return utf8.Valid(b) && !strings.ContainsRune(string(b), 0)
+}
+
+// fileURL is the address of a file of a skill: every segment of the path
+// escaped, so #, ?, % and spaces stay part of the name.
+func fileURL(skill, path string) string {
+	parts := strings.Split(path, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return skillURL(skill) + "/files/" + strings.Join(parts, "/")
 }

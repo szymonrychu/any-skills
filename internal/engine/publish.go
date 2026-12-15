@@ -168,7 +168,7 @@ func (e *Engine) Publish(ctx context.Context, p skills.Principal, name string, i
 		if s.DraftRev != in.DraftRev {
 			return e.draftStale(ctx, tx, t, s, in.DraftRev)
 		}
-		out, err = e.publishTx(ctx, tx, p, &s, in, e.access(t).Allows(p, skills.RoleAdmin))
+		out, err = e.publishTx(ctx, tx, p, &s, in, !p.AgentClient && e.access(t).Allows(p, skills.RoleAdmin))
 		return err
 	})
 	return out, err

@@ -122,8 +122,8 @@ func (e *Engine) DraftFile(ctx context.Context, p skills.Principal, name, path s
 // checkFileRoom refuses a file that would leave a skill with more than the
 // allowed count or bytes, or with a file and a folder of one path.
 func checkFileRoom(files []store.FileRef, in skills.FileInput) error {
-	if first, _, _ := strings.Cut(in.Path, "/"); strings.HasSuffix(first, ":") {
-		return invalidf("%q: the first folder name cannot end in a colon", in.Path)
+	if first, _, _ := strings.Cut(in.Path, "/"); strings.HasSuffix(first, ":") || driveLetter(first) {
+		return invalidf("%q: the first folder name cannot start with a drive letter and a colon or end in a colon", in.Path)
 	}
 	if norm.NFC.String(in.Path) != in.Path {
 		return invalidf("%q is not in Unicode normal form NFC", in.Path)
@@ -273,4 +273,9 @@ func digestFiles(files []store.FileRef) []skillmd.FileRef {
 		out[i] = skillmd.FileRef{Path: f.Path, SHA256: f.SHA256, Executable: f.Executable}
 	}
 	return out
+}
+
+// driveLetter reports whether a path segment starts like a Windows drive (C:x).
+func driveLetter(seg string) bool {
+	return len(seg) >= 2 && seg[1] == ':' && (seg[0]|0x20 >= 'a' && seg[0]|0x20 <= 'z')
 }

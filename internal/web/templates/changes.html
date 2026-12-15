@@ -10,7 +10,7 @@
 {{range .Added}}<li>added <span class="mono">{{.}}</span></li>{{end}}{{range .Edited}}<li>edited <span class="mono">{{.}}</span></li>{{end}}{{range .Removed}}<li>removed <span class="mono">{{.}}</span></li>{{end}}</ul></section>{{end}}
 {{if .Unpublished}}<section class="panel"><h2>Mentioned but not published</h2><ul>{{range .Unpublished}}<li><a href="/skills/{{.}}">{{.}}</a></li>{{end}}</ul></section>{{end}}
 {{if .Findings}}<section class="panel" id="findings"><h2>The check found</h2><ul>{{range .Findings}}<li><span class="mono">{{.File}}</span>{{if .Line}} line {{.Line}}{{end}}: {{.Kind}}</li>{{end}}</ul>
-<p class="muted">Remove it, or ask an admin to publish it.</p></section>{{end}}
+<p class="muted">Remove it, or ask an admin to publish it in the web UI.</p></section>{{end}}
 {{if not (or .Diff .Fields .Added .Removed .Edited)}}<p class="muted">Nothing has changed since the published version.</p>{{end}}
 {{end}}
 <form method="post" action="{{.SkillHref}}/publish" class="stack" id="form-publish">

@@ -26,7 +26,8 @@
 <h2>Files</h2>
 {{if $d.Files}}<table>
 <tr><th>Path</th><th>Size</th><th></th></tr>
-{{range $d.Files}}<tr><td><a href="{{$.SkillHref}}/files/{{.Path}}">{{.Path}}</a>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</td><td>{{.Size}} bytes</td><td>
+{{range $d.Files}}<tr><td><a href="{{fileURL $.Skill.Name .Path}}">{{.Path}}</a>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</td><td>{{.Size}} bytes</td><td>
+<form method="post" action="{{$.SkillHref}}/files" enctype="multipart/form-data" class="inline replace"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><input type="file" name="file" required aria-label="Replace {{.Path}}"><label><input type="checkbox" name="executable" value="1"{{if .Executable}} checked{{end}}> executable</label> <button type="submit">Replace</button></form>
 <form method="post" action="{{$.SkillHref}}/files" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}">{{if not .Executable}}<input type="hidden" name="executable" value="1"><button type="submit">Make executable</button>{{else}}<button type="submit">Make not executable</button>{{end}}</form>
 <form method="post" action="{{$.SkillHref}}/files/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="danger">Delete</button></form></td></tr>{{end}}
 </table>{{else}}<p class="muted">No supporting files.</p>{{end}}
@@ -62,7 +63,7 @@
 </section>
 <section class="panel">
 <h2>Files</h2>
-{{if $doc.Files}}<ul>{{range $doc.Files}}<li><a href="{{$.SkillHref}}/files/{{.Path}}">{{.Path}}</a> <span class="muted">{{.Size}} bytes</span>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">No supporting files.</p>{{end}}
+{{if $doc.Files}}<ul>{{range $doc.Files}}<li><a href="{{fileURL $.Skill.Name .Path}}">{{.Path}}</a> <span class="muted">{{.Size}} bytes</span>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</li>{{end}}</ul>{{else}}<p class="muted">No supporting files.</p>{{end}}
 </section>
 <section class="panel">
 <h2>Version</h2>

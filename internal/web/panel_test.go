@@ -1,11 +1,14 @@
 package web_test
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
@@ -85,6 +88,10 @@ func TestDeleteMentionedInWeb(t *testing.T) {
 	resp, body := s.as("w").post("/skills/other/delete", url.Values{"rev": {strconv.Itoa(other.Rev)}})
 	wantStatus(t, resp, body, http.StatusConflict)
 	wantAll(t, fullMain(body), `cannot be deleted: it is mentioned by <a href="/skills/deploy">deploy</a>`, "card Steps")
+	s.mk("w", "third", "git", "# Third\n\n## Uses\n\nSee [[skill:other]].\n")
+	resp, body = s.as("w").post("/skills/other/delete", url.Values{"rev": {strconv.Itoa(other.Rev)}})
+	wantStatus(t, resp, body, http.StatusConflict)
+	wantAll(t, fullMain(body), `<a href="/skills/deploy">deploy</a>`, `<a href="/skills/third">third</a>`)
 	d := s.draft("deploy")
 	resp, body = s.as("w").post("/skills/deploy/delete", url.Values{"rev": {strconv.Itoa(d.Rev)}})
 	wantStatus(t, resp, body, http.StatusSeeOther)
@@ -156,19 +163,24 @@ func TestUploadIsBoundedAndChecked(t *testing.T) {
 	s.seedDeploy()
 	u := s.as("w")
 	rev := func() string { return strconv.Itoa(s.draft("deploy").DraftRev) }
+	// exactly the limit is stored; one byte more is refused with one status, nothing stored
+	resp, body := u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "exact.bin"}, "big", strings.Repeat("a", skills.MaxFileBytes))
+	wantStatus(t, resp, body, http.StatusSeeOther)
+	if f, err := s.e.DraftFile(t.Context(), s.who("w"), "deploy", "exact.bin"); err != nil || len(f.Content) != skills.MaxFileBytes {
+		t.Fatalf("exact file: %v", err)
+	}
+	resp, body = u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "big.bin"}, "big", strings.Repeat("a", skills.MaxFileBytes+1))
+	wantStatus(t, resp, body, http.StatusBadRequest)
+	resp, body = u.post("/skills/deploy/files/delete", url.Values{"path": {"exact.bin"}, "draft_rev": {rev()}})
+	wantStatus(t, resp, body, http.StatusSeeOther)
 	for _, path := range []string{"../x", "C:/y", "A.txt/", "SKILL.md", "a\\b"} {
 		resp, body := u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": path}, "f", "x")
 		wantStatus(t, resp, body, http.StatusBadRequest)
 	}
 	u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "Notes.txt"}, "f", "x")
-	resp, body := u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "notes.txt"}, "f", "x")
+	resp, body = u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "notes.txt"}, "f", "x")
 	wantStatus(t, resp, body, http.StatusBadRequest)
 	wantAll(t, body, "names must differ in more than case")
-	// over the limit: refused while reading, nothing stored
-	resp, _ = u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "big.bin"}, "big", strings.Repeat("a", skills.MaxFileBytes+1))
-	if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Errorf("status %d for an oversized file", resp.StatusCode)
-	}
 	resp, body = u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "huge.bin"}, "big", strings.Repeat("a", skills.MaxFileBytes+(2<<20)))
 	wantStatus(t, resp, body, http.StatusRequestEntityTooLarge)
 	for _, f := range s.draft("deploy").Files {
@@ -247,7 +259,7 @@ func TestVersionsAndRestore(t *testing.T) {
 	s.publishReal("w", "deploy")
 	u := s.as("w")
 	_, body := u.get("/skills/deploy/versions")
-	wantAll(t, fullMain(body), "wanda", "/skills/deploy/versions/1", "/skills/deploy/versions/2", `value="1"`)
+	wantAll(t, fullMain(body), "wanda", time.Now().UTC().Format("2006-01-02 15:"), "/skills/deploy/versions/1", "/skills/deploy/versions/2", `value="1"`)
 	_, body = u.get("/skills/deploy/versions/1")
 	wantAll(t, fullMain(body), "Note text.")
 	lacks(t, fullMain(body), "Second text.")
@@ -321,9 +333,16 @@ func TestDeletedPage(t *testing.T) {
 	s.mk("w", "stays", "git", "# Other stays\n") // the name is taken again
 	adm := s.as("adm")
 	_, body := adm.get("/deleted")
-	wantAll(t, fullMain(body), "gone", "stays", "wanda", "git", `action="/deleted/`)
+	wantAll(t, fullMain(body), "gone", "stays", "wanda", "git", `action="/deleted/`, "<td>none</td>", time.Now().UTC().Format("2006-01-02 15:"))
+	s.mk("w", "pub", "git", "# Pub\n")
+	s.publishReal("w", "pub")
+	if err := s.e.DeleteSkill(t.Context(), s.who("agent"), "pub", s.draft("pub").Rev); err != nil {
+		t.Fatal(err)
+	}
+	_, body = adm.get("/deleted")
+	wantAll(t, fullMain(body), "agents (implementor)", "<td>1</td>")
 	_, home := adm.get("/")
-	wantAll(t, home, "Deleted skills (2)")
+	wantAll(t, home, "Deleted skills (3)")
 	gone, _ := s.e.DeletedSkills(t.Context(), s.who("adm"))
 	id := map[string]string{}
 	for _, g := range gone {
@@ -350,5 +369,70 @@ func TestDeletedPage(t *testing.T) {
 		wantStatus(t, resp, body, http.StatusForbidden)
 		_, home := s.as(who).get("/")
 		lacks(t, home, "/deleted")
+	}
+}
+
+func TestFileLinksEscapeThePath(t *testing.T) {
+	s := newSite(t)
+	s.seedDeploy()
+	u := s.as("w")
+	names := []string{"a#b.txt", "a?b.txt", "a%20b.txt", "a b.txt", "\u00e9.txt", "dir x/\u00e9 #1.txt"}
+	for _, n := range names {
+		resp, body := u.postFile("/skills/deploy/files", map[string]string{"draft_rev": strconv.Itoa(s.draft("deploy").DraftRev), "path": n}, "f", "content of "+n)
+		wantStatus(t, resp, body, http.StatusSeeOther)
+	}
+	s.publishReal("w", "deploy")
+	for _, who := range []string{"w", "r"} {
+		_, page := s.as(who).get("/skills/deploy")
+		for _, n := range names {
+			href := ""
+			parts := strings.Split(n, "/")
+			for i, p := range parts {
+				parts[i] = url.PathEscape(p)
+			}
+			href = "/skills/deploy/files/" + strings.Join(parts, "/")
+			wantAll(t, page, `href="`+href+`"`)
+			for _, q := range []string{"", "?version=1"} {
+				resp, body := s.as(who).get(href + q)
+				if resp.StatusCode != 200 || body != "content of "+n {
+					t.Errorf("%s %s%s: %d %q", who, href, q, resp.StatusCode, body)
+				}
+			}
+		}
+	}
+	_, page := u.get("/skills/deploy/versions/1")
+	wantAll(t, page, `href="/skills/deploy/files/a%23b.txt?version=1"`)
+}
+
+func TestReplaceKeepsTheExecutableMark(t *testing.T) {
+	s := newSite(t)
+	s.seedDeploy()
+	s.putFile("w", "deploy", "run.sh", "echo\n", true)
+	s.putFile("w", "deploy", "plain.txt", "x", false)
+	_, page := s.as("w").get("/skills/deploy")
+	re := regexp.MustCompile(`name="path" value="run.sh"><input type="file"[^>]*><label><input type="checkbox" name="executable" value="1" checked>`)
+	if !re.MatchString(page) {
+		t.Errorf("replace form of run.sh is not pre-checked:\n%s", fullMain(page))
+	}
+	lacks(t, page, `name="path" value="plain.txt"><input type="file" name="file" required aria-label="Replace plain.txt"><label><input type="checkbox" name="executable" value="1" checked>`)
+	// posting the pre-checked form keeps the mark; unticking drops it
+	resp, body := s.as("w").postFile("/skills/deploy/files", map[string]string{"draft_rev": strconv.Itoa(s.draft("deploy").DraftRev), "path": "run.sh", "executable": "1"}, "run.sh", "new\n")
+	wantStatus(t, resp, body, http.StatusSeeOther)
+	for _, f := range s.draft("deploy").Files {
+		if f.Path == "run.sh" && !f.Executable {
+			t.Error("the mark was lost")
+		}
+	}
+}
+
+func TestAgentAdminCannotOverride(t *testing.T) {
+	s := newSite(t)
+	s.seedDeploy()
+	s.putFile("w", "deploy", "x.txt", "hidden\u200bchar", false)
+	a := s.who("adm")
+	a.AgentClient = true
+	_, err := s.e.Publish(t.Context(), a, "deploy", skills.PublishInput{DraftRev: s.draft("deploy").DraftRev, Override: true})
+	if !errors.Is(err, skills.ErrForbidden) {
+		t.Errorf("err %v", err)
 	}
 }

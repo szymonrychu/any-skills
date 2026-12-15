@@ -163,7 +163,7 @@ func TestFilePathRules(t *testing.T) {
 	d := must(e.PutFile(ctx, w, "a", skills.FileInput{Path: "Notes/A.txt", Content: []byte("x"), DraftRev: rev(t, e, "a")}))
 	_, err := e.PutFile(ctx, w, "a", skills.FileInput{Path: "notes/a.txt", Content: []byte("y"), DraftRev: d.DraftRev})
 	wantText(t, err, skills.ErrInvalid, "invalid input: a file named Notes/A.txt already exists; names must differ in more than case")
-	for _, path := range []string{"e\u0301.txt", "C:/x", "C:"} {
+	for _, path := range []string{"e\u0301.txt", "C:/x", "C:", "C:x", "c:y/z", "z:foo"} {
 		if _, err := e.PutFile(ctx, w, "a", skills.FileInput{Path: path, Content: []byte("y"), DraftRev: d.DraftRev}); !errors.Is(err, skills.ErrInvalid) {
 			t.Errorf("%q: %v", path, err)
 		}
@@ -253,4 +253,25 @@ func TestBlobDropWaitsForANewUser(t *testing.T) {
 	if got := must(e.DraftFile(ctx, w, "x", "g")); string(got.Content) != string(content) {
 		t.Errorf("content %q", got.Content)
 	}
+}
+
+func TestAgentAdminCannotOverrideTheCheck(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	ctx := t.Context()
+	mk(t, e, "a", "git", "")
+	ok(t, putHidden(t, e))
+	agent := admin()
+	agent.AgentClient = true
+	_, err := e.Publish(ctx, agent, "a", skills.PublishInput{DraftRev: rev(t, e, "a"), Override: true})
+	wantText(t, err, skills.ErrForbidden, "only an admin can publish over the check")
+	if v := must(e.Publish(ctx, admin(), "a", skills.PublishInput{DraftRev: rev(t, e, "a"), Override: true})); !v.Override {
+		t.Errorf("admin version %+v", v)
+	}
+}
+
+func putHidden(t *testing.T, e *engine.Engine) error {
+	t.Helper()
+	_, err := e.PutFile(t.Context(), writer(), "a", skills.FileInput{Path: "x.txt", Content: []byte("a\u200bb"), DraftRev: rev(t, e, "a")})
+	return err
 }

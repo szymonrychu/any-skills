@@ -93,8 +93,9 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 		o.Log = slog.Default()
 	}
 	funcs := template.FuncMap{
-		"ts":  func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
-		"ctx": func(root map[string]any, c cardView) cardCtxView { return cardCtxView{Root: root, Card: c} },
+		"fileURL": fileURL,
+		"ts":      func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
+		"ctx":     func(root map[string]any, c cardView) cardCtxView { return cardCtxView{Root: root, Card: c} },
 		"mv": func(v cardCtxView, dir, label string) moveButton {
 			return moveButton{ID: v.Card.ID, Rev: v.Card.Rev, Dir: dir, Label: label, CSRF: v.Root["CSRF"]}
 		},
