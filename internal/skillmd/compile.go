@@ -29,12 +29,9 @@ func (d Doc) Swallowed() int {
 
 // compile also returns where each heading line starts.
 func (d Doc) compile() (string, []int) {
-	type card struct {
-		*Node
-		depth int
-	}
-	var cards []card
-	walk(d.Root, 1, func(n *Node, depth int) { cards = append(cards, card{n, depth}) })
+	var cards []*Node
+	walk(d.Root, 1, func(n *Node, _ int) { cards = append(cards, n) })
+	lv := levels(d.Root)
 
 	w := writer{eol: d.EOL}
 	var starts []int
@@ -49,7 +46,7 @@ func (d Doc) compile() (string, []int) {
 			if c.Heading != nil {
 				w.WriteString(*c.Heading)
 			} else {
-				w.WriteString(strings.Repeat("#", min(c.depth, 6)) + " " + c.Title)
+				w.WriteString(strings.Repeat("#", min(lv[c], 6)) + " " + c.Title)
 			}
 		}
 		if c.Lead != nil {
@@ -105,4 +102,44 @@ func (w *writer) blankLine() {
 
 func endsLine(s string) bool {
 	return strings.HasSuffix(s, "\n") || strings.HasSuffix(s, "\r")
+}
+
+// levels gives every card the level its heading is read at: the level of its
+// source heading line, or for a generated line one deeper than its parent and
+// not above the sibling after it, so a reader nests the cards as the tree does.
+// The root without a heading is 0, a generated root 1. A level over 6 cannot be
+// written: Compile writes 6 and the card operations refuse it.
+func levels(root *Node) map[*Node]int {
+	out := map[*Node]int{}
+	var set func(n *Node, level int)
+	set = func(n *Node, level int) {
+		out[n] = level
+		next, lv := 0, make([]int, len(n.Children))
+		for i := len(n.Children) - 1; i >= 0; i-- {
+			if c := n.Children[i]; c.Heading != nil {
+				lv[i] = headingLevel(*c.Heading)
+			} else {
+				lv[i] = max(level+1, next)
+			}
+			next = lv[i]
+		}
+		for i, c := range n.Children {
+			set(c, lv[i])
+		}
+	}
+	switch {
+	case root.NoHeading:
+		set(root, 0)
+	case root.Heading != nil:
+		set(root, headingLevel(*root.Heading))
+	default:
+		set(root, 1)
+	}
+	return out
+}
+
+// headingLevel is the number of # a heading line starts with.
+func headingLevel(line string) int {
+	s := strings.TrimLeft(line, " ")
+	return len(s) - len(strings.TrimLeft(s, "#"))
 }
