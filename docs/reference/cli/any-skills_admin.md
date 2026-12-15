@@ -29,4 +29,5 @@ never a remote, and need a local principal with the admin role in every tenant.
 * [any-skills](any-skills.md)	 - Skills for AI agents: service, CLI and MCP server in a single binary
 * [any-skills admin export](any-skills_admin_export.md)	 - Write a full backup of the local database (every tenant, every table) to a .tar.gz
 * [any-skills admin import](any-skills_admin_import.md)	 - Restore a full backup into the local database
+* [any-skills admin tenant-purge](any-skills_admin_tenant-purge.md)	 - Delete every row of a tenant that is no longer configured
 

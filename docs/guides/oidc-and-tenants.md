@@ -19,9 +19,25 @@ Per tenant, `access` lists groups:
 |---|---|
 | `readers` | read |
 | `writers` | create and change data |
-| `admins` | every role, and the admin backup commands |
+| `admins` | every role, publishing over a failed check, bringing back deleted skills, and the admin commands |
 
 A tenant without an `access` block uses the top-level `access`. `local.principal.groups: ["*"]` is for local mode only.
+
+## Agent clients
+
+Agents usually reach any-skills through a proxy that has a client of its own in the identity provider. List that client in `auth.agent_clients`, as the client id (the token's `azp` claim) mapped to the name shown in the history:
+
+```yaml
+auth:
+  agent_clients:
+    agent-proxy: agents
+```
+
+For a token of such a client, `X-Any-Skills-Agent: <agent>` (`^[a-z0-9][a-z0-9-]{0,62}$`) names the agent in the history, shown as `agents (implementor)`. The header is read for no other client and never changes tenant, groups or role. The name shown must match `^[\p{L}\p{N}._@+-]{1,64}$`, so no person can sign in under it. These clients are also the ones that `import.agent_repos` limits: an agent may scan and import only from the listed repositories (`owner/name`, `owner/*` or `*`), and from none when the list is empty. See [import from GitHub](github-import.md) and the [agents guide](agents.md).
+
+## Removing a tenant for good
+
+Deleting a skill keeps everything, so removing a tenant from the config leaves its rows in the database. `any-skills admin tenant-purge <name>` deletes them: every row of the tenant, including the cards, files and versions of its deleted skills, in one transaction. Without `--yes` it deletes nothing, prints the rows per table that would go and exits 2. A tenant that is still in the config is refused. Like the other admin commands it is local only and needs an admin of every tenant; stop the server first.
 
 ## Login
 
@@ -34,6 +50,11 @@ auth:
   oidc:
     issuer: https://id.example.com/realms/main
     audience: any-skills
+  agent_clients:
+    agent-proxy: agents
+import:
+  agent_repos:
+    - example-org/skills
 tenancy:
   tenants:
     - name: platform
@@ -43,4 +64,11 @@ tenancy:
         writers: [platform-team]
 YAML
 any-skills config validate
+export ANY_SKILLS_DATABASE__URL="file:$PWD/purge.db"
+any-skills migrate
+status=0
+any-skills admin tenant-purge old-team 2>purge.err || status=$?
+test "$status" -eq 2
+grep -q 'nothing deleted; pass --yes to delete these rows' purge.err
+any-skills admin tenant-purge old-team --yes | grep -q '^0 rows$'
 ```
