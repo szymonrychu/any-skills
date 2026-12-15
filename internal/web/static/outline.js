@@ -67,12 +67,22 @@
     return card;
   }
 
-  // Positions count the siblings without the dragged card.
+  // place says where the card goes: after a card (with the parent it is under
+  // on this page) or first under a parent. The server computes the position
+  // from the current draft and refuses a neighbour that has moved.
   function place(card, where) {
-    if (where === "child") { return [card.dataset.id, Number(card.dataset.childrenCount)]; }
-    var pos = Number(card.dataset.position) + (where === "after" ? 1 : 0);
-    if (dragged.dataset.parent === card.dataset.parent && Number(dragged.dataset.position) < pos) { pos--; }
-    return [card.dataset.parent, pos];
+    var list = cards();
+    if (where === "child") {
+      var kids = list.filter(function (c) { return c.dataset.parent === card.dataset.id; });
+      return kids.length ? { after: kids[kids.length - 1] } : { under: card.dataset.id };
+    }
+    if (where === "after") { return { after: card }; }
+    var sibs = list.filter(function (c) { return c.dataset.parent === card.dataset.parent; })
+      .sort(function (a, b) { return Number(a.dataset.position) - Number(b.dataset.position); });
+    var i = sibs.indexOf(card);
+    var prev = sibs[i - 1];
+    if (prev && prev === dragged) { prev = sibs[i - 2]; }
+    return prev ? { after: prev } : { under: card.dataset.parent };
   }
 
   Array.prototype.forEach.call(outline.querySelectorAll(".ol-card a"), function (a) { a.draggable = false; });
@@ -103,11 +113,17 @@
     if (!card || !form) { return; }
     e.preventDefault();
     var to = place(card, zone(card, e));
-    if (to[0] === dragged.dataset.parent && Number(to[1]) === Number(dragged.dataset.position)) { return; }
+    if (to.after === dragged) { return; }
     form.action = "/cards/" + dragged.dataset.id + "/move";
     form.querySelector("[name=rev]").value = dragged.dataset.rev;
-    form.querySelector("[name=parent]").value = to[0];
-    form.querySelector("[name=position]").value = to[1];
+    ["after", "after_rev", "parent", "first_under"].forEach(function (n) { form.querySelector("[name=" + n + "]").value = ""; });
+    if (to.after) {
+      form.querySelector("[name=after]").value = to.after.dataset.id;
+      form.querySelector("[name=after_rev]").value = to.after.dataset.rev;
+      form.querySelector("[name=parent]").value = to.after.dataset.parent;
+    } else {
+      form.querySelector("[name=first_under]").value = to.under;
+    }
     form.requestSubmit();
   });
 
