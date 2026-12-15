@@ -106,7 +106,7 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 				return p, nil
 			}
 			return skills.Principal{}, &skills.Unauthenticated{Reason: "no principal"}
-		}, log, mcpserver.Options{})
+		}, log, mcpserver.Options{InstructionsLimit: cfg.Server.InstructionsLimit})
 	}
 	if cfg.Server.Has(config.RoleUI) {
 		o.UI = web.New(web.Options{Service: e, Auth: o.Auth, Resource: o.Resource, OIDC: login, Log: log})
