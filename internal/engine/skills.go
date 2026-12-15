@@ -538,7 +538,13 @@ func (e *Engine) fillDraft(ctx context.Context, tx *store.Tx, t skills.TenantID,
 		}
 		doc.Header = h.WithDescription(s.Description)
 	} else {
-		doc.Header = skillmd.NewHeader(s.Name, s.Description, doc.EOL)
+		// A byte order mark and blank lines before the first heading live in
+		// the header of a file that has no block; they stay.
+		bom := ""
+		if strings.HasPrefix(doc.Header, "\ufeff") {
+			bom = "\ufeff"
+		}
+		doc.Header = bom + skillmd.NewHeader(s.Name, s.Description, doc.EOL) + strings.TrimPrefix(doc.Header, bom)
 	}
 	if h, err = skillmd.ReadHeader(doc.Header); err != nil {
 		return public(err)

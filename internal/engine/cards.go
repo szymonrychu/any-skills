@@ -15,7 +15,6 @@ import (
 const (
 	cardTitleText  = "a card title is one line of 1 to 200 characters"
 	maxCardTitle   = 200
-	wrapperTitle   = "wrapper"
 	notInThisSkill = "card %d is not a card of this skill"
 )
 
@@ -258,9 +257,6 @@ func (ed *cardEdit) cards(ctx context.Context, nodes ...*skillmd.Node) ([]skills
 	return out, nil
 }
 
-// refuseSkillmd shows a refusal of skillmd as its own text.
-func refuseSkillmd(err error) error { return public(err) }
-
 // GetCard implements skills.Service: the card, in editing form, and the name of
 // its skill. It is a draft call, so it needs a writer.
 func (e *Engine) GetCard(ctx context.Context, p skills.Principal, id skills.CardID) (out skills.Card, name string, err error) {
@@ -334,7 +330,7 @@ func (e *Engine) AddCard(ctx context.Context, p skills.Principal, name string, i
 		}
 		n := &skillmd.Node{Title: stored[0], Body: stored[1]}
 		if err := ed.doc.Add(parent, position(in.Position), n); err != nil {
-			return refuseSkillmd(err)
+			return public(err)
 		}
 		if err := ed.commit(ctx, p, "card_added", map[string]any{}); err != nil {
 			return err
@@ -403,29 +399,8 @@ func (e *Engine) AddCardTree(ctx context.Context, p skills.Principal, name strin
 			return level
 		}
 		top := build(nodes)
-		switch len(top) {
-		case 1:
-			err = ed.doc.Add(under, -1, top[0])
-		default:
-			// One Add checks the whole batch once: the cards go in under a
-			// wrapper, which is then taken out again. The wrapper is one level
-			// deeper than the cards will be, so when it is refused the cards
-			// go in one by one, which gives the exact answer (slower, but only
-			// where the levels are at their limit or the text is refused).
-			w := &skillmd.Node{Title: wrapperTitle, Children: top}
-			at := len(under.Children)
-			if err = ed.doc.Add(under, -1, w); err == nil {
-				under.Children = append(slices.Clone(under.Children[:at]), top...)
-			} else {
-				for _, n := range top {
-					if err = ed.doc.Add(under, -1, n); err != nil {
-						break
-					}
-				}
-			}
-		}
-		if err != nil {
-			return refuseSkillmd(err)
+		if err := addAll(&ed.doc, under, top); err != nil {
+			return public(err)
 		}
 		if err := ed.commit(ctx, p, "card_added", map[string]any{"cards": len(all)}); err != nil {
 			return err
@@ -434,6 +409,32 @@ func (e *Engine) AddCardTree(ctx context.Context, p skills.Principal, name strin
 		return err
 	})
 	return out, err
+}
+
+// addAll adds the cards under parent with one check of the document. When the
+// check refuses, it narrows the batch by halving to the first card that makes
+// it fail, so the refusal is the one adding that card alone would give, and
+// costs a few checks, not one per card.
+func addAll(doc *skillmd.Doc, parent *skillmd.Node, ns []*skillmd.Node) error {
+	orig := parent.Children
+	err := doc.AddAll(parent, -1, ns)
+	if err == nil {
+		return nil
+	}
+	lo, hi := 1, len(ns) // the first k cards fail for k = hi
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if doc.AddAll(parent, -1, ns[:mid]) != nil {
+			hi = mid
+		} else {
+			parent.Children, lo = orig, mid+1
+		}
+	}
+	if narrowed := doc.AddAll(parent, -1, ns[:hi]); narrowed != nil {
+		return narrowed
+	}
+	parent.Children = orig
+	return err
 }
 
 // UpdateCard implements skills.Service.
@@ -465,13 +466,13 @@ func (e *Engine) UpdateCard(ctx context.Context, p skills.Principal, id skills.C
 		}
 		if in.Title != nil {
 			if err := ed.doc.Rename(n, stored[0]); err != nil {
-				return refuseSkillmd(err)
+				return public(err)
 			}
 			stored = stored[1:]
 		}
 		if in.Body != nil {
 			if err := ed.doc.SetBody(n, stored[0]); err != nil {
-				return refuseSkillmd(err)
+				return public(err)
 			}
 		}
 		if err := ed.commit(ctx, p, "card_updated", map[string]any{"card": id}); err != nil {
@@ -502,7 +503,7 @@ func (e *Engine) MoveCard(ctx context.Context, p skills.Principal, id skills.Car
 			return err
 		}
 		if err := ed.doc.Move(n, parent, position(in.Position)); err != nil {
-			return refuseSkillmd(err)
+			return public(err)
 		}
 		if err := ed.commit(ctx, p, "card_moved", map[string]any{"card": id, "parent": in.Parent}); err != nil {
 			return err
@@ -597,7 +598,7 @@ func (e *Engine) SplitCard(ctx context.Context, p skills.Principal, id skills.Ca
 		}
 		m, err := ed.doc.Split(n, at, stored[0])
 		if err != nil {
-			return refuseSkillmd(err)
+			return public(err)
 		}
 		if err := ed.commit(ctx, p, "card_split", map[string]any{"card": id}); err != nil {
 			return err
@@ -621,7 +622,7 @@ func (e *Engine) JoinCard(ctx context.Context, p skills.Principal, id skills.Car
 		}
 		prev, err := ed.doc.Join(n)
 		if err != nil {
-			return refuseSkillmd(err)
+			return public(err)
 		}
 		if err := ed.commit(ctx, p, "card_joined", map[string]any{"card": id}); err != nil {
 			return err
@@ -649,7 +650,7 @@ func (e *Engine) ExplodeCard(ctx context.Context, p skills.Principal, id skills.
 		}
 		made, err := ed.doc.Explode(n)
 		if err != nil {
-			return refuseSkillmd(err)
+			return public(err)
 		}
 		if err := ed.commit(ctx, p, "card_exploded", map[string]any{"card": id, "cards": len(made)}); err != nil {
 			return err
@@ -671,7 +672,7 @@ func (e *Engine) DeleteCard(ctx context.Context, p skills.Principal, id skills.C
 			return err
 		}
 		if err := ed.doc.Remove(n); err != nil {
-			return refuseSkillmd(err)
+			return public(err)
 		}
 		return ed.commit(ctx, p, "card_deleted", map[string]any{"card": id})
 	})
