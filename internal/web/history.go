@@ -41,6 +41,11 @@ func detailOf(e skills.Event) string {
 		return "in " + str("category")
 	case "category_created", "category_deleted":
 		return str("name")
+	case "published":
+		v, _ := d["version"].(float64)
+		return "version " + strconv.Itoa(int(v))
+	case "file_put", "file_deleted":
+		return str("path")
 	}
 	return ""
 }
@@ -59,7 +64,8 @@ func byOf(e skills.Event) string {
 var actionText = map[string]string{
 	"category_created": "created a category", "category_renamed": "renamed a category", "category_deleted": "deleted a category",
 	"skill_created": "created", "skill_renamed": "renamed", "skill_updated": "changed the settings of", "skill_deleted": "deleted",
-	"skill_undeleted": "brought back", "skill_published": "published", "skill_restored": "restored",
+	"skill_undeleted": "brought back", "published": "published", "restored": "restored from a version",
+	"file_put": "saved a file of", "file_deleted": "deleted a file of", "outline_imported": "imported a markdown file into",
 }
 
 // history lists the events of the tenant, newest first, 100 to a page (?limit=
@@ -101,6 +107,9 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 		if !ok {
 			what = e.Action
 		}
+		if over(e) {
+			what = "published over the check"
+		}
 		out = append(out, event{Event: e, What: what, By: byOf(e), Detail: detailOf(e), Live: live[e.Skill]})
 	}
 	data := base(p, c, "History", "history")
@@ -130,4 +139,12 @@ func histLink(skill string, size int, before int64) string {
 		return "/history"
 	}
 	return "/history?" + v.Encode()
+}
+
+// over reports whether a publish went past the check (an admin's override).
+func over(e skills.Event) bool {
+	var d struct {
+		Override bool `json:"override"`
+	}
+	return e.Action == "published" && json.Unmarshal(e.Data, &d) == nil && d.Override
 }

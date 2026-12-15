@@ -34,6 +34,17 @@ var staticFS embed.FS
 // vendored htmx is served from /static and no page carries an inline script or style.
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
+// uploadMax bounds a file upload form: the largest file plus the form around it.
+const uploadMax = skills.MaxFileBytes + 1<<20
+
+// bodyLimit is the largest body a POST pattern may send.
+func bodyLimit(pattern string) int64 {
+	if pattern == "POST /skills/{name}/files" {
+		return uploadMax
+	}
+	return api.MaxBody
+}
+
 const csrfCookie = "anyskills_csrf"
 
 // Options configure New.
@@ -68,7 +79,7 @@ func New(o Options) http.Handler {
 }
 
 // areas are the page areas New mounts.
-var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory, registerSkill, registerCards}
+var areas = []func(pageRegistrar){registerHome, registerCategories, registerNewSkill, registerGraph, registerHistory, registerSkill, registerCards, registerPanel, registerFiles, registerPublish, registerVersions, registerDeleted}
 
 // build mounts the given areas; tests add their own.
 func build(o Options, areas ...func(pageRegistrar)) http.Handler {
@@ -82,8 +93,9 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 		o.Log = slog.Default()
 	}
 	funcs := template.FuncMap{
-		"ts":  func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
-		"ctx": func(root map[string]any, c cardView) cardCtxView { return cardCtxView{Root: root, Card: c} },
+		"fileURL": fileURL,
+		"ts":      func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
+		"ctx":     func(root map[string]any, c cardView) cardCtxView { return cardCtxView{Root: root, Card: c} },
 		"mv": func(v cardCtxView, dir, label string) moveButton {
 			return moveButton{ID: v.Card.ID, Rev: v.Card.Rev, Dir: dir, Label: label, CSRF: v.Root["CSRF"]}
 		},
@@ -133,7 +145,7 @@ func (h *handler) guard(f pageFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := h.o.Auth(r)
 		if err == nil && r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, api.MaxBody)
+			r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r.Pattern))
 			err = h.checkCSRF(r)
 		}
 		if err == nil {

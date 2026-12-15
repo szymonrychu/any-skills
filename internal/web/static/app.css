@@ -147,3 +147,9 @@ dd { margin: 0; }
 .ce-title { width: 100%; }
 .ce-body { font-family: var(--mono); font-size: 12px; }
 pre.current { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* side panel */
+.side-panel { flex: 1 1 280px; min-width: 260px; max-width: 420px; }
+.side-panel .panel { margin: 6px 0; }
+.side-panel .stack textarea { width: 100%; }
+.side-panel table { width: 100%; }

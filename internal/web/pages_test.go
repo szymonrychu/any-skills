@@ -439,17 +439,25 @@ func TestReaderHistoryFollowsTheEngine(t *testing.T) {
 // registered and not in the table fails the test.
 func TestCSRFOnEveryPost(t *testing.T) {
 	table := map[string]string{
-		"POST /categories":               "/categories",
-		"POST /categories/{name}":        "/categories/git",
-		"POST /categories/{name}/delete": "/categories/git/delete",
-		"POST /skills":                   "/skills",
-		"POST /skills/{name}/cards":      "/skills/git-workflow/cards",
-		"POST /cards/{id}/save":          "/cards/1/save",
-		"POST /cards/{id}/move":          "/cards/1/move",
-		"POST /cards/{id}/split":         "/cards/1/split",
-		"POST /cards/{id}/join":          "/cards/1/join",
-		"POST /cards/{id}/explode":       "/cards/1/explode",
-		"POST /cards/{id}/delete":        "/cards/1/delete",
+		"POST /categories":                 "/categories",
+		"POST /categories/{name}":          "/categories/git",
+		"POST /categories/{name}/delete":   "/categories/git/delete",
+		"POST /skills":                     "/skills",
+		"POST /skills/{name}/cards":        "/skills/git-workflow/cards",
+		"POST /cards/{id}/save":            "/cards/1/save",
+		"POST /cards/{id}/move":            "/cards/1/move",
+		"POST /cards/{id}/split":           "/cards/1/split",
+		"POST /cards/{id}/join":            "/cards/1/join",
+		"POST /cards/{id}/explode":         "/cards/1/explode",
+		"POST /cards/{id}/delete":          "/cards/1/delete",
+		"POST /skills/{name}/settings":     "/skills/git-workflow/settings",
+		"POST /skills/{name}/delete":       "/skills/git-workflow/delete",
+		"POST /skills/{name}/import":       "/skills/git-workflow/import",
+		"POST /skills/{name}/files":        "/skills/git-workflow/files",
+		"POST /skills/{name}/files/delete": "/skills/git-workflow/files/delete",
+		"POST /skills/{name}/publish":      "/skills/git-workflow/publish",
+		"POST /skills/{name}/restore":      "/skills/git-workflow/restore",
+		"POST /deleted/{id}/restore":       "/deleted/1/restore",
 	}
 	s := newSite(t)
 	s.seed()
