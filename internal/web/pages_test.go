@@ -1,7 +1,10 @@
 package web_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -366,21 +369,68 @@ func TestHistory(t *testing.T) {
 
 func TestHistoryPages(t *testing.T) {
 	s := newSite(t)
-	for i := 0; i < 130; i++ {
-		s.mk("w", "n-"+string(rune('a'+i/26))+string(rune('a'+i%26)), "bulk", "# T\n\nx\n")
+	s.category("w", "bulk")
+	for i := 1; i <= 1000; i++ {
+		s.mk("w", fmt.Sprintf("s-%04d", i), "bulk", "# T\n\nx\n")
 	}
-	_, body := s.as("w").get("/history")
-	if got := strings.Count(body, "<tr><td>"); got != 100 {
-		t.Errorf("page rows = %d, want 100", got)
+	re := regexp.MustCompile(`href="/skills/(s-\d{4})"`)
+	next, seen, pages := "/history?limit=50", []string{}, 0
+	var calls int32
+	for next != "" {
+		before := s.hist.Load()
+		_, body := s.as("w").get(next)
+		if d := s.hist.Load() - before; calls == 0 {
+			calls = d
+		} else if d != calls {
+			t.Fatalf("History calls per page: %d then %d", calls, d)
+		}
+		names := re.FindAllStringSubmatch(body, -1)
+		if pages == 0 && (len(names) != 50 || names[0][1] != "s-1000" || names[49][1] != "s-0951") {
+			t.Fatalf("first page holds %d, first %v", len(names), names[0])
+		}
+		for _, m := range names {
+			seen = append(seen, m[1])
+		}
+		pages++
+		next = ""
+		if m := regexp.MustCompile(`<a href="(/history\?[^"]*)">Older</a>`).FindStringSubmatch(body); m != nil {
+			next = strings.ReplaceAll(m[1], "&amp;", "&")
+		}
+		if pages == 1 {
+			// New events do not move a page that was linked before: the link carries the seq.
+			s.mk("w", "s-late", "bulk", "# T\n\nx\n")
+		}
 	}
-	wantAll(t, body, `href="/history?page=1"`, "n-ez") // the newest
-	lacks(t, body, "Newer")
-	_, body = s.as("w").get("/history?page=1")
-	wantAll(t, body, "Newer", "n-aa")
-	lacks(t, body, `n-ez`)
-	if got := strings.Count(body, "<tr><td>"); got != 31 { // 130 skills + 1 category event: 131 - 100
-		t.Errorf("second page rows = %d, want 31", got)
+	if calls != 1 || pages != 21 || len(seen) != 1000 {
+		t.Fatalf("calls per page %d, pages %d, skills seen %d", calls, pages, len(seen))
 	}
+	for i, n := range seen {
+		if want := fmt.Sprintf("s-%04d", 1000-i); n != want {
+			t.Fatalf("event %d is %s, want %s: a gap or a repeat", i, n, want)
+		}
+	}
+}
+
+func TestReaderHistoryFollowsTheEngine(t *testing.T) {
+	s := newSite(t)
+	s.mk("w", "gone", "git", "# T\n\nx\n")
+	s.publish("w", "gone", 1, false)
+	if err := s.e.DeleteSkill(t.Context(), s.who("w"), "gone", 1); err != nil {
+		t.Fatal(err)
+	}
+	s.mk("w", "gone", "git", "# T\n\nx\n") // the name is reused, by a draft
+	s.mk("w", "old-name", "git", "# T\n\nx\n")
+	s.publish("w", "old-name", 1, false)
+	d, _ := s.e.GetDraft(t.Context(), s.who("w"), "old-name")
+	newName := "new-name"
+	if _, err := s.e.UpdateSkill(t.Context(), s.who("w"), "old-name", skills.SkillPatch{Rev: d.Rev, Name: &newName}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := s.as("r").get("/history")
+	wantAll(t, body, `href="/skills/new-name"`)
+	lacks(t, body, `href="/skills/gone"`, ">gone<")
+	_, body = s.as("w").get("/history")
+	wantAll(t, body, `href="/skills/gone"`)
 }
 
 // TestCSRFOnEveryPost posts every POST route of the page areas with no token, a
@@ -455,4 +505,71 @@ func TestRolesAndTenantFromSession(t *testing.T) {
 	// tenant is not taken from the request
 	_, body := s.as("w").get("/?tenant=b")
 	wantAll(t, body, "git-workflow")
+}
+
+func TestMalformedAndUnsafeUploads(t *testing.T) {
+	s := newSite(t)
+	s.category("w", "misc")
+	u := s.as("w")
+	// a multipart content type with no boundary, and a body that is not multipart
+	for name, c := range map[string]struct{ ct, body string }{
+		"no boundary":  {"multipart/form-data", "x"},
+		"bad boundary": {"multipart/form-data; boundary=abc", "--abc\r\nbroken"},
+	} {
+		resp, body := u.postRaw("/skills", c.ct, c.body)
+		if resp.StatusCode != 400 || !strings.Contains(body, "the form could not be read") || strings.Contains(body, "multipart:") {
+			t.Errorf("%s: %d %s", name, resp.StatusCode, mainOf(body))
+		}
+	}
+	// multipart with no CSRF token part is refused
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("name", "nope")
+	_ = mw.Close()
+	resp, body := u.postRaw("/skills", mw.FormDataContentType(), buf.String())
+	wantStatus(t, resp, body, 403)
+	// oversize, non-UTF-8 and NUL uploads are refused and create nothing
+	for name, content := range map[string]string{
+		"oversize": strings.Repeat("a", 1<<20+10), "non-utf8": "# T\n\n\xff\xfe\n", "nul": "# T\n\x00\n",
+	} {
+		resp, body := u.postFile("/skills", map[string]string{"name": "up-" + name[:3], "category": "misc", "description": "d"}, "SKILL.md", content)
+		if resp.StatusCode != 400 {
+			t.Errorf("%s: status %d", name, resp.StatusCode)
+		}
+		if _, err := s.e.GetDraft(t.Context(), s.who("w"), "up-"+name[:3]); err == nil {
+			t.Errorf("%s created a skill", name)
+		}
+		_ = body
+	}
+	// a body over the limit is 413
+	resp, body = u.postFile("/skills", map[string]string{"name": "big", "category": "misc", "description": "d"}, "SKILL.md", strings.Repeat("a", 3<<20))
+	wantStatus(t, resp, body, 413)
+}
+
+func TestMissingThingInTheURLStays404(t *testing.T) {
+	s := newSite(t)
+	u := s.as("w")
+	for _, path := range []string{"/categories/ghost", "/categories/ghost/delete"} {
+		resp, body := u.post(path, url.Values{"rev": {"1"}, "new_name": {"x"}})
+		if resp.StatusCode != 404 {
+			t.Errorf("POST %s = %d, want 404: %s", path, resp.StatusCode, mainOf(body))
+		}
+	}
+}
+
+func TestChangedMark(t *testing.T) {
+	s := newSite(t)
+	s.mk("w", "a", "git", "# T\n\nx\n")
+	s.publish("w", "a", 1, false)
+	_, body := s.as("w").get("/")
+	lacks(t, body, `badge changed`)
+	d, _ := s.e.GetDraft(t.Context(), s.who("w"), "a")
+	desc := "a new description"
+	if _, err := s.e.UpdateSkill(t.Context(), s.who("w"), "a", skills.SkillPatch{Rev: d.Rev, Description: &desc}); err != nil {
+		t.Fatal(err)
+	}
+	_, body = s.as("w").get("/")
+	wantAll(t, body, `badge changed`)
+	_, body = s.as("r").get("/")
+	lacks(t, body, `badge changed`)
 }

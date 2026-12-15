@@ -141,6 +141,10 @@ func (h *handler) guard(f pageFunc) http.HandlerFunc {
 
 var errCSRF = errors.New("csrf token mismatch")
 
+// errBadForm is a body that is not the form it says it is (a missing or broken
+// multipart boundary, a bad encoding).
+var errBadForm = skills.Refused(skills.ErrInvalid, "the form could not be read: send it again from the page")
+
 // checkCSRF verifies the double-submit token (cookie against form field) and
 // refuses requests the browser marks cross-site.
 func (h *handler) checkCSRF(r *http.Request) error {
@@ -158,7 +162,11 @@ func (h *handler) checkCSRF(r *http.Request) error {
 		err = r.ParseForm()
 	}
 	if err != nil {
-		return err
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return err
+		}
+		return errBadForm
 	}
 	if subtle.ConstantTimeCompare([]byte(c.Value), []byte(r.PostFormValue("csrf"))) != 1 {
 		return errCSRF
@@ -246,15 +254,6 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Princ
 		h.o.Log.Error("ui request failed", "error", err)
 	}
 	h.render(w, r, code, "error.html", data)
-}
-
-// formStatus is the status of a typed error shown on the form it came from: a
-// name the caller typed that does not exist is a bad input, not a missing page.
-func formStatus(err error, code int) int {
-	if code == http.StatusNotFound {
-		return http.StatusBadRequest
-	}
-	return code
 }
 
 // render executes the named page into a buffer first, so a template error

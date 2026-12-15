@@ -422,6 +422,11 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		f.After = int64(after)
+		before, err := intQuery(r, "before")
+		if err != nil {
+			return nil, err
+		}
+		f.Before = int64(before)
 		if err := f.Validate(); err != nil {
 			return nil, err
 		}

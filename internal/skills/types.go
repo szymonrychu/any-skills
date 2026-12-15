@@ -365,9 +365,10 @@ type UndeleteInput struct {
 
 // HistoryFilter narrows History.
 type HistoryFilter struct {
-	Skill string `json:"skill"`
-	After int64  `json:"after"`
-	Limit int    `json:"limit"`
+	Skill  string `json:"skill"`
+	After  int64  `json:"after"`
+	Before int64  `json:"before"` // above 0: only events with a seq below it
+	Limit  int    `json:"limit"`
 }
 
 // Import from GitHub (C12).

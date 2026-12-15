@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/szymonrychu/any-skills/internal/api"
@@ -25,6 +27,7 @@ import (
 // w (writer), r (reader), adm (admin), x (no role) of tenant a, and wb (writer)
 // of tenant b.
 type site struct {
+	hist atomic.Int32 // History calls the UI made
 	t    *testing.T
 	e    *engine.Engine
 	st   *store.Store
@@ -56,11 +59,23 @@ func newSite(t *testing.T) *site {
 		}
 		return p, nil
 	}
-	ui := web.New(web.Options{Service: e, Auth: auth})
+	svc := &countingService{Service: e, n: &s.hist}
+	ui := web.New(web.Options{Service: svc, Auth: auth})
 	ts := httptest.NewServer(api.New(api.Options{Service: e, Auth: auth, UI: ui}).Handler())
 	t.Cleanup(ts.Close)
 	s.base = ts.URL
 	return s
+}
+
+// countingService counts the History calls.
+type countingService struct {
+	skills.Service
+	n *atomic.Int32
+}
+
+func (c *countingService) History(ctx context.Context, p skills.Principal, f skills.HistoryFilter) ([]skills.Event, error) {
+	c.n.Add(1)
+	return c.Service.History(ctx, p, f)
 }
 
 func (s *site) principal(who string) (skills.Principal, bool) {
@@ -232,4 +247,14 @@ func lacks(t *testing.T, body string, parts ...string) {
 			t.Errorf("page has %q:\n%s", p, mainOf(body))
 		}
 	}
+}
+
+// postRaw posts a body with the given content type and the CSRF cookie, and the
+// token as a header-less form value only when asked.
+func (u *user) postRaw(path, contentType, body string) (*http.Response, string) {
+	u.s.t.Helper()
+	u.token()
+	req, _ := http.NewRequest(http.MethodPost, u.s.base+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", contentType)
+	return u.do(req)
 }

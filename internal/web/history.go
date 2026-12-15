@@ -10,9 +10,7 @@ import (
 )
 
 const (
-	historyPage  = 100
-	historyChunk = 500
-	historyWalk  = 200 // chunks read to reach the newest events
+	historyPage = 100
 )
 
 // registerHistory adds the history page.
@@ -64,10 +62,10 @@ var actionText = map[string]string{
 	"skill_undeleted": "brought back", "skill_published": "published", "skill_restored": "restored",
 }
 
-// history lists the events of the tenant, newest first, 100 to a page; ?page=N
-// goes N pages back. The service lists oldest first, so the page is cut from the
-// end of the whole list, read in chunks (a tenant with more than 100,000 events
-// sees them cut at that, oldest first).
+// history lists the events of the tenant, newest first, 100 to a page (?limit=
+// from 1 to 100 changes that). ?before=N shows the events below seq N, so a page
+// stays the same while new events arrive. One more event than the page is read
+// to know whether an older page exists. The service decides what a reader sees.
 func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	c, err := h.capsOf(ctx, p)
@@ -76,32 +74,19 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 	}
 	q := r.URL.Query()
 	skill := q.Get("skill")
-	pageNo := 0
-	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 0 {
-		pageNo = min(n, historyWalk)
+	size := historyPage
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
+		size = min(n, historyPage)
 	}
-	keep := (pageNo+1)*historyPage + 1 // one more than shown, to know whether older events exist
-	var evs []skills.Event
-	var cursor int64
-	for range historyWalk {
-		chunk, err := h.o.Service.History(ctx, p, skills.HistoryFilter{Skill: skill, After: cursor, Limit: historyChunk})
-		if err != nil {
-			return err
-		}
-		evs = append(evs, chunk...)
-		if len(evs) > keep {
-			evs = evs[len(evs)-keep:]
-		}
-		if len(chunk) < historyChunk {
-			break
-		}
-		cursor = chunk[len(chunk)-1].Seq
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	evs, err := h.o.Service.History(ctx, p, skills.HistoryFilter{Skill: skill, Before: max(before, 0), Limit: size + 1})
+	if err != nil {
+		return err
 	}
-	older := len(evs) == keep
+	older := len(evs) > size
 	if older {
-		evs = evs[1:]
+		evs = evs[:size]
 	}
-	evs = evs[:max(0, len(evs)-pageNo*historyPage)]
 	live := map[string]bool{}
 	list, err := h.visible(ctx, p, c, "")
 	if err != nil {
@@ -111,12 +96,7 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 		live[s.Name] = true
 	}
 	out := make([]event, 0, len(evs))
-	for i := len(evs) - 1; i >= 0; i-- {
-		e := evs[i]
-		// A reader sees the events of published skills and of categories only.
-		if !c.Write && e.Skill != "" && !live[e.Skill] {
-			continue
-		}
+	for _, e := range evs {
 		what, ok := actionText[e.Action]
 		if !ok {
 			what = e.Action
@@ -126,22 +106,25 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 	data := base(p, c, "History", "history")
 	data["Events"], data["Skill"] = out, skill
 	if older {
-		data["Older"] = histLink(skill, pageNo+1)
+		data["Older"] = histLink(skill, size, evs[len(evs)-1].Seq)
 	}
-	if pageNo > 0 {
-		data["Newer"] = histLink(skill, pageNo-1)
+	if before > 0 {
+		data["Newest"] = histLink(skill, size, 0)
 	}
 	h.render(w, r, http.StatusOK, "history.html", data)
 	return nil
 }
 
-func histLink(skill string, page int) string {
+func histLink(skill string, size int, before int64) string {
 	v := url.Values{}
 	if skill != "" {
 		v.Set("skill", skill)
 	}
-	if page > 0 {
-		v.Set("page", strconv.Itoa(page))
+	if size != historyPage {
+		v.Set("limit", strconv.Itoa(size))
+	}
+	if before > 0 {
+		v.Set("before", strconv.FormatInt(before, 10))
 	}
 	if len(v) == 0 {
 		return "/history"

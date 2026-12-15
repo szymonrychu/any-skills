@@ -174,7 +174,7 @@ func (s *Service) Graph(ctx context.Context, _ skills.Principal, drafts bool) (s
 
 // History implements skills.Service.
 func (s *Service) History(ctx context.Context, _ skills.Principal, f skills.HistoryFilter) ([]skills.Event, error) {
-	q := url.Values{"limit": {strconv.Itoa(f.Limit)}, "after": {strconv.FormatInt(f.After, 10)}}
+	q := url.Values{"limit": {strconv.Itoa(f.Limit)}, "after": {strconv.FormatInt(f.After, 10)}, "before": {strconv.FormatInt(f.Before, 10)}}
 	if f.Skill != "" {
 		q.Set("skill", f.Skill)
 	}

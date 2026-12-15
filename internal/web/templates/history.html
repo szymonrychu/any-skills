@@ -7,5 +7,5 @@
 {{range .Events}}<tr><td>{{ts .At}}</td><td>{{.By}}</td><td>{{.What}}{{if .Skill}} {{if .Live}}<a href="/skills/{{.Skill}}">{{.Skill}}</a>{{else}}<span class="mono">{{.Skill}}</span>{{end}}{{end}}{{with .Detail}} <span class="muted">{{.}}</span>{{end}}</td></tr>{{end}}
 </table>
 {{else}}<p class="muted">Nothing has happened yet.</p>{{end}}
-<p class="bar">{{with .Newer}}<a href="{{.}}">Newer</a>{{end}}{{with .Older}} <a href="{{.}}">Older</a>{{end}}</p>
+<p class="bar">{{with .Newest}}<a href="{{.}}">Newest</a>{{end}}{{with .Older}} <a href="{{.}}">Older</a>{{end}}</p>
 {{template "foot" .}}

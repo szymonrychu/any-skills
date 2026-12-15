@@ -66,6 +66,9 @@ func (h *handler) createSkill(p skills.Principal, w http.ResponseWriter, r *http
 		return nil
 	}
 	if code, html, ok := h.shown(r.Context(), p, err, ""); ok {
+		if code == http.StatusNotFound { // a name typed in a field, not a missing page
+			code = http.StatusBadRequest
+		}
 		return h.newSkillPage(w, r, p, code, in, html)
 	}
 	return err

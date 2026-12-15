@@ -13,9 +13,11 @@ bad() { echo "hygiene: $*" >&2; fail=1; }
 # covered by `go list -m all` below and the licenses job.
 public='www.apache.org|json-schema.org'
 allowed_paths='github\.com/(szymonrychu/any-skills|gitleaks/gitleaks|google/go-licenses|segmentio/asm)|ghcr\.io/szymonrychu/(any-skills|charts)|docker\.io/example/|gcr\.io/distroless/'
-# Vendored minified assets (htmx) and the vendored font licenses
-# embed third-party URLs we do not control.
-scan() { git ls-files -z -- . ':!*_test.go' ':!internal/web/static/*.min.js' ':!tools/editor/package-lock.json' ':!internal/web/static/fonts/*' "$@" | xargs -0 grep -IhoE "$pat" | sort -u; }
+# Vendored minified assets (htmx), the vendored font licenses and the vendored
+# graph libraries (cytoscape, layout-base, cose-base, cytoscape-fcose, which are
+# not all minified) embed third-party URLs we do not control; the licenses job
+# covers them.
+scan() { git ls-files -z -- . ':!*_test.go' ':!internal/web/static/*.min.js' ':!internal/web/static/cytoscape-fcose.js' ':!internal/web/static/cose-base.js' ':!internal/web/static/layout-base.js' ':!tools/editor/package-lock.json' ':!internal/web/static/fonts/*' "$@" | xargs -0 grep -IhoE "$pat" | sort -u; }
 host_of() { sed -E 's#^https?://##; s#[/?\#].*##; s#.*@##; s#[^A-Za-z0-9.-].*##'; }
 pat='https?://[^][[:space:]"'"'"'<>()`]+'
 for h in $(scan | host_of | sort -u); do

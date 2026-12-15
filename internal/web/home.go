@@ -100,7 +100,7 @@ func (h *handler) shown(ctx context.Context, p skills.Principal, err error, firs
 		return 0, "", false
 	}
 	code, _ := statusOf(err)
-	return formStatus(err, code), h.linked(ctx, p, text, first), true
+	return code, h.linked(ctx, p, text, first), true
 }
 
 // row is one skill of a list.
@@ -181,7 +181,6 @@ func (h *handler) home(w http.ResponseWriter, r *http.Request, p skills.Principa
 			groups = append(groups, group{ct, rowsOf(byCat[ct.Name], c.Write)})
 		}
 		data["Groups"] = groups
-		data["Count"] = len(list)
 		if only == "" {
 			published := slices.DeleteFunc(slices.Clone(list), func(s skills.SkillSummary) bool { return s.Version == 0 })
 			sort.SliceStable(published, func(i, j int) bool { return published[i].PublishedAt.After(published[j].PublishedAt) })
