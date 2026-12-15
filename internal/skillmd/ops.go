@@ -6,6 +6,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -28,18 +31,44 @@ const (
 	sixText     = "cards nest at most six heading levels deep"
 	headerText  = "this text has a --- line that would close a header block at the top of the file, taking the cards before it into the header; change that line"
 	nestText    = "the heading levels here would nest the cards differently when the file is read back; use a heading deeper than its card's"
-	titleText   = "a card title is one line of 1 to 200 characters"
+	titleText   = "a card title is one line of 1 to 200 characters, not ending in #"
 	maxTitle    = 200
 )
 
 // checkTitle refuses a title that would not be read back as the same one line
-// heading: empty, over maxTitle characters or holding a line break.
+// heading: empty, over maxTitle characters, holding a line break, or ending in
+// a run of # that a reader takes for the heading's closing sequence.
 func checkTitle(title string) error {
 	t := strings.TrimSpace(title)
-	if t == "" || utf8.RuneCountInString(t) > maxTitle || strings.ContainsAny(t, "\r\n\u0085\u2028\u2029") {
+	closing := strings.TrimRight(t, "#")
+	if t == "" || utf8.RuneCountInString(t) > maxTitle || strings.ContainsAny(t, "\r\n\u0085\u2028\u2029") ||
+		len(closing) < len(t) && (closing == "" || strings.HasSuffix(closing, " ") || strings.HasSuffix(closing, "\t")) {
 		return skills.Refused(skills.ErrInvalid, titleText)
 	}
 	return nil
+}
+
+// asParagraph returns line so that a reader takes it, alone between blank
+// lines, for a plain paragraph: as it is, or with its first marker escaped by
+// a backslash when it would start a heading, list, quote, rule, fence, HTML
+// block or link definition.
+func asParagraph(line string) (string, error) {
+	if CheckMarkers(line) == nil && isParagraph(line) {
+		return line, nil
+	}
+	i := len(line) - len(strings.TrimLeft(line, "0123456789")) // a list number
+	if i < len(line) && strings.IndexByte("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", line[i]) >= 0 {
+		if s := line[:i] + `\` + line[i:]; isParagraph(s) {
+			return s, nil
+		}
+	}
+	return "", refuse("the title %q cannot be written as plain text", line)
+}
+
+func isParagraph(line string) bool {
+	doc := blocks.Parse(text.NewReader([]byte(line)))
+	p, ok := doc.FirstChild().(*ast.Paragraph)
+	return ok && p.NextSibling() == nil && p.Lines().Len() == 1
 }
 
 func refuse(format string, a ...any) error {
@@ -209,7 +238,8 @@ func (d *Doc) Split(n *Node, offset int, title string) (*Node, error) {
 
 // Join merges n into the card before it at the same level and returns that
 // card. Its text becomes its own text, a blank line, n's title, a blank line
-// and n's text; n's children follow its own. Source blank lines are kept where
+// and n's text; n's children follow its own. A title that would read as more
+// than a plain paragraph gets its first marker escaped with a backslash. Source blank lines are kept where
 // they hold a blank line.
 func (d *Doc) Join(n *Node) (*Node, error) {
 	var p *Node
@@ -243,7 +273,14 @@ func (d *Doc) Join(n *Node) (*Node, error) {
 		if len(p.Children) == 0 {
 			sep = p.Tail
 		}
-		add(sep, n.Title)
+		title := n.Title
+		if title != "" {
+			var err error
+			if title, err = asParagraph(title); err != nil {
+				return err
+			}
+		}
+		add(sep, title)
 		add(n.Lead, n.Body)
 		if err := CheckMarkers(text); err != nil {
 			return err
