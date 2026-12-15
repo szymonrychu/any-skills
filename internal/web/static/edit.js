@@ -45,9 +45,9 @@
       var btn = e.target.closest && e.target.closest(".ce-split");
       if (!btn || btn.form !== form) { return; }
       e.stopPropagation();
+      // always the cursor, also 0 (refused, never a stale offset)
       var at = form.querySelector("[name=at]");
-      var n = ed.cursor();
-      if (at && n > 0) { at.value = n; }
+      if (at) { at.value = ed.cursor(); }
     });
     form.addEventListener("submit", function () {
       var v = ed.getValue();

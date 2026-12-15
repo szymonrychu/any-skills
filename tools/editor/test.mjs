@@ -68,14 +68,17 @@ async function api(method, p, body) {
 
 // ---- data ---------------------------------------------------------------
 
-const CRLF_BODY = "Intro with **bold**, *em* and `[[skill:baz-qux]]` in code.\r\n" +
+const CRLF_BODY = "Intro with **bold**,\u00A0*em* and `[[skill:baz-qux]]` in code.\r\n" +
+  "a lone\rCR inside\r\n" +
   "See [[skill:foo-bar]] and \\[[skill:foo-bar]] here.\r\n" +
   "\tTabbed line with trailing spaces   \r\n" +
   "- item one\r\n" +
-  "- item ﻿ two \u{1F600}\r\n" +
+  "- item \uFEFF two \u{1F600}\r\n" +
   "end of crlf card";
 const LF_BODY = "Plain LF text.\n\n```\n[[skill:foo-bar]] in a fence\n```\n\nAfter the fence with ~~strike~~.\nend of lf card";
-const MIXED_BODY = "line one\r\nline two\nline three\r\nend of mixed card";
+const MIXED_BODY = "line one\r\nline two\nline three\rstill\u00A0three\r\nend of mixed card";
+// A description that would run script if the completion put it into HTML.
+const HOSTILE = "<script>window.PWN=1</script><img src=x onerror=\"window.PWN=2\">\"'><svg onload=\"window.PWN=3\"> \u202Ertl\u200Bzw\u2060wj";
 const BYTES_MD = "# Bytes\n\nTop text.\n\n" +
   "## CRLF card\r\n\r\n" + CRLF_BODY + "\r\n\r\n" +
   "## LF card\n\n" + LF_BODY + "\n\n" +
@@ -87,6 +90,7 @@ async function seed() {
     await api("POST", "/skills", { name, description, category: "tools", markdown: `# ${name}\n\n${description}.\n` });
   }
   await api("POST", "/skills", { name: "bytes", description: "Exact bytes", category: "tools", markdown: BYTES_MD });
+  await api("POST", "/skills", { name: "xss-probe", description: HOSTILE, category: "tools", markdown: "# xss-probe\n\nProbe.\n" });
   await api("POST", "/skills", { name: "notes", description: "Notes", category: "tools", markdown: "# Notes\n\nTop.\n\n## Scratch\n\nx\n" });
   await api("POST", "/skills", { name: "splitme", description: "Split", category: "tools", markdown: "# Splitme\n\nTop.\n\n## Part\r\n\r\na\u{1F600}b\r\nfirstsecond\r\n" });
 }
@@ -324,6 +328,7 @@ async function run() {
     await setDoc(page, "");
     await page.keyboard.type("see [[ba", { delay: 20 });
     await items.first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(400); // the query for the last key (debounced) has answered
     assert.equal(await items.count(), 3);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
@@ -335,6 +340,8 @@ async function run() {
     await openEditor(page, "notes", notes.id);
     await setDoc(page, "");
     await page.keyboard.type("use [[dep", { delay: 20 });
+    await items.first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(400);
     await items.first().click({ timeout: 5000 });
     assert.equal(await value(page), "use [[skill:deploy-pin]]");
     await save(page);
@@ -342,6 +349,45 @@ async function run() {
     assert.equal(cardOf(d, "Scratch").body, "use [[skill:deploy-pin]]");
     assert.deepEqual(d.mentions, ["deploy-pin"]);
     assert.equal(await page.locator(`#card-${notes.id} .ol-body a[href="/skills/deploy-pin"]`).count(), 1);
+  });
+
+  await step(L("a reference follows a rename; a save without typing keeps it a reference"), async () => {
+    const rename = async (from, to) => {
+      const d = await draft(from);
+      await api("PATCH", `/skills/${from}`, { rev: d.rev, name: to });
+    };
+    await rename("deploy-pin", "deploy-pinned");
+    await openEditor(page, "notes", notes.id);
+    assert.equal(await page.locator(".ed-host .cm-chip").textContent(), "deploy-pinned");
+    assert.equal(await value(page), "use [[skill:deploy-pinned]]");
+    const before = cardOf(await draft("notes"), "Scratch");
+    const form = await save(page);
+    assert.equal(JSON.parse(form.get("body_json")), "use [[skill:deploy-pinned]]");
+    const after = cardOf(await draft("notes"), "Scratch");
+    assert.deepEqual([after.rev, after.body, after.mentions], [before.rev, before.body, ["deploy-pinned"]]);
+    // still the stored id form: renaming back shows the old name again
+    await rename("deploy-pinned", "deploy-pin");
+    assert.equal(cardOf(await draft("notes"), "Scratch").body, "use [[skill:deploy-pin]]");
+  });
+
+  await step(L("completion shows a hostile description as text, one request per pause"), async () => {
+    await openEditor(page, "notes", notes.id);
+    await setDoc(page, "");
+    let requests = 0;
+    const count = (r) => { if (r.url().includes("/skills/suggest")) requests++; };
+    page.on("request", count);
+    const t0 = Date.now();
+    await page.keyboard.type("[[xss-probe", { delay: 15 });
+    const typing = Date.now() - t0;
+    await items.first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(400);
+    page.off("request", count);
+    assert.ok(requests >= 1 && requests <= Math.ceil(typing / 150) + 1, `${requests} requests while typing for ${typing} ms`);
+    assert.equal(await page.locator(".ed-host .cm-completionDetail").first().textContent(), HOSTILE);
+    const r = await page.evaluate(() => ({ pwn: window.PWN, img: document.querySelector(".ed-host").shadowRoot.querySelectorAll("img, svg, script").length }));
+    assert.deepEqual(r, { pwn: undefined, img: 0 });
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await page.evaluate(() => window.__v), [], "CSP violations");
   });
 
   await step(L("the toolbar's Skill button opens the completion"), async () => {
@@ -479,6 +525,24 @@ async function run() {
     }
     const m2 = await publish("bytes");
     assert.equal(m2, m1.replace("end of crlf card", "end of crlf card more"));
+  });
+
+  await step(L("split with the cursor at 0 writes at=0, never a stale offset"), async () => {
+    const before = cardOf(await draft("splitme"), "Part");
+    await openEditor(page, "splitme", before.id);
+    await page.locator("form.ce input[name=at]").fill("5");
+    await page.locator("form.ce input[name=split_title]").fill("Never");
+    await setCursor(page, 0);
+    let posted = false;
+    const seen = (r) => { if (r.method() === "POST") posted = true; };
+    page.on("request", seen);
+    await page.locator("form.ce .ce-split").click();
+    await page.waitForTimeout(500);
+    page.off("request", seen);
+    assert.equal(await page.locator("form.ce input[name=at]").inputValue(), "0");
+    assert.equal(posted, false, "min=1 stops the form before it is sent");
+    const after = cardOf(await draft("splitme"), "Part");
+    assert.deepEqual([after.rev, after.body], [before.rev, before.body]);
   });
 
   await step(L("split at the editor's cursor after CRLF and an emoji"), async () => {

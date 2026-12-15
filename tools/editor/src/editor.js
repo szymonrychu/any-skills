@@ -15,6 +15,8 @@ const NO_REF = new Set(["InlineCode", "CodeText", "FencedCode", "CodeBlock", "Co
 // A reference in editing form, the name by the name rule of C5.
 const CHIP_RE = /\[\[skill:([a-z0-9]+(?:-[a-z0-9]+)*)\]\]/g;
 const NAME_MAX = 64;
+const ESCAPE_WINDOW = 64; // backslashes looked at before a [[
+const SUGGEST_DEBOUNCE_MS = 150;
 
 function noRef(state, pos) {
   for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (NO_REF.has(n.name)) return true;
@@ -123,8 +125,14 @@ const live = ViewPlugin.fromClass(class {
 function skillSource(suggestURL) {
   return async (ctx) => {
     const m = ctx.matchBefore(/\[\[(?:skill:)?[a-z0-9-]*/);
-    if (!m || escaped(ctx.state.doc.sliceString(0, m.from), m.from) || noRef(ctx.state, m.from)) return null;
+    if (!m) return null;
+    // only a bounded window before the match decides an escape: never the whole text
+    const lead = ctx.state.doc.sliceString(Math.max(0, m.from - ESCAPE_WINDOW), m.from);
+    if (escaped(lead, lead.length) || noRef(ctx.state, m.from)) return null;
     const q = m.text.replace(/^\[\[(skill:)?/, "");
+    // one request per pause in typing: a keystroke aborts the context and the wait
+    await new Promise((r) => setTimeout(r, SUGGEST_DEBOUNCE_MS));
+    if (ctx.aborted) return null;
     const ac = new AbortController();
     ctx.addEventListener("abort", () => ac.abort());
     let items;
