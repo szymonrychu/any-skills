@@ -20,7 +20,7 @@ import (
 
 // TestRolesPerMethod: every method of this task with the lowest role it needs.
 // One role below is refused before the input is looked at (the input here is
-// invalid on purpose). Tasks 9 and 19 add their methods.
+// invalid on purpose). Task 19 adds its methods.
 func TestRolesPerMethod(t *testing.T) {
 	defer guard(t)
 	e := newEngine(t)
@@ -72,6 +72,19 @@ func TestRolesPerMethod(t *testing.T) {
 			_, err := e.PutSkill(ctx, p, skills.PutInput{SkillInput: skills.SkillInput{Name: bad}})
 			return err
 		},
+		"ImportOutline": func(p skills.Principal) error { _, err := e.ImportOutline(ctx, p, bad, "x.zip", "", -1); return err },
+		"AddCard": func(p skills.Principal) error {
+			_, err := e.AddCard(ctx, p, bad, skills.CardInput{Parent: -1})
+			return err
+		},
+		"AddCardTree": func(p skills.Principal) error { _, err := e.AddCardTree(ctx, p, bad, -1, nil); return err },
+		"GetCard":     func(p skills.Principal) error { _, _, err := e.GetCard(ctx, p, -1); return err },
+		"UpdateCard":  func(p skills.Principal) error { _, err := e.UpdateCard(ctx, p, -1, skills.CardPatch{}); return err },
+		"MoveCard":    func(p skills.Principal) error { _, err := e.MoveCard(ctx, p, -1, skills.CardMove{}); return err },
+		"SplitCard":   func(p skills.Principal) error { _, err := e.SplitCard(ctx, p, -1, -1, -1, ""); return err },
+		"JoinCard":    func(p skills.Principal) error { _, err := e.JoinCard(ctx, p, -1, -1); return err },
+		"ExplodeCard": func(p skills.Principal) error { _, err := e.ExplodeCard(ctx, p, -1, -1); return err },
+		"DeleteCard":  func(p skills.Principal) error { return e.DeleteCard(ctx, p, -1, -1) },
 	}
 	lowest := map[string]skills.Role{
 		"Categories": skills.RoleRead, "Skills": skills.RoleRead, "SearchSkills": skills.RoleRead, "Graph": skills.RoleRead, "History": skills.RoleRead,
@@ -81,13 +94,16 @@ func TestRolesPerMethod(t *testing.T) {
 		"GetSkill": skills.RoleRead, "GetFile": skills.RoleRead, "Versions": skills.RoleRead,
 		"DraftFile": skills.RoleWrite, "PutFile": skills.RoleWrite, "DeleteFile": skills.RoleWrite, "Changes": skills.RoleWrite,
 		"Publish": skills.RoleWrite, "Restore": skills.RoleWrite, "PutSkill": skills.RoleWrite,
+		"ImportOutline": skills.RoleWrite, "AddCard": skills.RoleWrite, "AddCardTree": skills.RoleWrite, "GetCard": skills.RoleWrite,
+		"UpdateCard": skills.RoleWrite, "MoveCard": skills.RoleWrite, "SplitCard": skills.RoleWrite, "JoinCard": skills.RoleWrite,
+		"ExplodeCard": skills.RoleWrite, "DeleteCard": skills.RoleWrite,
 	}
 	below := map[skills.Role]skills.Principal{skills.RoleRead: who(tenantA, "x"), skills.RoleWrite: reader(), skills.RoleAdmin: writer()}
 	for name, call := range calls {
 		role := lowest[name]
 		err := call(below[role])
 		switch {
-		case role == skills.RoleWrite && name != "GetDraft" && name != "GraphDrafts" && name != "SkillsDrafts" && name != "DraftFile" && name != "Changes":
+		case role == skills.RoleWrite && name != "GetDraft" && name != "GraphDrafts" && name != "SkillsDrafts" && name != "DraftFile" && name != "Changes" && name != "GetCard":
 			wantText(t, err, skills.ErrForbidden, "this login may read skills, not change them")
 		case name == "DeletedSkills":
 			wantText(t, err, skills.ErrForbidden, "only an admin can see deleted skills")
@@ -129,6 +145,15 @@ func TestReaderIsRefusedThroughMCP(t *testing.T) {
 		"category_create": {"name": "ops"},
 		"category_update": {"name": "git", "rev": 1, "new_name": "vcs"},
 		"category_delete": {"name": "git", "rev": 1},
+		"card_add":        {"skill": "a", "title": "x"},
+		"card_tree_add":   {"skill": "a", "nodes": []any{map[string]any{"title": "x"}}},
+		"card_update":     {"card": 1, "rev": 1, "body": "x"},
+		"card_move":       {"card": 1, "rev": 1, "parent": 1},
+		"card_split":      {"card": 1, "rev": 1, "offset": 1, "title": "x"},
+		"card_join":       {"card": 1, "rev": 1},
+		"card_explode":    {"card": 1, "rev": 1},
+		"card_delete":     {"card": 1, "rev": 1},
+		"outline_import":  {"skill": "a", "file_name": "SKILL.md", "markdown": "# x", "draft_rev": 1},
 	} {
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		ok(t, err)

@@ -303,7 +303,7 @@ func TestCompileGenerates(t *testing.T) {
 		{"at most six levels", Doc{EOL: "\n", Root: deep},
 			"# 1\n\n## 2\n\n### 3\n\n#### 4\n\n##### 5\n\n###### 6\n\n###### 7\n"},
 		{"root without a heading", Doc{EOL: "\n", Root: &Node{NoHeading: true, Title: "x", Children: []*Node{{Title: "B", Body: "b"}}}},
-			"## B\n\nb\n"},
+			"# B\n\nb\n"}, // a root without a heading is level 0, as Parse reads it
 		{"empty", Doc{EOL: "\n", Root: &Node{NoHeading: true, Title: "x"}}, ""},
 		{"header without a final line ending", Doc{Header: "---\n---", EOL: "\n", Root: &Node{Title: "A"}}, "---\n---\n# A\n"},
 		{"new card after a last line without an ending", Doc{EOL: "\n", Root: &Node{Title: "A", Body: "a", Heading: p("# A"), Lead: p("\n"), Tail: p(""), Children: []*Node{{Title: "B"}}}},
