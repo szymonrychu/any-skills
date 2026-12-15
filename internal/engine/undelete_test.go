@@ -20,11 +20,11 @@ func TestUndelete(t *testing.T) {
 		// x mentions a in its version 1 only: a can go, and x v1 shows it again later.
 		mk(t, e, "x", "git", uses("Steps", "a"))
 		publish(t, e, w, "x", 1)
-		ok(t, e.FillDraftForTest(ctx, w, "x", "# Steps\n\nNothing.\n"))
+		ok(t, fill(e, w, "x", "# Steps\n\nNothing.\n"))
 		publish(t, e, w, "x", 2)
 		putFile(t, e, w, "a", "scripts/run.sh", []byte{0xff, 0xfe, 0x80, 0x81, '\r', '\n'})
 		publish(t, e, w, "a", 1)
-		ok(t, e.FillDraftForTest(ctx, w, "a", "# A\n\nDraft text, unpublished.\n"))
+		ok(t, fill(e, w, "a", "# A\n\nDraft text, unpublished.\n"))
 		before := must(e.GetDraft(ctx, w, "a"))
 		aID := store1(t, e, "a")
 		xID := store1(t, e, "x")
