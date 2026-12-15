@@ -165,7 +165,7 @@ func TestUploadIsBoundedAndChecked(t *testing.T) {
 	wantStatus(t, resp, body, http.StatusBadRequest)
 	wantAll(t, body, "names must differ in more than case")
 	// over the limit: refused while reading, nothing stored
-	resp, body = u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "big.bin"}, "big", strings.Repeat("a", skills.MaxFileBytes+1))
+	resp, _ = u.postFile("/skills/deploy/files", map[string]string{"draft_rev": rev(), "path": "big.bin"}, "big", strings.Repeat("a", skills.MaxFileBytes+1))
 	if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Errorf("status %d for an oversized file", resp.StatusCode)
 	}
