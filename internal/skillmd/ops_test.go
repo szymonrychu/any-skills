@@ -352,6 +352,47 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// TestCardTextMarkers: text that goes into a card without Parse is held to
+// MaxMarkers before goldmark reads it.
+func TestCardTextMarkers(t *testing.T) {
+	deep := strings.Repeat("> ", 129) + "x"
+	const text = " starts with more than 256 characters of quote or list markers"
+	for _, tc := range []struct {
+		name string
+		op   func(d *Doc) error
+	}{
+		{"update", func(d *Doc) error { return d.SetBody(card(t, *d, "Papers"), "ok\n"+deep) }},
+		{"add", func(d *Doc) error { return d.Add(d.Root, 0, &Node{Title: "New", Body: "ok\n" + deep}) }},
+		{"tree add", func(d *Doc) error {
+			return d.Add(d.Root, 0, &Node{Title: "New", Children: []*Node{{Title: "Kid", Body: "ok\r\n" + deep}}})
+		}},
+		{"split", func(d *Doc) error {
+			_, err := d.Split(card(t, *d, "Papers"), 3, deep)
+			return err
+		}},
+		{"join", func(d *Doc) error {
+			card(t, *d, "Cables").Title = deep // a title is one line; joined, it is the second
+			_, err := d.Join(card(t, *d, deep))
+			return err
+		}},
+		{"explode", func(d *Doc) error {
+			card(t, *d, "Cables").Body = "## ok\n" + deep
+			_, err := d.Explode(card(t, *d, "Cables"))
+			return err
+		}},
+	} {
+		d := parse(t, tidy)
+		before := d.Compile()
+		err := tc.op(&d)
+		if !errors.Is(err, skills.ErrInvalid) || !strings.HasSuffix(err.Error(), text) {
+			t.Errorf("%s: got %v", tc.name, err)
+		}
+		if tc.name != "join" && tc.name != "explode" && d.Compile() != before {
+			t.Errorf("%s: the text changed", tc.name)
+		}
+	}
+}
+
 func second[T any](_ T, err error) error { return err }
 
 func TestInverses(t *testing.T) {

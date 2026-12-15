@@ -30,6 +30,9 @@ func (d *Doc) SetBody(n *Node, body string) error {
 		if _, _, _, ok := d.locate(n); !ok {
 			return refuse("the card is not in this text")
 		}
+		if err := CheckMarkers(body); err != nil {
+			return err
+		}
 		body = MergeEOL(n.Body, trimBlank(body), d.eol())
 		switch {
 		case body == n.Body:
@@ -111,6 +114,9 @@ func (d *Doc) Split(n *Node, offset int, title string) (*Node, error) {
 		if parent == nil {
 			return refuse("the top card cannot be split, as it can have no card next to it")
 		}
+		if err := CheckMarkers(title); err != nil {
+			return err
+		}
 		size := utf8.RuneCountInString(n.Body)
 		if offset <= 0 || offset >= size {
 			return refuse("offset %d is not inside the text of the card (1 to %d)", offset, size-1)
@@ -181,6 +187,9 @@ func (d *Doc) Join(n *Node) (*Node, error) {
 		}
 		add(sep, n.Title)
 		add(n.Lead, n.Body)
+		if err := CheckMarkers(text); err != nil {
+			return err
+		}
 		tail := n.Tail
 		if n.Body == "" && n.Lead != nil {
 			tail = join(n.Lead, n.Tail)
@@ -217,6 +226,9 @@ func (d *Doc) Explode(n *Node) ([]*Node, error) {
 			return refuse("the card is not in this text")
 		}
 		text := n.Body
+		if err := CheckMarkers(text); err != nil {
+			return err
+		}
 		hs := headings(text)
 		if len(hs) == 0 {
 			return refuse("the text of the card has no headings to make cards of")
@@ -304,8 +316,14 @@ func (d *Doc) Add(parent *Node, pos int, n *Node) error {
 		walk(d.Root, 1, func(c *Node, _ int) { in[c] = true })
 		var err error
 		walk(n, 1, func(c *Node, _ int) {
-			if in[c] {
+			switch {
+			case err != nil:
+			case in[c]:
 				err = refuse("the card is already in this text")
+			case CheckMarkers(c.Title) != nil:
+				err = CheckMarkers(c.Title)
+			default:
+				err = CheckMarkers(c.Body)
 			}
 			in[c] = true
 			c.NoHeading = false
