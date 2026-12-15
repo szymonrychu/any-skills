@@ -68,6 +68,12 @@ func (tx *Tx) GetCard(ctx context.Context, t skills.TenantID, id skills.CardID) 
 // ListCards returns the cards of a live skill in tree order: a card, then its
 // children by position (and id), depth first. Roots have depth 0.
 func (tx *Tx) ListCards(ctx context.Context, t skills.TenantID, skill skills.SkillID) ([]Card, error) {
+	return tx.cards(ctx, t, skill)
+}
+
+// cards is ListCards; cards that cannot be reached from a root (a cycle, or a
+// parent that is not a card of this skill) are an error, not silently dropped.
+func (tx *Tx) cards(ctx context.Context, t skills.TenantID, skill skills.SkillID) ([]Card, error) {
 	all, err := collect(ctx, tx, scanCard, cardSelect+` AND c.skill_id = ? ORDER BY c.position, c.id`, t, skill)
 	if err != nil {
 		return nil, err
@@ -86,6 +92,9 @@ func (tx *Tx) ListCards(ctx context.Context, t skills.TenantID, skill skills.Ski
 		}
 	}
 	walk(0, 0)
+	if len(out) != len(all) {
+		return nil, errors.New("store: cards do not form a tree")
+	}
 	return out, nil
 }
 
@@ -186,17 +195,14 @@ func (tx *Tx) SaveCards(ctx context.Context, t skills.TenantID, skill skills.Ski
 	return ids, tx.checkTree(ctx, t, skill)
 }
 
-// checkTree fails when a card's parent is gone; SQLite does not report the
-// pending violations of a deferred foreign key when they are switched back on.
+// checkTree fails when the cards of the skill are not a forest: a parent that
+// is gone or of another skill, or a cycle. SQLite does not report the pending
+// violations of a deferred foreign key when they are switched back on, and
+// neither database knows cycles.
 func (tx *Tx) checkTree(ctx context.Context, t skills.TenantID, skill skills.SkillID) error {
 	if err := tx.foreignKeysNow(ctx); err != nil {
 		return err
 	}
-	var orphans int
-	err := tx.row(ctx, `SELECT count(*) FROM cards c WHERE c.tenant_id = ? AND c.skill_id = ? AND c.parent_id IS NOT NULL
-		AND NOT EXISTS (SELECT 1 FROM cards p WHERE p.tenant_id = c.tenant_id AND p.id = c.parent_id AND p.skill_id = c.skill_id)`, t, skill).Scan(&orphans)
-	if err == nil && orphans > 0 {
-		return errors.New("store: cards left below a removed card")
-	}
+	_, err := tx.cards(ctx, t, skill)
 	return err
 }
