@@ -333,13 +333,12 @@ func TestRefusalLeavesDocument(t *testing.T) {
 			return d.Add(d.Root, 0, &Node{Title: "New", Body: "```\nx", Children: []*Node{{Title: "Kid"}}})
 		}},
 		{"join", func(d *Doc) {
-			for _, title := range []string{"```", "Last"} {
-				if err := d.Add(d.Root, -1, &Node{Title: title}); err != nil {
-					t.Fatal(err)
-				}
+			// Last, nothing follows it: its open fence swallows nothing.
+			if err := d.SetBody(card(t, *d, "Cables"), "```\nopen"); err != nil {
+				t.Fatal(err)
 			}
 		}, func(d *Doc) error {
-			_, err := d.Join(card(t, *d, "```"))
+			_, err := d.Join(card(t, *d, "Cables")) // now Old follows
 			return err
 		}},
 		{"move", nil, func(d *Doc) error {
@@ -424,11 +423,6 @@ func TestCardTextMarkers(t *testing.T) {
 			_, err := d.Split(card(t, *d, "Papers"), 3, "x") // the cut starts a line with the markers
 			return err
 		}},
-		{"join", func(d *Doc) error {
-			card(t, *d, "Cables").Title = deep // a title is one line; joined, it is the second
-			_, err := d.Join(card(t, *d, deep))
-			return err
-		}},
 		{"explode", func(d *Doc) error {
 			card(t, *d, "Cables").Body = "## ok\n" + deep
 			_, err := d.Explode(card(t, *d, "Cables"))
@@ -444,7 +438,7 @@ func TestCardTextMarkers(t *testing.T) {
 		if !errors.Is(err, skills.ErrInvalid) || !strings.HasSuffix(err.Error(), text) {
 			t.Errorf("%s: got %v", tc.name, err)
 		}
-		if tc.name != "join" && tc.name != "explode" && d.Compile() != before {
+		if tc.name != "explode" && d.Compile() != before {
 			t.Errorf("%s: the text changed", tc.name)
 		}
 	}
@@ -452,7 +446,7 @@ func TestCardTextMarkers(t *testing.T) {
 
 func TestTitleRule(t *testing.T) {
 	long := strings.Repeat("\u0105", 200)
-	for _, title := range []string{"", "  ", "x\n# injected", "x\r# injected", "x\u0085y", "x\u2028y", "x\u2029y", long + "a"} {
+	for _, title := range []string{"", "  ", "#", "###", "x #", "x\t##", "x\n# injected", "x\r# injected", "x\u0085y", "x\u2028y", "x\u2029y", long + "a"} {
 		d := parse(t, tidy)
 		papers := card(t, d, "Papers")
 		for name, err := range map[string]error{
@@ -470,8 +464,58 @@ func TestTitleRule(t *testing.T) {
 		}
 	}
 	d := parse(t, tidy)
-	if err := d.Rename(card(t, d, "Papers"), long); err != nil {
-		t.Errorf("200 characters: %v", err)
+	papers := card(t, d, "Papers")
+	for _, title := range []string{long, "C#", "x#", "Learn C\\#", "# x"} {
+		if err := d.Rename(papers, title); err != nil {
+			t.Errorf("%q: %v", title, err)
+		}
+	}
+}
+
+// TestJoinWritesTitleAsParagraph: a joined title is plain text when read
+// back, escaped with a backslash where it would start something else.
+func TestJoinWritesTitleAsParagraph(t *testing.T) {
+	for title, want := range map[string]string{
+		"Plain":     "Plain",
+		"## 0":      `\## 0`,
+		"- item":    `\- item`,
+		"+ item":    `\+ item`,
+		"* item":    `\* item`,
+		"12. item":  `12\. item`,
+		"3) item":   `3\) item`,
+		"> quote":   `\> quote`,
+		"***":       `\***`,
+		"---":       `\---`,
+		"===":       "===",
+		"```":       "\\```",
+		"~~~ go":    `\~~~ go`,
+		"<div>":     `\<div>`,
+		"<!-- x":    `\<!-- x`,
+		"[a]: /b":   `\[a]: /b`,
+		"C#":        "C#",
+		"1.5 times": "1.5 times",
+	} {
+		d := parse(t, "# R\n\n## A\n\na\n\n## B\n\nb\n")
+		b := card(t, d, "B")
+		b.Title = title // as Parse may give it
+		if _, err := d.Join(b); err != nil {
+			t.Errorf("%q: %v", title, err)
+			continue
+		}
+		if got := card(t, d, "A").Body; got != "a\n\n"+want+"\n\nb" {
+			t.Errorf("%q joined as %q", title, got)
+		}
+		back := parse(t, d.Compile())
+		if got := outline(back.Root); got != "R(A)" {
+			t.Errorf("%q reads back as %s", title, got)
+		}
+	}
+	d := parse(t, "# 0\n# ## 0")
+	if _, err := d.Join(d.Root.Children[1]); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.Compile(), "# 0\n\n\\## 0"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -624,7 +668,7 @@ var (
 		"", "new text", "line one\nline two\r\n", "```\nopen fence", "<!-- open", "x\n\n## inner\n\ntext\n\n### deeper\nmore",
 		"- item\n\n  ```\ncode", "  \n\nspaced\n\n", "# top in body", "a\rb\r\nc", "~~~\nclosed\n~~~", "    # indented code",
 	}
-	opTitles = []string{"New", "  Spaced  ", "```", "C#", "x ##", "Porz\u0105dek \U0001F9F9", "<!--", "x\n# injected", " ", "a\u2028# b"}
+	opTitles = []string{"New", "  Spaced  ", "```", "C#", "x ##", "Porz\u0105dek \U0001F9F9", "<!--", "x\n# injected", " ", "a\u2028# b", "## h", "- li", "1. n", "> q", "---", "[a]: /b"}
 )
 
 // checkOps runs the operations the script names on src and checks, after
@@ -703,15 +747,25 @@ func checkOps(t *testing.T, src string, s *script) {
 				}
 				f, g := fieldsOf(n), before[n]
 				mid := strings.TrimPrefix(strings.TrimSuffix(n.Body, rest), first)
-				if strings.TrimSpace(mid) != m.Title || len(mid) != len(n.Body)-len(first)-len(rest) || f.heading != g.heading || f.lead != g.lead || f.tail != g.tail {
+				if !joinedTitle(strings.TrimSpace(mid), m.Title) || len(mid) != len(n.Body)-len(first)-len(rest) || f.heading != g.heading || f.lead != g.lead || f.tail != g.tail {
 					t.Fatalf("step %d: split and join of %q gave %q", step, body, n.Body)
 				}
 			}
 		case 4:
+			parent, i := placeOf(d, n)
+			var prev string
+			if parent != nil && i > 0 {
+				prev = parent.Children[i-1].Body
+			}
+			title, body := n.Title, n.Body
 			var p *Node
 			if p, err = d.Join(n); err == nil {
 				allowed = map[*Node]bool{p: true}
 				removed = []*Node{n}
+				mid := p.Body[len(prev) : len(p.Body)-len(body)]
+				if !strings.HasPrefix(p.Body, prev) || !strings.HasSuffix(p.Body, body) || !joinedTitle(strings.TrimSpace(mid), title) {
+					t.Fatalf("step %d: joined %q as %q", step, title, p.Body)
+				}
 			}
 		case 5:
 			if added, err = d.Explode(n); err == nil && d.Compile() != text {
@@ -856,6 +910,15 @@ func shapeOf(n *Node, text bool) string {
 	}
 	b.WriteString(")")
 	return b.String()
+}
+
+// joinedTitle: the title as Join wrote it is one plain paragraph line, the
+// title itself or with one backslash escape.
+func joinedTitle(written, title string) bool {
+	if title == "" {
+		return written == ""
+	}
+	return isParagraph(written) && (written == title || strings.Replace(written, `\`, "", 1) == title)
 }
 
 func val2(s *string) string {
