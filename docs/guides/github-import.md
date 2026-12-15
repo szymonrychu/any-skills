@@ -24,11 +24,11 @@ The name is the header's, else the folder's. The category is the folder above th
 
 ## Routes and the pick
 
-Over HTTP the two steps are `POST /api/v1/repos/scan` (`repo`, `version`, optional `folder`) and `POST /api/v1/repos/import` (`repo`, `version`, `sha`, `skills`, optional `category` and `publish`). Over MCP they are `repo_scan` and `repo_import`. Each entry of `skills` is a pick: `path` (from the scan), and optionally `overwrite` (replace a skill that was edited here since the last import), `name` (another name when the skill's is taken) and `publish` (publish after the publish check). A skill that fails the check stays a draft and its result says why. Each skill is imported or refused on its own, and the result names the reason.
+Over HTTP the two steps are `POST /api/v1/repos/scan` (`repo`, `version`, optional `folder`) and `POST /api/v1/repos/import` (`repo`, `version`, `sha`, `skills`, optional `category` (for new skills without their own) and `publish`). Over MCP they are `repo_scan` and `repo_import`. Each entry of `skills` is a pick: `path` (from the scan), and optionally `name` (another name when the skill's is taken), `category` and `overwrite` (replace a skill that was edited here since the last import). `publish` is not part of a pick: it is set once for the whole import and publishes each skill after the publish check; a skill that fails the check stays a draft and its result says why. Each skill is imported or refused on its own, and the result names the reason.
 
 ## Pinned versions
 
-`repo_import` and `skill import` take the sha that the scan showed and never resolve the version again, so a tag that moved in between cannot bring other text. A skill remembers repository, path, version and sha; the web UI links to `https://github.com/<repo>/tree/<sha>/<path>`.
+`repo_import` and `skill import` take the sha that the scan showed and never resolve the version again, so a tag that moved in between cannot bring other text. The exception is an agent: its import resolves the version again and is refused with a text to scan again if the version no longer names the scanned sha. A skill remembers repository, path, version and sha; the web UI links to `https://github.com/<repo>/tree/<sha>/<path>`.
 
 ## Limits and failures
 
