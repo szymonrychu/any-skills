@@ -13,6 +13,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -30,6 +32,7 @@ import (
 
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/migrations"
+	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
 const busyTimeout = 60 * time.Second
@@ -39,12 +42,18 @@ type Store struct {
 	rw, ro  *sql.DB
 	pg      bool
 	version int64
+	queries atomic.Int64
 }
+
+// QueryCount is the number of statements run through transactions so far, for
+// tests that bound the work of a call.
+func (s *Store) QueryCount() int64 { return s.queries.Load() }
 
 // Tx is one transaction; its methods are the store operations.
 type Tx struct {
 	tx *sql.Tx
 	pg bool
+	n  *atomic.Int64
 }
 
 // Open opens (creating if needed) the database and applies pending migrations.
@@ -148,10 +157,18 @@ func (s *Store) run(ctx context.Context, db *sql.DB, readOnly bool, fn func(tx *
 	if err != nil {
 		return err
 	}
-	if err := fn(&Tx{tx: tx, pg: s.pg}); err != nil {
-		_ = tx.Rollback()
+	// A panic in fn must roll back too: the single SQLite write connection
+	// would otherwise stay inside the transaction for good.
+	done := false
+	defer func() {
+		if !done {
+			_ = tx.Rollback()
+		}
+	}()
+	if err := fn(&Tx{tx: tx, pg: s.pg, n: &s.queries}); err != nil {
 		return err
 	}
+	done = true
 	return tx.Commit()
 }
 
@@ -175,6 +192,7 @@ func (tx *Tx) rewrite(q string) string {
 }
 
 func (tx *Tx) exec(ctx context.Context, q string, args ...any) (int64, error) {
+	tx.n.Add(1)
 	res, err := tx.tx.ExecContext(ctx, tx.rewrite(q), args...)
 	if err != nil {
 		return 0, err
@@ -183,6 +201,7 @@ func (tx *Tx) exec(ctx context.Context, q string, args ...any) (int64, error) {
 }
 
 func (tx *Tx) row(ctx context.Context, q string, args ...any) *sql.Row {
+	tx.n.Add(1)
 	return tx.tx.QueryRowContext(ctx, tx.rewrite(q), args...)
 }
 
@@ -191,6 +210,7 @@ type scanner interface{ Scan(dest ...any) error }
 
 // collect runs a query and scans every row with scan.
 func collect[T any](ctx context.Context, tx *Tx, scan func(scanner) (T, error), q string, args ...any) ([]T, error) {
+	tx.n.Add(1)
 	rows, err := tx.tx.QueryContext(ctx, tx.rewrite(q), args...)
 	if err != nil {
 		return nil, err
@@ -213,6 +233,14 @@ func isUnique(err error) bool {
 	var pe *pgconn.PgError
 	return errors.As(err, &se) && (se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || se.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY) ||
 		errors.As(err, &pe) && pe.Code == "23505"
+}
+
+// isForeignKey reports a foreign key violation in either dialect.
+func isForeignKey(err error) bool {
+	var se *sqlite.Error
+	var pe *pgconn.PgError
+	return errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY ||
+		errors.As(err, &pe) && pe.Code == "23503"
 }
 
 // notFound maps sql.ErrNoRows to want (a skills sentinel) and passes others on.
@@ -241,3 +269,87 @@ func (d ts) Scan(v any) error {
 	}
 	return nil
 }
+
+// refsPerQuery bounds the ids bound in one statement (SQLite allows 32766
+// variables, older builds 999).
+const refsPerQuery = 500
+
+// marks is n comma separated placeholders.
+func marks(n int) string { return strings.TrimSuffix(strings.Repeat("?, ", n), ", ") }
+
+// flag is a boolean argument: Postgres takes a bool, SQLite a 0 or 1.
+func (tx *Tx) flag(b bool) any {
+	switch {
+	case tx.pg:
+		return b
+	case b:
+		return int64(1)
+	}
+	return int64(0)
+}
+
+// nullInt is an optional id: 0 is NULL.
+func nullInt(v int64) any {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+
+// nullStr is an optional text: nil is NULL.
+func nullStr(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return *s
+}
+
+// nts scans a nullable timestamp; NULL is the zero time.
+type nts struct{ t *time.Time }
+
+func (d nts) Scan(v any) error {
+	if v == nil {
+		*d.t = time.Time{}
+		return nil
+	}
+	return ts(d).Scan(v)
+}
+
+// deferForeignKeys lets rows of one transaction be written in any order; the
+// constraints are checked at commit (SQLite) or by foreignKeysNow (Postgres).
+func (tx *Tx) deferForeignKeys(ctx context.Context) error {
+	if tx.pg {
+		_, err := tx.exec(ctx, "SET CONSTRAINTS ALL DEFERRED")
+		return err
+	}
+	_, err := tx.exec(ctx, "PRAGMA defer_foreign_keys = ON")
+	return err
+}
+
+// foreignKeysNow ends deferForeignKeys. Postgres checks the pending rows now;
+// SQLite checks them at commit.
+func (tx *Tx) foreignKeysNow(ctx context.Context) error {
+	if tx.pg {
+		_, err := tx.exec(ctx, "SET CONSTRAINTS ALL IMMEDIATE")
+		return err
+	}
+	_, err := tx.exec(ctx, "PRAGMA defer_foreign_keys = OFF")
+	return err
+}
+
+// conflict maps a unique violation to ErrConflict naming what, passes others on.
+func conflict(err error, what string) error {
+	if isUnique(err) {
+		return fmt.Errorf("%w: %s", skills.ErrConflict, what)
+	}
+	return err
+}
+
+// chunksSorted returns ids without duplicates, sorted, in chunks of refsPerQuery.
+func chunksSorted[T ~int64](ids []T) [][]T {
+	u := slices.Clone(ids)
+	slices.Sort(u)
+	return slices.Collect(slices.Chunk(slices.Compact(u), refsPerQuery))
+}
+
+func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }
