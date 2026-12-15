@@ -161,23 +161,28 @@ func (d *Doc) Join(n *Node) (*Node, error) {
 			return refuse("the card has no card before it at its level to join")
 		}
 		p = parent.Children[i-1]
-		gap := d.eol() + d.eol()
-		text := n.Title
-		if p.Body != "" {
-			sep := gap
-			if len(p.Children) == 0 && holdsBlankLine(p.Tail) {
-				sep = *p.Tail
+		text := p.Body
+		add := func(sep *string, s string) {
+			if s == "" {
+				return
 			}
-			text = p.Body + sep + text
+			if text != "" {
+				if holdsBlankLine(sep) {
+					text += *sep
+				} else {
+					text += d.eol() + d.eol()
+				}
+			}
+			text += s
 		}
+		var sep *string
+		if len(p.Children) == 0 {
+			sep = p.Tail
+		}
+		add(sep, n.Title)
+		add(n.Lead, n.Body)
 		tail := n.Tail
-		if n.Body != "" {
-			sep := gap
-			if holdsBlankLine(n.Lead) {
-				sep = *n.Lead
-			}
-			text += sep + n.Body
-		} else if n.Lead != nil {
+		if n.Body == "" && n.Lead != nil {
 			tail = join(n.Lead, n.Tail)
 		}
 		// The spacing before p's first child stays before it.
