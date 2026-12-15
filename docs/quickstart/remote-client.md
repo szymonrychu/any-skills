@@ -1,6 +1,6 @@
 # Quickstart: remote client
 
-With `remote.url` set, every data command (`whoami`) and `any-skills mcp` call that instance over its API instead of a local database. The remote decides tenant and roles from your token; nothing in the client config can widen access. Plain `http://` is accepted only for loopback hosts, because it would send the token in clear.
+With `remote.url` set, every data command (`whoami`, `skill`, `category`) and `any-skills mcp` call that instance over its API instead of a local database. The remote decides tenant and roles from your token; nothing in the client config can widen access. Plain `http://` is accepted only for loopback hosts, because it would send the token in clear.
 
 Config for a shared instance (`.any-skills/config.yaml`; replace the example.com hosts):
 
@@ -26,6 +26,8 @@ server=$!
 curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7879/readyz
 export ANY_SKILLS_REMOTE__URL=http://127.0.0.1:7879
 any-skills whoami | grep -q 'roles=\[reader writer admin\]'
+any-skills category create ops
+any-skills skill list | wc -l | grep -q '^ *0$'
 kill "$server"
 ```
 

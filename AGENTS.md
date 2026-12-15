@@ -1,6 +1,6 @@
 # any-skills agent instructions
 
-Single Go binary: CLI, MCP server (stdio and streamable HTTP), HTTP API and web UI for skills for AI agents. Today it is the service skeleton (principals, roles, tenants, backup); the skills domain is added on top of it.
+Single Go binary: CLI, MCP server (stdio and streamable HTTP), HTTP API and web UI for skills for AI agents. Skills are versioned, multi-tenant, grouped in categories and edited as cards.
 Read `MEMORY.md` (decisions, with dates and reasons) before working. `ROADMAP.md` is human-owned: do not edit it.
 
 ## Layout
@@ -8,7 +8,7 @@ Read `MEMORY.md` (decisions, with dates and reasons) before working. `ROADMAP.md
 All packages are under `internal/` except `cmd/` and `tools/`.
 
 - `cmd/any-skills`: main; maps errors to exit codes (78 config, 1 runtime, 2 usage)
-- `internal/cli`: cobra commands (serve, mcp, login, logout, whoami, migrate, config, admin, version); data commands call `skills.Service`
+- `internal/cli`: cobra commands (serve, mcp, login, logout, whoami, migrate, config, admin incl. tenant-purge, skill, category, version); data commands call `skills.Service`
 - `internal/config`: typed config, loaders, validation
 - `internal/skills`: the `Service` interface (the one seam every frontend uses), `Principal`, roles and the error sentinels
 - `internal/engine`: local `Service` implementation (access, tenants, admin backup)
