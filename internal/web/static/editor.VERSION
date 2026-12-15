@@ -1,0 +1,17 @@
+CodeMirror 6 editor bundle, built by tools/editor/build.mjs with esbuild from these npm packages:
+@codemirror/autocomplete 6.20.4 (MIT)
+@codemirror/commands 6.11.2 (MIT)
+@codemirror/lang-markdown 6.5.3 (MIT)
+@codemirror/language 6.13.1 (MIT)
+@codemirror/state 6.7.6 (MIT)
+@codemirror/streamparser 6.0.0 (MIT)
+@codemirror/view 6.44.3 (MIT)
+@lezer/common 1.5.7 (MIT)
+@lezer/highlight 1.2.5 (MIT)
+@lezer/markdown 1.8.3 (MIT)
+@marijn/find-cluster-break 1.0.4 (MIT)
+crelt 1.0.7 (MIT)
+style-mod 4.1.5 (MIT)
+w3c-keyname 2.2.8 (MIT)
+sha256 8a264e3007cf56fcc623f6d77488ea0eeb979ac54e37fb712d999ba65c641ea2
+license: editor.LICENSE
