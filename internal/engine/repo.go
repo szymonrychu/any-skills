@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,8 +15,6 @@ import (
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
 )
-
-var shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 const (
 	// repoBudget is what one scan or import may take in all, the wait for the
@@ -40,18 +37,20 @@ const (
 // upstream turns what ghskills (or the context) answered into an error whose
 // text may reach the caller: the plain text of C12 with the kind it has, and
 // kind ErrUnavailable for what GitHub cannot answer now.
-func upstream(err error) error {
+func upstream(parent context.Context, err error) error {
 	var ge *ghskills.Error
 	switch {
 	case err == nil:
 		return nil
+	case parent.Err() != nil && errors.Is(err, parent.Err()):
+		return err // the caller gave up: a plain cancel, not a GitHub timeout
 	case errors.As(err, &ge):
 		if ge.Kind != nil {
 			return skills.Refused(ge.Kind, ge.Msg)
 		}
 		return skills.Refused(skills.ErrUnavailable, ge.Msg)
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return skills.Refused(skills.ErrUnavailable, timeoutText)
+	case errors.Is(err, context.DeadlineExceeded):
+		return skills.Refused(skills.ErrUnavailable, timeoutText) // our own deadline
 	}
 	return err
 }
@@ -78,7 +77,7 @@ func (e *Engine) agentMay(p skills.Principal, repo string) error {
 // repoCall is what RepoScan and RepoImport do first: the role, the repository
 // name, the agent list, the input, and the one context the whole call runs
 // under. Nothing is requested from GitHub before it has passed.
-func (e *Engine) repoCall(ctx context.Context, p skills.Principal, repo string, valid func() error) (string, context.Context, context.CancelFunc, error) {
+func (e *Engine) repoCall(ctx context.Context, p skills.Principal, repo, version string, valid func() error) (string, context.Context, context.CancelFunc, error) {
 	if err := e.allow(p, skills.RoleWrite); err != nil {
 		return "", nil, nil, err
 	}
@@ -87,10 +86,15 @@ func (e *Engine) repoCall(ctx context.Context, p skills.Principal, repo string, 
 	}
 	name, err := ghskills.ParseRepo(repo)
 	if err != nil {
-		return "", nil, nil, upstream(err)
+		return "", nil, nil, upstream(ctx, err)
 	}
 	if err := e.agentMay(p, name); err != nil {
 		return "", nil, nil, err
+	}
+	if p.AgentClient && ghskills.IsSHA(strings.ToLower(version)) {
+		// GitHub serves the commits of forks under the parent's name, so a raw
+		// sha says nothing about the repository the owner listed.
+		return "", nil, nil, skills.Refused(skills.ErrForbidden, "agents name a tag or branch; a commit sha is for people")
 	}
 	if err := valid(); err != nil {
 		return "", nil, nil, err
@@ -291,23 +295,27 @@ func (e *Engine) draftDigest(ctx context.Context, tx *store.Tx, t skills.TenantI
 // RepoScan implements skills.Service: it lists what a repository holds at one
 // version and what an import would do with each skill. It changes nothing.
 func (e *Engine) RepoScan(ctx context.Context, p skills.Principal, in skills.RepoScanInput) (out skills.RepoScan, err error) {
-	repo, ctx, cancel, err := e.repoCall(ctx, p, in.Repo, in.Validate)
+	parent := ctx
+	repo, ctx, cancel, err := e.repoCall(ctx, p, in.Repo, in.Version, in.Validate)
 	if err != nil {
 		return out, err
 	}
 	defer cancel()
 	sha, err := e.gh.Resolve(ctx, repo, in.Version)
 	if err != nil {
-		return out, upstream(err)
+		return out, upstream(parent, err)
 	}
 	tree, err := e.gh.Fetch(ctx, repo, sha, in.Folder, nil)
 	if err != nil {
-		return out, upstream(err)
+		return out, upstream(parent, err)
 	}
 	out = skills.RepoScan{Repo: repo, Version: in.Version, SHA: sha, Folder: in.Folder,
 		Skills: []skills.RepoSkill{}, Problems: slices.Clone(tree.Problems)}
 	if out.Problems == nil {
 		out.Problems = []string{}
+	}
+	if ghskills.IsSHA(strings.ToLower(in.Version)) {
+		out.Problems = append(out.Problems, "a commit sha is taken as given and may belong to a fork of the repository: GitHub serves the commits of forks under the parent's name")
 	}
 	err = e.st.Read(ctx, func(tx *store.Tx) error {
 		t := p.TenantID
@@ -422,14 +430,15 @@ func reasonOf(err error) (string, bool) {
 // commit in.SHA, each in a transaction of its own. The version is never
 // resolved again, so a tag that moved since the scan cannot slip in.
 func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.RepoImportInput) (out skills.RepoImport, err error) {
-	repo, ctx, cancel, err := e.repoCall(ctx, p, in.Repo, func() error {
+	parent := ctx
+	repo, ctx, cancel, err := e.repoCall(ctx, p, in.Repo, in.Version, func() error {
 		if err := in.Validate(); err != nil {
 			return err
 		}
-		if !shaRE.MatchString(strings.ToLower(in.SHA)) {
+		if !ghskills.IsSHA(strings.ToLower(in.SHA)) {
 			return skills.Refused(skills.ErrInvalid, "give the full 40 digit commit sha that the scan showed")
 		}
-		return upstream(ghskills.CheckVersion(in.Version))
+		return upstream(ctx, ghskills.CheckVersion(in.Version))
 	})
 	if err != nil {
 		return out, err
@@ -443,7 +452,7 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 	}
 	tree, err := e.gh.Fetch(ctx, repo, sha, "", only)
 	if err != nil {
-		return out, upstream(err)
+		return out, upstream(parent, err)
 	}
 	found := map[string]ghskills.Found{}
 	for _, f := range tree.Skills {
@@ -455,6 +464,10 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 		res := skills.RepoResult{Path: pick.Path, Problems: []string{}}
 		f, ok := found[pick.Path]
 		switch {
+		case ctx.Err() != nil && parent.Err() == nil:
+			// Our own deadline ended: what was committed stays, the rest is
+			// reported, not dropped behind one error.
+			res.Result, res.Reason = "refused", timeoutText
 		case e.now().Sub(start) >= startBudget:
 			res.Result, res.Reason = "refused", "not reached in time; run the import again"
 		case !ok:
@@ -466,8 +479,13 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 			})
 			if err != nil {
 				reason, shown := reasonOf(err)
-				if !shown {
-					return out, upstream(err)
+				switch {
+				case parent.Err() != nil:
+					return out, err // the caller gave up
+				case !shown && ctx.Err() != nil:
+					reason = timeoutText // our deadline ended in this skill
+				case !shown:
+					return out, err
 				}
 				res = skills.RepoResult{Path: pick.Path, Result: "refused", Reason: reason, Problems: []string{}}
 			}

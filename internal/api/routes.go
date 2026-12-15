@@ -441,14 +441,30 @@ func (s *Server) routes() {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return orNil(svc.RepoScan(r.Context(), p, in))
+		scan, err := svc.RepoScan(r.Context(), p, in)
+		if err != nil {
+			return nil, err
+		}
+		scan.Skills, scan.Problems = nonNil(scan.Skills), nonNil(scan.Problems)
+		for i := range scan.Skills {
+			scan.Skills[i].Files, scan.Skills[i].Problems = nonNil(scan.Skills[i].Files), nonNil(scan.Skills[i].Problems)
+		}
+		return scan, nil
 	})
 	ok("POST", "/repos/import", func(p skills.Principal, r *http.Request) (any, error) {
 		var in skills.RepoImportInput
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return orNil(svc.RepoImport(r.Context(), p, in))
+		res, err := svc.RepoImport(r.Context(), p, in)
+		if err != nil {
+			return nil, err
+		}
+		res.Results = nonNil(res.Results)
+		for i := range res.Results {
+			res.Results[i].Problems = nonNil(res.Results[i].Problems)
+		}
+		return res, nil
 	})
 }
 

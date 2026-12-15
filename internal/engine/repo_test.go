@@ -19,6 +19,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/engine"
 	"github.com/szymonrychu/any-skills/internal/ghskills"
 	"github.com/szymonrychu/any-skills/internal/ghskills/ghskillstest"
+	"github.com/szymonrychu/any-skills/internal/skillmd"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -466,7 +467,7 @@ func TestPublishOption(t *testing.T) {
 		if got := must(e.GetSkill(ctx, reader(), "good", 0)); got.Version != 1 {
 			t.Errorf("good = %+v", got.SkillSummary)
 		}
-		// An unchanged skill with no published version is published by a second call.
+		// Publishing again changes nothing: the same version comes back.
 		r = must(e.RepoImport(ctx, writer(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1, Skills: picks("s/good"), Publish: true}))
 		if g := resultOf(t, r, "s/good"); g.Result != "unchanged" || g.Version != 1 {
 			t.Errorf("again = %+v", g)
@@ -805,4 +806,124 @@ func TestSlotWaitTimesOutWithTheTimeoutText(t *testing.T) {
 	wantText(t, err, skills.ErrUnavailable, "GitHub did not answer in time; try again")
 	_, err = e.RepoImport(t.Context(), writer(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1, Skills: picks("skills/eng/beta")})
 	wantText(t, err, skills.ErrUnavailable, "GitHub did not answer in time; try again")
+}
+
+func TestPublishOptionPublishesAnUnchangedDraft(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		f, _ := fakeRepo(t)
+		useGitHub(e, f)
+		ctx, w := t.Context(), writer()
+		importV1(t, e, "skills/eng/beta")
+		if d := must(e.GetDraft(ctx, w, "beta")); d.Version != 0 {
+			t.Fatalf("draft = %+v", d.SkillSummary)
+		}
+		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1, Skills: picks("skills/eng/beta"), Publish: true}))
+		if x := resultOf(t, r, "skills/eng/beta"); x.Result != "unchanged" || x.Version != 1 {
+			t.Errorf("result = %+v", x)
+		}
+		if got := must(e.GetSkill(ctx, reader(), "beta", 0)); got.Version != 1 {
+			t.Errorf("reader sees %+v", got.SkillSummary)
+		}
+	})
+}
+
+func TestLenientHeaderIsKeptWithItsNote(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		md := "---\nname: lenient\ndescription: Use when: x\n---\n\n# Lenient\n\nText.\n"
+		f := ghskillstest.Server(t, repo, map[string]string{"v1": shaV1},
+			map[string][]entry{shaV1: {{Path: "s/lenient/SKILL.md", Content: []byte(md)}}})
+		useGitHub(e, f)
+		ctx, w := t.Context(), writer()
+		s := scanOf(t, e, "v1")
+		k := statusOf(t, s, "s/lenient")
+		if k.Status != "new" || k.Description != "Use when: x" || !slices.Contains(k.Problems, skillmd.LenientNote) {
+			t.Fatalf("scan = %+v", k)
+		}
+		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1, Skills: picks("s/lenient"), Category: "c"}))
+		if x := resultOf(t, r, "s/lenient"); x.Result != "imported" || !slices.Contains(x.Problems, skillmd.LenientNote) {
+			t.Errorf("result = %+v", x)
+		}
+		if got := string(must(e.DraftFile(ctx, w, "lenient", "SKILL.md")).Content); got != md {
+			t.Errorf("SKILL.md = %q", got)
+		}
+		if d := must(e.GetDraft(ctx, w, "lenient")); d.Description != "Use when: x" {
+			t.Errorf("description = %q", d.Description)
+		}
+	})
+}
+
+func TestContextEndingMidImportKeepsWhatWasCommitted(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	f, _ := fakeRepo(t)
+	useGitHub(e, f)
+	e.SetBudgetForTest(400 * time.Millisecond)
+	calls := 0
+	e.Apply(engine.WithClock(func() time.Time {
+		calls++
+		if calls == 3 { // the check before the second skill: our deadline passes here
+			time.Sleep(600 * time.Millisecond)
+		}
+		return time.Now()
+	}))
+	r, err := e.RepoImport(t.Context(), writer(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1,
+		Skills: picks("skills/eng/alpha", "skills/eng/beta", "skills/eng/gamma")})
+	if err != nil {
+		t.Fatalf("err = %v, want the results", err)
+	}
+	var got []string
+	for _, x := range r.Results {
+		got = append(got, x.Path+" "+x.Result+" "+x.Reason)
+	}
+	want := []string{"skills/eng/alpha imported ", "skills/eng/beta refused GitHub did not answer in time; try again", "skills/eng/gamma refused GitHub did not answer in time; try again"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("results = %q", got)
+	}
+	if n := names(must(e.Skills(t.Context(), writer(), skills.SkillFilter{Drafts: true}))); !slices.Equal(n, []string{"alpha"}) {
+		t.Errorf("skills = %v", n)
+	}
+}
+
+func TestCallerCancelIsNotTheGitHubTimeout(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	f, _ := fakeRepo(t)
+	useGitHub(e, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := e.RepoScan(ctx, writer(), skills.RepoScanInput{Repo: repo, Version: shaV1})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, skills.ErrUnavailable) {
+		t.Errorf("scan: %v", err)
+	}
+	_, err = e.RepoImport(ctx, writer(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV1, Skills: picks("skills/eng/beta")})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, skills.ErrUnavailable) {
+		t.Errorf("import: %v", err)
+	}
+}
+
+func TestAgentsCannotNameACommit(t *testing.T) {
+	defer guard(t)
+	e := newEngine(t)
+	f, _ := fakeRepo(t)
+	useGitHub(e, f)
+	e.Apply(engine.WithAgentRepos([]string{"*"}))
+	const text = "agents name a tag or branch; a commit sha is for people"
+	_, err := e.RepoScan(t.Context(), agentP(), skills.RepoScanInput{Repo: repo, Version: shaV1})
+	wantText(t, err, skills.ErrForbidden, text)
+	_, err = e.RepoImport(t.Context(), agentP(), skills.RepoImportInput{Repo: repo, Version: strings.ToUpper(shaV1), SHA: shaV1, Skills: picks("skills/eng/beta")})
+	wantText(t, err, skills.ErrForbidden, text)
+	if n := len(f.Requests()); n != 0 {
+		t.Errorf("GitHub saw %d requests", n)
+	}
+	// A tag resolves to a sha as always.
+	if s, err := e.RepoScan(t.Context(), agentP(), skills.RepoScanInput{Repo: repo, Version: "v1"}); err != nil || s.SHA != shaV1 || len(s.Problems) != 0 {
+		t.Errorf("tag: %+v %v", s, err)
+	}
+	// A person may, and the scan says the sha is taken as given.
+	s, err := e.RepoScan(t.Context(), writer(), skills.RepoScanInput{Repo: repo, Version: shaV1})
+	if err != nil || len(s.Problems) != 1 || !strings.Contains(s.Problems[0], "taken as given and may belong to a fork") {
+		t.Errorf("person: %+v %v", s.Problems, err)
+	}
 }

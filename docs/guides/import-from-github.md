@@ -4,7 +4,7 @@ any-skills imports skills from a public GitHub repository at one version: a tag,
 
 The import has two steps, over MCP (`repo_scan`, `repo_import`) and the HTTP API (`POST /api/v1/repos/scan` and `/repos/import`):
 
-1. Scan. Give `repo` (`owner/name` or `https://github.com/owner/name`), `version` and, to narrow it, `folder`. The answer holds the full commit sha and, for each skill, a status: `new`, `unchanged`, `update`, `edited` (changed here since it was imported), `taken` (another skill has the name) or `blocked` (with the reason). A scan changes nothing.
+1. Scan. Give `repo` (`owner/name` or its GitHub web address), `version` and, to narrow it, `folder`. The answer holds the full commit sha and, for each skill, a status: `new`, `unchanged`, `update`, `edited` (changed here since it was imported), `taken` (another skill has the name) or `blocked` (with the reason). A scan changes nothing.
 2. Import. Give the same `repo` and `version`, the `sha` of the scan and the skills to import by `path`. The sha is imported as it is and the version is never resolved again, so a tag that moved after the scan cannot slip in. Each skill is imported or refused on its own; the result says why.
 
 Importing again updates a skill found by repository and path. It keeps the local name, trigger line and category, replaces the text and files, and leaves older versions as they are. A skill changed here since the last import is refused unless its pick sets `overwrite`. A name that is taken is refused unless the pick gives another `name`. With `publish` the skills are published after the normal publish check; one that fails the check stays a draft and the reason says so.
@@ -20,6 +20,12 @@ import:
   agent_repos:
     - example-org/skills
     - another-org/*
+```
+
+The list is read from the config; check it before starting the server:
+
+```sh ci
+any-skills config validate
 ```
 
 ## Limits
