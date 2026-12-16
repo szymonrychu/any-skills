@@ -27,12 +27,6 @@
             "agent_clients": {"type": "object", "propertyNames": {"minLength": 1}, "additionalProperties": {"type": "string", "pattern": "^[\\p{L}\\p{N}._@+-]{1,64}$"}}
           }
         },
-        "ui": {
-          "type": "object",
-          "properties": {
-            "session_ttl": {"type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(h|m|s))+$"}
-          }
-        },
         "server": {
           "type": "object",
           "properties": {

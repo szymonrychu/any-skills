@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 )
 
 // Config is the single source of truth for every setting.
@@ -127,16 +126,8 @@ func (s Server) Has(r Role) bool { return slices.Contains(s.Roles, string(r)) }
 
 // UI configures the web UI.
 type UI struct {
-	SessionKey string        `koanf:"session_key" yaml:"session_key"`                          // Secret that signs UI session cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY.
-	SessionTTL time.Duration `koanf:"session_ttl" yaml:"session_ttl" jsonschema:"type=string"` // How long a web UI session lasts from sign-in, a duration such as 8h between 5m and 24h, whatever the ID token's own expiry is. A group removed in the identity provider keeps working in the web UI until the session ends.
+	SessionKey string `koanf:"session_key" yaml:"session_key"` // Secret that seals UI sessions and cookies, at least 32 characters; normally ANY_SKILLS_UI_SESSION_KEY. How long a web login lasts is decided by the identity provider, not here.
 }
-
-// UI session lifetime: the default and the bounds of ui.session_ttl.
-const (
-	DefaultSessionTTL = 8 * time.Hour
-	MinSessionTTL     = 5 * time.Minute
-	MaxSessionTTL     = 24 * time.Hour
-)
 
 // Default returns the configuration used when nothing else is set.
 func Default() Config {
@@ -148,7 +139,7 @@ func Default() Config {
 		Tenancy:  Tenancy{DefaultTenant: "default"},
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
 		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}, InstructionsLimit: DefaultInstructionsLimit},
-		UI:       UI{SessionKey: varOpen + envSessionKey + "}", SessionTTL: DefaultSessionTTL},
+		UI:       UI{SessionKey: varOpen + envSessionKey + "}"},
 	}
 }
 

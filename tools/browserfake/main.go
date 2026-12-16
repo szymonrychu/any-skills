@@ -74,7 +74,7 @@ func fixture(v int) []ghskillstest.Entry {
 func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "listen address")
 	db := flag.String("db", "", "SQLite url, file:/path")
-	ttl := flag.Duration("oidc-ttl", 0, "serve behind an in-process OIDC sign-in with web sessions of this length")
+	ttl := flag.Duration("oidc-ttl", 0, "serve behind an in-process OIDC sign-in whose sessions end after this long unused (the issuer decides; tokens last as long)")
 	flag.Parse()
 	if err := run(*listen, *db, *ttl); err != nil {
 		fmt.Fprintln(os.Stderr, "browserfake:", err)
@@ -116,6 +116,8 @@ func run(listen, db string, ttl time.Duration) error {
 func signIn(ctx context.Context, cfg *config.Config, e *engine.Engine, addr string, ttl time.Duration) (web.Options, error) {
 	iss := authtest.New(tb{})
 	iss.SetLogin(map[string]any{"sub": "alice", "groups": []string{"admins"}})
+	iss.SetLifetimes(ttl, ttl)
+	iss.SetRotation(true)
 	cfg.Auth.OIDC = config.OIDC{Issuer: iss.URL, Audience: authtest.Audience, ClientID: "any-skills-ui"}
 	cfg.Auth.Claims.Groups = "groups"
 	v, err := auth.New(ctx, cfg.Auth, cfg.Tenancy, e.Resolve)
@@ -124,7 +126,7 @@ func signIn(ctx context.Context, cfg *config.Config, e *engine.Engine, addr stri
 	}
 	login, err := web.NewOIDC(ctx, web.OIDCConfig{
 		Issuer: iss.URL, ClientID: "any-skills-ui", RedirectURL: "http://" + addr + "/auth/callback", SessionKey: strings.Repeat("k", 32),
-		SigningAlgs: auth.SigningAlgs, Map: v.MapClaims, Select: v.Select, Tenants: v.Tenants, Resolve: e.Resolve, SessionTTL: ttl,
+		SigningAlgs: auth.SigningAlgs, Map: v.MapClaims, Select: v.Select, Tenants: v.Tenants, Resolve: e.Resolve, Sessions: e.Sessions(),
 	})
 	if err != nil {
 		return web.Options{}, err

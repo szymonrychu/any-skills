@@ -4,7 +4,7 @@ Set `auth.oidc.issuer` and the server verifies bearer tokens. Without it every c
 
 ## Token checks
 
-- `auth.oidc.issuer`: https, or http on a loopback host. `audience` is required to serve, and so is `server.public_url`, which names the protected resource (RFC 9728 metadata at `/.well-known/oauth-protected-resource`). With the `ui` role (a default role) `auth.oidc.client_id` and `ui.session_key` (at least 32 characters) are required too.
+- `auth.oidc.issuer`: https, or http on a loopback host. `audience` is required to serve, and so is `server.public_url`, which names the protected resource (RFC 9728 metadata at `/.well-known/oauth-protected-resource`). With the `ui` role (a default role) `auth.oidc.client_id` and `ui.session_key` (at least 32 characters) are required too. How long a web login lasts is decided by the identity provider (its SSO session and idle times): any-skills has no session lifetime setting, keeps the refresh token in its database and renews on use; see [the web UI](../running/web-ui.md).
 - Groups come from `auth.claims.groups` (a top-level claim, else a dotted path such as `realm_access.roles`). `groups_prefix` is stripped first, then `groups_map` renames (`eng-leads: skills-admins`).
 
 ## Tenants
@@ -41,7 +41,7 @@ Deleting a skill keeps everything, so removing a tenant from the config leaves i
 
 ## Login
 
-`any-skills login` signs a CLI in against `remote.url` with `auth.oidc.issuer` and `client_id`: browser with PKCE by default, `--device` for SSH. The token is cached per `remote.url` (mode 0600) and refreshed; `logout` removes it. In CI set `ANY_SKILLS_REMOTE__TOKEN`, which wins over the cache.
+`any-skills login` signs a CLI in against `remote.url` with `auth.oidc.issuer` and `client_id`: browser with PKCE by default, `--device` for SSH. The token is cached per `remote.url` (mode 0600) and refreshed on use, before each request, under a lock file; `logout` revokes it at the issuer and removes it. In CI set `ANY_SKILLS_REMOTE__TOKEN`, which wins over the cache.
 
 ```sh ci
 mkdir -p .any-skills

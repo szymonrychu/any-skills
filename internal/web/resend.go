@@ -29,19 +29,20 @@ type resendToken struct {
 	Expiry  int64  `json:"e"`
 }
 
-// sessionEnded answers a POST whose browser session ended (or that has none
-// chosen tenant yet, when it carries a resend field), so the typed text is not
-// lost, and reports whether it did. It never runs for a request with an
-// Authorization header, and it echoes the fields only after the CSRF check
-// passed for this very request (the same-origin header and the token of the
-// browser's own cookie): without that the answer is the plain error, with no
-// field in it. A multipart form (a file upload) is not echoed.
+// sessionEnded answers a POST whose browser session ended or cannot be renewed
+// at the moment (or that has no chosen tenant yet, when it carries a resend
+// field), so the typed text is not lost, and reports whether it did. It never
+// runs for a request with an Authorization header, and it echoes the fields
+// only after the CSRF check passed for this very request (the same-origin
+// header and the token of the browser's own cookie): without that the answer is
+// the plain error, with no field in it. A multipart form (a file upload) is not
+// echoed.
 func (h *handler) sessionEnded(w http.ResponseWriter, r *http.Request, err error) bool {
 	if h.o.OIDC == nil || r.Method != http.MethodPost || r.Header.Get("Authorization") != "" {
 		return false
 	}
-	chooser := errors.Is(err, errChooseTenant)
-	if !chooser && !errors.Is(err, skills.ErrUnauthenticated) {
+	chooser, unavailable := errors.Is(err, errChooseTenant), errors.Is(err, errSignInUnavailable)
+	if !chooser && !unavailable && !errors.Is(err, skills.ErrUnauthenticated) {
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, bodyLimit(r.Pattern))
@@ -52,30 +53,48 @@ func (h *handler) sessionEnded(w http.ResponseWriter, r *http.Request, err error
 		h.fail(w, r, cerr)
 		return true
 	}
-	if !chooser {
-		h.endedPage(w, r, http.StatusUnauthorized, "Your sign-in ended. Nothing was saved.", nil, true)
+	if chooser {
+		h.chooserEnded(w, r, err)
 		return true
 	}
-	// A login in several tenants with none chosen: only a form with a resend
-	// field is kept, the rest stays the plain refusal.
+	code, lead := http.StatusUnauthorized, "Your sign-in ended. Nothing was saved."
+	if unavailable {
+		w.Header().Set("Retry-After", retryAfter)
+		code, lead = http.StatusServiceUnavailable, "The sign-in service cannot be reached right now. Nothing was saved, and your sign-in is kept."
+	}
+	// Only a form that was not resent seals a fresh token from the cookies of
+	// the session at hand. A resent one keeps the login and tenant it was first
+	// typed as, or shows the text read-only.
+	if r.PostForm.Get(resendField) == "" {
+		h.endedPage(w, r, code, lead, nil, true)
+	} else if tok, ok := h.checkedToken(r); ok {
+		h.endedPage(w, r, code, lead, &tok, false)
+	} else {
+		h.endedPage(w, r, code, "This form could not be tied to the sign-in it was sent from. Nothing was saved.", nil, false)
+	}
+	return true
+}
+
+// chooserEnded answers a POST of a login in several tenants with none chosen:
+// only a form with a resend field is kept, the rest stays the plain refusal.
+func (h *handler) chooserEnded(w http.ResponseWriter, r *http.Request, err error) {
 	tok, ok := h.checkedToken(r)
 	if r.PostForm.Get(resendField) == "" {
 		h.fail(w, r, err)
-		return true
+		return
 	}
 	if !ok {
 		h.endedPage(w, r, http.StatusForbidden, "This form could not be tied to the sign-in it was sent from. Nothing was saved.", nil, false)
-		return true
+		return
 	}
 	h.endedPage(w, r, http.StatusForbidden, "No tenant is chosen yet in this browser. Nothing was saved.", &tok, false)
-	return true
 }
 
 // checkedToken opens the resend field of the request: valid, unexpired and for
 // this path.
 func (h *handler) checkedToken(r *http.Request) (resendToken, bool) {
 	var t resendToken
-	if h.o.OIDC.openValue(resendPurpose, r.PostForm.Get(resendField), &t) != nil || !h.o.OIDC.c.Now().Before(time.Unix(t.Expiry, 0)) || t.Path != r.URL.Path {
+	if h.o.OIDC.m.Open(resendPurpose, r.PostForm.Get(resendField), &t) != nil || !h.o.OIDC.c.Now().Before(time.Unix(t.Expiry, 0)) || t.Path != r.URL.Path {
 		return resendToken{}, false
 	}
 	return t, true
@@ -117,6 +136,9 @@ func (h *handler) resendGate(w http.ResponseWriter, r *http.Request, p skills.Pr
 func (h *handler) endedPage(w http.ResponseWriter, r *http.Request, code int, lead string, tok *resendToken, fresh bool) {
 	o := h.o.OIDC
 	data := map[string]any{"Title": "Sign-in ended", "Lead": lead, "Action": safeNext(r.URL.RequestURI())}
+	if code == http.StatusServiceUnavailable {
+		data["Title"], data["Unavailable"] = "Sign-in service unreachable", true
+	}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		data["Multipart"] = true
 	} else {
@@ -127,14 +149,14 @@ func (h *handler) endedPage(w http.ResponseWriter, r *http.Request, code int, le
 			}
 		}
 		if fresh {
-			if name, subject, tenant, ok := o.origin(r); ok {
+			if name, subject, tenant, ok := o.origin(r); ok && tenant != "" { // no tenant chosen: nothing a token could match
 				tok = &resendToken{Subject: subject, Tenant: tenant, Path: r.URL.Path, Expiry: o.c.Now().Add(resendTTL).Unix()}
 				data["Who"] = name
 			}
 		}
 		data["Pairs"] = pairs(fields)
 		if tok != nil {
-			if sealed, err := o.seal(resendPurpose, *tok); err == nil {
+			if sealed, err := o.m.Seal(resendPurpose, *tok); err == nil {
 				if _, ok := data["Who"]; !ok {
 					data["Who"] = tok.Subject
 				}
@@ -142,6 +164,9 @@ func (h *handler) endedPage(w http.ResponseWriter, r *http.Request, code int, le
 				data["Fields"] = hiddenFields(fields) + template.HTML(`<input type="hidden" name="`+resendField+`" value="`+template.HTMLEscapeString(sealed)+`">`) //nolint:gosec // a literal and an escaped value
 			}
 		}
+	}
+	if code == http.StatusUnauthorized && h.o.Resource != nil {
+		w.Header().Set("WWW-Authenticate", h.o.Resource.ChallengeFor(r))
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	h.render(w, r, code, "sessionended.html", data)

@@ -109,6 +109,41 @@ func TestInvalidInputBodyCarriesMessage(t *testing.T) {
 	}
 }
 
+func TestRefusedBearerTokenGetsInvalidTokenChallenge(t *testing.T) {
+	deny := func(*http.Request) (skills.Principal, error) { return skills.Principal{}, skills.ErrUnauthenticated }
+	ts := newServer(t, &fake{}, func(o *api.Options) {
+		o.Auth = deny
+		o.Resource = api.NewProtectedResource("https://skills.example/", "https://idp.example")
+		o.MCP = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("MCP reached without auth") })
+	})
+	for _, c := range []struct{ path, auth string }{
+		{"/api/v1/whoami", "Bearer expired"},
+		{"/mcp", "Bearer expired"},
+		{"/api/v1/whoami", "bearer expired"},
+		{"/api/v1/whoami", "Basic eDp5"},
+		{"/api/v1/whoami", ""},
+	} {
+		req, err := http.NewRequest("GET", ts.URL+c.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.auth != "" {
+			req.Header.Set("Authorization", c.auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		got := resp.Header.Get("WWW-Authenticate")
+		want := strings.HasPrefix(strings.ToLower(c.auth), "bearer ")
+		if resp.StatusCode != 401 || strings.Contains(got, `error="invalid_token"`) != want ||
+			!strings.Contains(got, "resource_metadata=") || !strings.Contains(got, "scope=") {
+			t.Errorf("%s %q = %d %q, invalid_token want %v", c.path, c.auth, resp.StatusCode, got, want)
+		}
+	}
+}
+
 func TestUnauthenticatedGets401WithResourceMetadataAndScope(t *testing.T) {
 	deny := func(*http.Request) (skills.Principal, error) { return skills.Principal{}, skills.ErrUnauthenticated }
 	ts := newServer(t, &fake{}, func(o *api.Options) {

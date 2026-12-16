@@ -1,7 +1,8 @@
 {{template "head" .}}
-<h1>Sign-in ended</h1>
+<h1>{{.Title}}</h1>
 <p class="err flash">{{.Lead}}</p>
-<p><a href="/auth/login?next=%2F" target="_blank" rel="noopener">Sign in in a new tab</a>{{if .Fields}}, then come back to this tab and press Send again: the same text is sent to the same place{{end}}.</p>
+{{if .Unavailable}}<p>{{if .Fields}}Wait a few seconds, then press Send again: the same text is sent to the same place.{{else}}Copy the text before you leave and send it again in a few seconds.{{end}}</p>
+{{else}}<p><a href="/auth/login?next=%2F" target="_blank" rel="noopener">Sign in in a new tab</a>{{if .Fields}}, then come back to this tab and press Send again: the same text is sent to the same place{{end}}.</p>{{end}}
 {{if .Multipart}}<p>This form held a file, which is not kept: after you have signed in, go back to the page and choose the file again.</p>
 {{else if .Fields}}<p>The text was typed as <b>{{.Who}}</b>{{with .Tenant}} in tenant <b>{{.}}</b>{{end}}. Send again works only as that login{{with .Tenant}} and in that tenant: sign in as that login, or switch to that tenant in a new tab{{end}}.</p>
 <form method="post" action="{{.Action}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{.Fields}}<button type="submit" class="primary">Send again</button></form>

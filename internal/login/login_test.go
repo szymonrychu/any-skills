@@ -75,30 +75,6 @@ func TestDeviceLoginCachesToken(t *testing.T) {
 	}
 }
 
-func TestExpiredTokenRefreshes(t *testing.T) {
-	iss := authtest.New(t)
-	e, err := login.Device(context.Background(), params(iss), &bytes.Buffer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := newCache(t)
-	old := e.AccessToken
-	e.Expiry = time.Now().Add(-time.Minute)
-	if err := c.Save(remote, e); err != nil {
-		t.Fatal(err)
-	}
-	tok, err := login.Token(context.Background(), c, remote, params(iss))
-	if err != nil || tok == "" || tok == old {
-		t.Fatalf("token %q err %v", tok, err)
-	}
-	if got, _, _ := c.Load(remote); got.AccessToken != tok || got.RefreshToken != e.RefreshToken {
-		t.Fatalf("cache not updated: %+v", got)
-	}
-	if empty, err := login.Token(context.Background(), c, "https://other.example.com", params(iss)); err != nil || empty != "" {
-		t.Fatalf("uncached remote gave %q %v", empty, err)
-	}
-}
-
 func TestCacheFileIsPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("file modes carry no meaning on Windows")
@@ -144,23 +120,5 @@ func TestBrowserCallbackRejectsWrongState(t *testing.T) {
 	}
 	if got := <-status; got != http.StatusBadRequest {
 		t.Fatalf("callback status %d, want 400", got)
-	}
-}
-
-func TestRefreshRefusedForOtherIssuer(t *testing.T) {
-	iss := authtest.New(t)
-	other := authtest.New(t)
-	e, err := login.Device(context.Background(), params(iss), &bytes.Buffer{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := newCache(t)
-	e.Expiry = time.Now().Add(-time.Minute)
-	if err := c.Save(remote, e); err != nil {
-		t.Fatal(err)
-	}
-	_, err = login.Token(context.Background(), c, remote, params(other))
-	if !errors.Is(err, login.ErrLoginRequired) {
-		t.Fatalf("want ErrLoginRequired, got %v", err)
 	}
 }

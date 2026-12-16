@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/szymonrychu/any-skills/internal/api"
 	"github.com/szymonrychu/any-skills/internal/client"
 	"github.com/szymonrychu/any-skills/internal/config"
 	"github.com/szymonrychu/any-skills/internal/login"
+	"github.com/szymonrychu/any-skills/internal/login/logintest"
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
@@ -196,5 +199,80 @@ func TestOpenPrefersEnvTokenOverCache(t *testing.T) {
 		if _, err := svc.Roles(context.Background(), skills.Principal{}); err != nil || got != c.want {
 			t.Fatalf("err %v header %q want %q", err, got, c.want)
 		}
+	}
+}
+
+// loggedIn serves the api behind an issuer's access tokens, with one login of
+// the server cached, and returns a client that uses the cached login.
+func loggedIn(t *testing.T) (*client.Service, *logintest.Issuer, *logintest.Clock, *login.Cache, string) {
+	t.Helper()
+	clock := &logintest.Clock{}
+	iss := logintest.New(t, clock)
+	auth := func(r *http.Request) (skills.Principal, error) {
+		if !iss.Valid(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")) {
+			return skills.Principal{}, skills.ErrUnauthenticated
+		}
+		return skills.Principal{Subject: "alice"}, nil
+	}
+	ts := httptest.NewServer(api.New(api.Options{Service: &fake{}, Auth: auth}).Handler())
+	t.Cleanup(ts.Close)
+	cache := login.NewCache(filepath.Join(t.TempDir(), "tokens.json"))
+	if err := cache.Save(ts.URL, iss.Login()); err != nil {
+		t.Fatal(err)
+	}
+	src := login.NewSource(cache, ts.URL, iss.Params(), login.WithClock(clock.Now))
+	c, err := client.New(ts.URL, "", client.WithLogin(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, iss, clock, cache, ts.URL
+}
+
+func TestOneClientOutlivesSeveralTokenLifetimes(t *testing.T) {
+	c, iss, clock, _, _ := loggedIn(t)
+	for i := range 6 {
+		clock.Advance(45 * time.Second)
+		if w, err := c.Whoami(t.Context()); err != nil || w.Subject != "alice" {
+			t.Fatalf("call %d: %+v %v", i, w, err)
+		}
+	}
+	if iss.Refreshes() != 6 {
+		t.Fatalf("%d refreshes", iss.Refreshes())
+	}
+}
+
+func TestEndedLoginSaysLoginRequiredUntilANewLogin(t *testing.T) {
+	c, iss, clock, cache, url := loggedIn(t)
+	iss.SetEnded(true)
+	clock.Advance(2 * time.Minute)
+	_, err := c.Whoami(t.Context())
+	var ref *skills.Refusal
+	if !errors.Is(err, login.ErrLoginRequired) || !errors.As(err, &ref) || ref.Text != login.ErrLoginRequired.Error() || err.Error() != login.ErrLoginRequired.Error() {
+		t.Fatalf("err %v", err)
+	}
+	if err := cache.Save(url, iss.Login()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Whoami(t.Context()); err != nil {
+		t.Fatalf("after a new login: %v", err)
+	}
+}
+
+func TestCachedLoginIsNotSentOverCleartextHTTP(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cache, err := login.DefaultCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "http://skills.example.com"
+	if err := cache.Save(url, login.Entry{AccessToken: "cached"}); err != nil {
+		t.Fatal(err)
+	}
+	svc, _, err := client.Open(&config.Config{Remote: config.Remote{URL: url}})
+	if err == nil {
+		_, err = svc.Roles(t.Context(), skills.Principal{})
+	}
+	if !errors.Is(err, config.ErrInvalid) || !strings.Contains(err.Error(), "cleartext") {
+		t.Fatalf("err %v", err)
 	}
 }
