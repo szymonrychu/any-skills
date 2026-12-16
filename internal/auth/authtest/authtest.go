@@ -52,9 +52,12 @@ type Issuer struct {
 	idle          time.Duration // how long a session lives unused; 0 = for ever
 	rotate        bool
 	down          bool
-	keysStatus    int  // when not 0, the signing key endpoint answers with this status
-	noRefresh     bool // the code grant issues no refresh token
-	omitRefreshID bool // the refresh grant issues no ID token
+	keysStatus    int              // when not 0, the signing key endpoint answers with this status
+	keysHandler   http.HandlerFunc // when set, answers the signing key endpoint
+	tokenDelay    time.Duration    // the token endpoint answers this long after it has acted
+	wrongKey      *rsa.PrivateKey  // when set, ID tokens are signed with it under the published kid
+	noRefresh     bool             // the code grant issues no refresh token
+	omitRefreshID bool             // the refresh grant issues no ID token
 	lastHint      string
 
 	refreshed, revoked, loggedOut atomic.Int64
@@ -82,7 +85,10 @@ func New(t testing.TB) *Issuer {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
-		if code := i.keysAnswer(); r.URL.Path == "/keys" && code != 0 {
+		if code, h := i.keysAnswer(); r.URL.Path == "/keys" && h != nil {
+			h(w, r)
+			return
+		} else if r.URL.Path == "/keys" && code != 0 {
 			http.Error(w, "no keys", code)
 			return
 		}
@@ -155,7 +161,11 @@ func (i *Issuer) Token(t testing.TB, claims map[string]any) string {
 func (i *Issuer) Sign(payload string) string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return oidctest.SignIDToken(i.key, i.kid, oidc.RS256, payload)
+	key := i.key
+	if i.wrongKey != nil {
+		key = i.wrongKey
+	}
+	return oidctest.SignIDToken(key, i.kid, oidc.RS256, payload)
 }
 
 // SetLogin sets extra claims (sub, groups, ...) for the ID tokens the token
@@ -341,6 +351,15 @@ func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 	if idClaims != nil {
 		body["id_token"] = i.Token(t, idClaims)
 	}
+	i.mu.Lock()
+	delay := i.tokenDelay
+	i.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
 }
@@ -364,7 +383,9 @@ func (i *Issuer) idClaimsLocked(clientID, nonce string) map[string]any {
 func (i *Issuer) revoke(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	i.mu.Lock()
-	if s := i.sessions[i.tokens[r.PostForm.Get("token")]]; s != nil {
+	// Only the current refresh token ends the session: a spent one is no token
+	// at all, and a revocation of it leaves the rotated one usable.
+	if s := i.sessions[i.tokens[r.PostForm.Get("token")]]; s != nil && s.refresh == r.PostForm.Get("token") {
 		s.alive = false
 	}
 	i.mu.Unlock()
@@ -458,10 +479,55 @@ func (i *Issuer) LogoutHint() string {
 	return i.lastHint
 }
 
-func (i *Issuer) keysAnswer() int {
+func (i *Issuer) keysAnswer() (int, http.HandlerFunc) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return i.keysStatus
+	return i.keysStatus, i.keysHandler
+}
+
+// SetKeysHandler makes only the signing key endpoint answer with h (a 200 that
+// stalls, breaks off or is not a key set; nil restores it).
+func (i *Issuer) SetKeysHandler(h http.HandlerFunc) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.keysHandler = h
+}
+
+// SetTokenDelay makes the token endpoint answer d after it has acted, so that
+// a refresh token is spent (and rotated) while its caller is still waiting.
+func (i *Issuer) SetTokenDelay(d time.Duration) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.tokenDelay = d
+}
+
+// SignWithWrongKey makes the ID tokens carry the published kid but a signature
+// of a key the key set does not hold (a bad signature with healthy keys).
+func (i *Issuer) SignWithWrongKey(t testing.TB, on bool) {
+	t.Helper()
+	var key *rsa.PrivateKey
+	if on {
+		var err error
+		if key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			t.Fatal(err)
+		}
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.wrongKey = key
+}
+
+// LiveSessions is how many login sessions can still be refreshed.
+func (i *Issuer) LiveSessions() int {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	n := 0
+	for _, s := range i.sessions {
+		if s.alive {
+			n++
+		}
+	}
+	return n
 }
 
 // SetKeysStatus makes only the signing key endpoint answer with that status (a

@@ -86,7 +86,7 @@ func (m *Manager) revokeToken(ctx context.Context, token string) {
 	if m.revoke == "" || token == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.stage)
 	defer cancel()
 	form := url.Values{"token": {token}, "token_type_hint": {"refresh_token"}, "client_id": {m.c.ClientID}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.revoke, strings.NewReader(form.Encode()))

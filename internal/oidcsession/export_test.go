@@ -3,6 +3,7 @@ package oidcsession
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 // HandleID is the row id of a cookie value.
@@ -21,3 +22,6 @@ func OpenForTest(t *testing.T, m *Manager, rec Record) string {
 
 // ExtraSeconds exposes the reader of refresh_expires_in.
 var ExtraSeconds = extraSeconds
+
+// SetStage shortens the budget of one stage of a refresh.
+func SetStage(m *Manager, d time.Duration) { m.stage = d }

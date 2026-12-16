@@ -1,6 +1,7 @@
 package oidcsession
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -21,16 +23,16 @@ import (
 
 // None of these is a session lifetime: the identity provider decides that.
 const (
-	skew           = 30 * time.Second // clock skew allowed past an identity's expiry
-	refreshLead    = 30 * time.Second // refresh this long (at most) before the identity expires
-	retryAfter     = 5 * time.Second  // wait after a refresh that could not be made
-	refreshTimeout = 5 * time.Second  // one call to the token endpoint
-	leaseFor       = 10 * time.Second // a refresh holds its row this long at most
-	httpTimeout    = 10 * time.Second
-	pendingTTL     = time.Hour       // a login must be finished within this
-	keepEnded      = 24 * time.Hour  // an ended session's name is kept, so a form can be sent again
-	cookieMaxAge   = 400 * 24 * 3600 // the browser's maximum; it says nothing about the session
-	pollEvery      = 60 * time.Millisecond
+	skew         = 30 * time.Second // clock skew allowed past an identity's expiry
+	refreshLead  = 30 * time.Second // refresh this long (at most) before the identity expires
+	retryAfter   = 5 * time.Second  // wait after a refresh that could not be made
+	stageTimeout = 5 * time.Second  // one stage of a refresh: the token call, the verification, the save
+	leaseFor     = 10 * time.Second // a refresh holds its row this long at most
+	httpTimeout  = 10 * time.Second
+	pendingTTL   = time.Hour       // a login must be finished within this
+	keepEnded    = 24 * time.Hour  // an ended session's name is kept, so a form can be sent again
+	cookieMaxAge = 400 * 24 * 3600 // the browser's maximum; it says nothing about the session
+	pollEvery    = 60 * time.Millisecond
 )
 
 // Config configures a Manager.
@@ -63,6 +65,7 @@ type Manager struct {
 	keyFails  *atomic.Int64 // failed fetches of the signing keys
 	revoke    string        // revocation_endpoint, "" when the issuer has none
 	endSessn  string        // end_session_endpoint, "" when the issuer has none
+	stage     time.Duration // the budget of one stage of a refresh
 	secure    bool
 	callbackP string // the path of RedirectURL, where the login cookies live
 }
@@ -89,7 +92,7 @@ func New(ctx context.Context, c Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{c: c, aead: aead, http: &http.Client{Timeout: httpTimeout}, keyFails: new(atomic.Int64),
+	m := &Manager{c: c, aead: aead, http: &http.Client{Timeout: httpTimeout}, keyFails: new(atomic.Int64), stage: stageTimeout,
 		secure: redirect.Scheme == "https", callbackP: redirect.Path}
 	prov, err := oidc.NewProvider(oidc.ClientContext(ctx, m.http), c.Issuer)
 	if err != nil {
@@ -120,12 +123,32 @@ type countingTransport struct {
 	fails *atomic.Int64
 }
 
+// keysLimit is the most a key set may weigh.
+const keysLimit = 1 << 20
+
+// RoundTrip counts every way a fetch of the signing keys fails: no answer, any
+// answer but 200, a body that stalls, breaks off, is too big or is no key set (a
+// proxy's page). It reads the body for that and hands the bytes on.
 func (t *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	if err != nil || resp.StatusCode != http.StatusOK { // any other answer is a keys endpoint that cannot serve, not a bad token
+	if err != nil || resp.StatusCode != http.StatusOK { // not a bad token: a keys endpoint that cannot serve
 		t.fails.Add(1)
+		return resp, err
 	}
-	return resp, err
+	body, err := io.ReadAll(io.LimitReader(resp.Body, keysLimit+1))
+	_ = resp.Body.Close()
+	var set struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if err == nil && (len(body) > keysLimit || json.Unmarshal(body, &set) != nil || set.Keys == nil) {
+		err = errors.New("the answer is not a key set")
+	}
+	if err != nil {
+		t.fails.Add(1)
+		return nil, err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, nil
 }
 
 func (m *Manager) now() time.Time { return m.c.Now() }

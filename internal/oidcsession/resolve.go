@@ -13,7 +13,7 @@ import (
 // refreshed (by one caller at a time, across replicas) when less than the lead
 // is left, ended when the issuer says so. A store error is returned as it is.
 func (m *Manager) resolve(ctx context.Context, id string) (Session, error) {
-	giveUp := time.Now().Add(leaseFor + refreshTimeout)
+	giveUp := time.Now().Add(leaseFor + m.stage)
 	for {
 		rec, p, err := m.load(ctx, id)
 		if err != nil {
@@ -86,9 +86,10 @@ func (m *Manager) end(ctx context.Context, rec Record, p payload, now time.Time)
 // cancelled with the request: the refresh token it spends may be single use.
 func (m *Manager) refresh(ctx context.Context, rec Record, p payload, now time.Time) (Session, bool, error) {
 	ctx = context.WithoutCancel(ctx)
-	rctx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, m.http), refreshTimeout)
+	before := m.keyFails.Load()
+	tctx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, m.http), m.stage)
 	defer cancel()
-	tok, err := m.oauth.TokenSource(rctx, &oauth2.Token{RefreshToken: p.Refresh}).Token()
+	tok, err := m.oauth.TokenSource(tctx, &oauth2.Token{RefreshToken: p.Refresh}).Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		switch {
@@ -111,12 +112,15 @@ func (m *Manager) refresh(ctx context.Context, rec Record, p payload, now time.T
 		m.c.Log.Error("refresh answer has no id token: session ended")
 		return m.end(ctx, rec, p, now)
 	}
-	before := m.keyFails.Load()
-	id, err := m.verifier.Verify(rctx, raw)
+	vctx, vcancel := context.WithTimeout(ctx, m.stage)
+	defer vcancel()
+	id, err := m.verifier.Verify(vctx, raw)
 	if err != nil {
-		if m.keyFails.Load() != before {
-			// The keys could not be fetched: the new refresh token is kept, the
-			// identity stays as it was and the check is made again soon.
+		if m.keyFails.Load() != before || vctx.Err() != nil {
+			// The keys could not be fetched (or not in time; go-oidc wraps the
+			// context error as text, so the context is asked): the new refresh
+			// token is kept, the identity stays as it was and the check is made
+			// again soon.
 			m.c.Log.Warn("refreshed id token could not be verified", "reason", "signing keys unreachable")
 			_, _, endsAt := m.times(tok, nil, now, true)
 			return m.keep(ctx, rec, p, now, rec.ExpiresAt, endsAt)
