@@ -1,7 +1,10 @@
 // Package authtest runs an in-test OIDC issuer (discovery, JWKS, an
-// auto-approving authorization endpoint, the device authorization grant and a
-// token endpoint for code, device and refresh grants) with a key generated per
-// test, and mints tokens signed by it. Tests only.
+// auto-approving authorization endpoint, the device authorization grant, a
+// token endpoint for code, device and refresh grants, a revocation and an end
+// session endpoint) with a key generated per test, and mints tokens signed by
+// it. Its login sessions can be given token lifetimes, a refresh token that
+// rotates as Keycloak's does, an end and an outage, all on a clock the test
+// moves. Tests only.
 package authtest
 
 import (
@@ -11,10 +14,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,9 +42,29 @@ type Issuer struct {
 
 	login        map[string]any // extra claims of the ID tokens the code grant issues
 	grants       map[string]grant
-	refreshes    map[string]bool // valid refresh tokens
+	sessions     map[string]*session // login sessions by id
+	tokens       map[string]string   // every refresh token ever issued -> its session id
 	badChallenge bool
 	deviceChall  string // PKCE challenge of the pending device authorization
+
+	clock         func() time.Time
+	access        time.Duration // lifetime of an access and ID token
+	idle          time.Duration // how long a session lives unused; 0 = for ever
+	rotate        bool
+	down          bool
+	noRefresh     bool // the code grant issues no refresh token
+	omitRefreshID bool // the refresh grant issues no ID token
+	lastHint      string
+
+	refreshed, revoked, loggedOut atomic.Int64
+}
+
+// session is one login at the issuer: a refresh token chain that ends together.
+type session struct {
+	alive    bool
+	refresh  string // the current refresh token
+	lastUsed time.Time
+	clientID string
 }
 
 // grant is an authorization code the authorize endpoint issued.
@@ -48,9 +73,14 @@ type grant struct{ challenge, nonce, clientID, redirect string }
 // New starts an issuer that serves until the test ends.
 func New(t testing.TB) *Issuer {
 	t.Helper()
-	i := &Issuer{srv: &oidctest.Server{}, grants: map[string]grant{}, refreshes: map[string]bool{}}
+	i := &Issuer{srv: &oidctest.Server{}, grants: map[string]grant{}, sessions: map[string]*session{}, tokens: map[string]string{},
+		clock: time.Now, access: time.Hour}
 	i.Rotate(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if i.isDown() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
 		switch r.URL.Path {
 		case "/auth":
 			i.authorize(w, r)
@@ -60,6 +90,12 @@ func New(t testing.TB) *Issuer {
 			return
 		case "/device":
 			i.device(w, r)
+			return
+		case "/revoke":
+			i.revoke(w, r)
+			return
+		case "/logout":
+			i.logout(w, r)
 			return
 		case "/.well-known/openid-configuration":
 			i.discovery(w, r)
@@ -166,6 +202,8 @@ func (i *Issuer) discovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc["device_authorization_endpoint"] = i.URL + "/device"
+	doc["revocation_endpoint"] = i.URL + "/revoke"
+	doc["end_session_endpoint"] = i.URL + "/logout"
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(doc)
 }
@@ -194,11 +232,29 @@ func (i *Issuer) nextLocked(prefix string) string {
 	return fmt.Sprintf("%s%d", prefix, i.n)
 }
 
+// seconds is d in whole seconds, at least 1: the wire format of expires_in.
+func seconds(d time.Duration) int64 { return max(1, int64(math.Ceil(d.Seconds()))) }
+
+// newSessionLocked starts a login session and issues its first refresh token;
+// i.mu must be held.
+func (i *Issuer) newSessionLocked(clientID string) (string, *session) {
+	id := i.nextLocked("session-")
+	s := &session{alive: true, lastUsed: i.clock(), clientID: clientID}
+	i.sessions[id] = s
+	s.refresh = i.nextLocked("refresh-")
+	i.tokens[s.refresh] = id
+	return id, s
+}
+
 // token is the token endpoint for the code, device and refresh grants. A code
 // is redeemed once, checking the PKCE verifier and redirect_uri; the code grant
 // also returns an ID token whose aud is the client (SetLogin adds claims).
-// Every grant returns an access token that expires in an hour and a refresh
-// token.
+// Every answer carries an access token that expires after the access lifetime
+// (an hour unless SetLifetimes says otherwise) and, unless NoRefreshToken is
+// set, a refresh token. The refresh grant answers with the current SetLogin
+// claims in a new ID token, rotates the refresh token when SetRotation is on
+// (using an old one then ends the whole session, as Keycloak's does), and fails
+// with invalid_grant for a session that was ended, revoked or idle too long.
 func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, `{"error":"invalid_request"}`, http.StatusBadRequest)
@@ -210,7 +266,7 @@ func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 	}
 	i.mu.Lock()
-	body := map[string]any{"token_type": "Bearer", "expires_in": 3600}
+	body := map[string]any{"token_type": "Bearer", "expires_in": seconds(i.access)}
 	var idClaims map[string]any
 	switch r.PostForm.Get("grant_type") {
 	case "authorization_code":
@@ -223,11 +279,11 @@ func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant")
 			return
 		}
-		body["refresh_token"] = i.nextLocked("refresh-")
-		idClaims = map[string]any{"aud": g.clientID, "nonce": g.nonce}
-		for k, v := range i.login {
-			idClaims[k] = v
+		_, s := i.newSessionLocked(g.clientID)
+		if !i.noRefresh {
+			body["refresh_token"] = s.refresh
 		}
+		idClaims = i.idClaimsLocked(g.clientID, g.nonce)
 	case "urn:ietf:params:oauth:grant-type:device_code":
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 		if r.PostForm.Get("device_code") != "dev-1" || i.deviceChall == "" || base64.RawURLEncoding.EncodeToString(sum[:]) != i.deviceChall {
@@ -236,21 +292,45 @@ func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 			fail("invalid_grant")
 			return
 		}
-		body["refresh_token"] = i.nextLocked("refresh-")
+		_, s := i.newSessionLocked(r.PostForm.Get("client_id"))
+		body["refresh_token"] = s.refresh
 	case "refresh_token":
 		old := r.PostForm.Get("refresh_token")
-		if !i.refreshes[old] {
+		s := i.sessions[i.tokens[old]]
+		switch {
+		case s == nil || !s.alive:
+			i.mu.Unlock()
+			fail("invalid_grant")
+			return
+		case i.rotate && s.refresh != old: // a spent token: Keycloak ends the session
+			s.alive = false
+			i.mu.Unlock()
+			fail("invalid_grant")
+			return
+		case i.idle > 0 && !i.clock().Before(s.lastUsed.Add(i.idle)):
+			s.alive = false
 			i.mu.Unlock()
 			fail("invalid_grant")
 			return
 		}
-		body["refresh_token"] = old
+		s.lastUsed = i.clock()
+		if i.rotate {
+			s.refresh = i.nextLocked("refresh-")
+			i.tokens[s.refresh] = i.tokens[old]
+		}
+		body["refresh_token"] = s.refresh
+		i.refreshed.Add(1)
+		if !i.omitRefreshID {
+			idClaims = i.idClaimsLocked(s.clientID, "")
+		}
 	default:
 		i.mu.Unlock()
 		fail("unsupported_grant_type")
 		return
 	}
-	i.refreshes[body["refresh_token"].(string)] = true
+	if i.idle > 0 {
+		body["refresh_expires_in"] = seconds(i.idle)
+	}
 	body["access_token"] = i.nextLocked("access-")
 	i.mu.Unlock()
 	if idClaims != nil {
@@ -258,4 +338,117 @@ func (i *Issuer) token(t testing.TB, w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// idClaimsLocked are the claims of an ID token for clientID: exp one access
+// lifetime from the issuer's clock, then the SetLogin claims; i.mu must be held.
+func (i *Issuer) idClaimsLocked(clientID, nonce string) map[string]any {
+	now := i.clock()
+	c := map[string]any{"aud": clientID, "exp": now.Add(i.access).Unix(), "iat": now.Unix()}
+	if nonce != "" {
+		c["nonce"] = nonce
+	}
+	for k, v := range i.login {
+		c[k] = v
+	}
+	return c
+}
+
+// revoke is the revocation endpoint (RFC 7009): it ends the one session the
+// refresh token belongs to, as Keycloak 26 does, and answers 200 whatever the token.
+func (i *Issuer) revoke(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	i.mu.Lock()
+	if s := i.sessions[i.tokens[r.PostForm.Get("token")]]; s != nil {
+		s.alive = false
+	}
+	i.mu.Unlock()
+	i.revoked.Add(1)
+}
+
+// logout is the end session endpoint: it records the id_token_hint.
+func (i *Issuer) logout(w http.ResponseWriter, r *http.Request) {
+	i.mu.Lock()
+	i.lastHint = r.URL.Query().Get("id_token_hint")
+	i.mu.Unlock()
+	i.loggedOut.Add(1)
+	_, _ = w.Write([]byte("logged out"))
+}
+
+func (i *Issuer) isDown() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.down
+}
+
+// SetClock sets the clock of token expiry and session idleness (time.Now at first).
+func (i *Issuer) SetClock(now func() time.Time) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.clock = now
+}
+
+// SetLifetimes sets how long an access token and an ID token live and how long
+// a login session lives unused (the refresh_expires_in of every answer; 0 means
+// for ever and no refresh_expires_in). The defaults are an hour and 0.
+func (i *Issuer) SetLifetimes(access, idle time.Duration) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.access, i.idle = access, idle
+}
+
+// SetRotation makes every refresh return a new refresh token and the old one
+// unusable: using it again ends the whole session.
+func (i *Issuer) SetRotation(on bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.rotate = on
+}
+
+// EndSessions ends every login session, as an administrator or the idle
+// timeout of the identity provider does: their next refresh is invalid_grant.
+func (i *Issuer) EndSessions() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for _, s := range i.sessions {
+		s.alive = false
+	}
+}
+
+// SetDown makes every endpoint answer 503 until it is called with false.
+func (i *Issuer) SetDown(down bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.down = down
+}
+
+// NoRefreshToken makes the code grant issue no refresh token.
+func (i *Issuer) NoRefreshToken(on bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.noRefresh = on
+}
+
+// OmitRefreshIDToken makes the refresh grant answer without an ID token (OIDC
+// Core 12.2 allows that).
+func (i *Issuer) OmitRefreshIDToken(on bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.omitRefreshID = on
+}
+
+// Refreshes is how many refresh grants succeeded.
+func (i *Issuer) Refreshes() int { return int(i.refreshed.Load()) }
+
+// Revokes is how many revocation requests came in.
+func (i *Issuer) Revokes() int { return int(i.revoked.Load()) }
+
+// Logouts is how many requests the end session endpoint got.
+func (i *Issuer) Logouts() int { return int(i.loggedOut.Load()) }
+
+// LogoutHint is the id_token_hint of the last end session request.
+func (i *Issuer) LogoutHint() string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.lastHint
 }
