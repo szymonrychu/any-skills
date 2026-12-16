@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -125,4 +128,37 @@ func (s *Source) refresh(ctx context.Context, e Entry) (Entry, error) {
 		n.RefreshToken = e.RefreshToken
 	}
 	return n, nil
+}
+
+// Revoke tells the issuer to forget the refresh token of e (RFC 7009). The
+// token goes only to the issuer that minted it.
+func Revoke(ctx context.Context, p Params, e Entry) error {
+	if e.RefreshToken == "" {
+		return nil
+	}
+	if e.Issuer != trimURL(p.Issuer) || p.ClientID == "" {
+		return fmt.Errorf("the refresh token was issued by %s, not by the configured issuer", e.Issuer)
+	}
+	d, err := p.discover(ctx)
+	if err != nil {
+		return err
+	}
+	if d.Revocation == "" {
+		return errors.New("the identity provider has no revocation_endpoint")
+	}
+	form := url.Values{"client_id": {p.ClientID}, "token": {e.RefreshToken}, "token_type_hint": {"refresh_token"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.Revocation, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := p.client().Do(req)
+	if err != nil {
+		return fmt.Errorf("token revocation: %w", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("token revocation: %s answered %d", d.Revocation, resp.StatusCode)
+	}
+	return nil
 }

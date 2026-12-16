@@ -190,3 +190,65 @@ func TestCommandWithDeadLoginExitsWithRuntimeError(t *testing.T) {
 		t.Fatalf("err %v exit %d", err, cli.ExitCode(err))
 	}
 }
+
+// runErr is session.run with the stderr text too.
+func runErr(s *session, args ...string) (out, errText string, err error) {
+	s.t.Helper()
+	cfg := filepath.Join(s.t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(cfg, []byte(s.yaml), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	var o, e strings.Builder
+	cmd := cli.NewRootCmd(s.opts...)
+	cmd.SetOut(&o)
+	cmd.SetErr(&e)
+	cmd.SetArgs(append([]string{"--config", cfg}, args...))
+	err = cmd.Execute()
+	return o.String(), e.String(), err
+}
+
+func TestLogoutRevokesTheRefreshTokenAtItsIssuerAndClearsTheCache(t *testing.T) {
+	r := newLoggedInRemote(t)
+	e, _, _ := r.cache.Load(r.url)
+	out, errText, err := runErr(r.session, "logout")
+	if err != nil || !strings.Contains(out, "logged out of") || errText != "" {
+		t.Fatalf("%q %q %v", out, errText, err)
+	}
+	if got := r.iss.Revoked(); len(got) != 1 || got[0] != e.RefreshToken {
+		t.Fatalf("revoked %q, want %q", got, e.RefreshToken)
+	}
+	if f := r.iss.RevokeRequest(0); f["client_id"] != "test-client" || f["token_type_hint"] != "refresh_token" {
+		t.Fatalf("revocation form %v", f)
+	}
+	if _, ok, _ := r.cache.Load(r.url); ok {
+		t.Fatal("the entry is still cached")
+	}
+}
+
+func TestLogoutStillClearsTheCacheWhenTheIssuerIsDown(t *testing.T) {
+	r := newLoggedInRemote(t)
+	r.iss.SetDown(true)
+	out, errText, err := runErr(r.session, "logout")
+	if err != nil || !strings.Contains(out, "logged out of") || !strings.Contains(errText, "warning: could not revoke") {
+		t.Fatalf("%q %q %v", out, errText, err)
+	}
+	if _, ok, _ := r.cache.Load(r.url); ok {
+		t.Fatal("the entry is still cached")
+	}
+}
+
+func TestLogoutNeverSendsTheRefreshTokenToAnotherIssuer(t *testing.T) {
+	r := newLoggedInRemote(t)
+	e, _, _ := r.cache.Load(r.url)
+	e.Issuer = "https://other-idp.example.com"
+	if err := r.cache.Save(r.url, e); err != nil {
+		t.Fatal(err)
+	}
+	_, errText, err := runErr(r.session, "logout")
+	if err != nil || !strings.Contains(errText, "warning") || len(r.iss.Revoked()) != 0 {
+		t.Fatalf("%q %v revoked %q", errText, err, r.iss.Revoked())
+	}
+	if _, ok, _ := r.cache.Load(r.url); ok {
+		t.Fatal("the entry is still cached")
+	}
+}

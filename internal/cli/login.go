@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -34,6 +36,9 @@ func openBrowser(url string) error {
 	}
 	return c.Start()
 }
+
+// revokeTimeout bounds the revocation at logout, which is only best effort.
+const revokeTimeout = 5 * time.Second
 
 // loginTarget returns what login and logout need: the config, the cache and the identity provider.
 func loginTarget(cmd *cobra.Command) (*config.Config, *login.Cache, login.Params, error) {
@@ -90,12 +95,23 @@ func newLoginCmd(deps *rootDeps) *cobra.Command {
 func newLogoutCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Forget the cached token of the remote instance",
-		Args:  cobra.NoArgs,
+		Short: "Revoke and forget the cached token of the remote instance",
+		Long: "Revoke the cached refresh token at the identity provider that issued it (RFC 7009) and delete it from the cache. " +
+			"If the identity provider cannot be reached a warning is printed and the cached token is deleted all the same.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, cache, _, err := loginTarget(cmd)
+			cfg, cache, p, err := loginTarget(cmd)
 			if err != nil {
 				return err
+			}
+			if e, ok, err := cache.Load(cfg.Remote.URL); err != nil {
+				return err
+			} else if ok {
+				ctx, cancel := context.WithTimeout(cmd.Context(), revokeTimeout)
+				defer cancel()
+				if err := login.Revoke(ctx, p, e); err != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not revoke the token at the identity provider: %v\n", err)
+				}
 			}
 			gone, err := cache.Delete(cfg.Remote.URL)
 			if err != nil {
