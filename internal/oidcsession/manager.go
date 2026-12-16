@@ -27,7 +27,6 @@ const (
 	refreshLead  = 30 * time.Second // refresh this long (at most) before the identity expires
 	retryAfter   = 5 * time.Second  // wait after a refresh that could not be made
 	stageTimeout = 5 * time.Second  // one stage of a refresh: the token call, the verification, the save
-	leaseFor     = 10 * time.Second // a refresh holds its row this long at most
 	httpTimeout  = 10 * time.Second
 	pendingTTL   = time.Hour       // a login must be finished within this
 	keepEnded    = 24 * time.Hour  // an ended session's name is kept, so a form can be sent again
