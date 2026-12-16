@@ -195,3 +195,33 @@ func TestSlowRefreshIsNotOvertakenBySecondCaller(t *testing.T) {
 		t.Errorf("refreshes = %d, ended = %v", r.iss.Refreshes(), r.ended())
 	}
 }
+
+func TestLogoutDuringASlowRefreshLeavesNoUsableRefreshToken(t *testing.T) {
+	r := newRig(t)
+	r.login("/")
+	r.clock.Add(50 * time.Second)
+	r.iss.SetTokenDelay(500 * time.Millisecond)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		req, _ := http.NewRequest(http.MethodGet, r.srv.URL+"/who", nil)
+		if resp, err := r.client.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	for range 400 { // the issuer has rotated the refresh token and is slow to answer
+		if r.iss.Refreshes() == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	id := idOf(t, r)
+	r.do(http.MethodPost, "/logout", "X-Mgr", "1")
+	<-done
+	if n := r.iss.LiveSessions(); n != 0 {
+		t.Errorf("%d sessions at the issuer can still be refreshed", n)
+	}
+	if _, ok, _ := r.store.Get(t.Context(), id); ok {
+		t.Error("the row is still there")
+	}
+}

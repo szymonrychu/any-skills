@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Origin reads the identity of a session that has ended (or is still there)
@@ -44,7 +45,7 @@ func (m *Manager) Origin(r *http.Request) (Session, bool) {
 func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) (string, error) {
 	hint := ""
 	if id := m.handle(r); id != "" {
-		rec, ok, err := m.c.Store.Get(r.Context(), id)
+		rec, ok, err := m.leased(r.Context(), id)
 		if err != nil {
 			return "", err
 		}
@@ -61,6 +62,31 @@ func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) (string, error)
 	m.setCookie(w, m.sessionCookie(), "", "/", -1)
 	m.forget(r)
 	return m.endSessionURL(hint), nil
+}
+
+// leased reads a row under the refresh lease, so that no refresh runs while
+// its token is revoked (under rotation a refresh at the same moment would leave
+// a live new token at the issuer after the row is gone). While another caller
+// holds the lease the row is read again, for the refresh budget at most; then
+// what is there is used anyway. The row is deleted next, which ends the lease.
+func (m *Manager) leased(ctx context.Context, id string) (Record, bool, error) {
+	giveUp := time.Now().Add(m.refreshBudget())
+	for {
+		rec, ok, err := m.c.Store.Get(ctx, id)
+		if err != nil || !ok || !rec.EndedAt.IsZero() {
+			return rec, ok, err
+		}
+		now := m.now()
+		got, err := m.c.Store.Lease(ctx, id, rec.Version, now, now.Add(m.leaseFor()))
+		if err != nil || got || time.Now().After(giveUp) {
+			return rec, true, err
+		}
+		select {
+		case <-ctx.Done():
+			return rec, true, nil
+		case <-time.After(pollEvery):
+		}
+	}
 }
 
 func (m *Manager) endSessionURL(hint string) string {
