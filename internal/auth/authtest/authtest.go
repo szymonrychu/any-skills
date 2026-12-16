@@ -52,7 +52,7 @@ type Issuer struct {
 	idle          time.Duration // how long a session lives unused; 0 = for ever
 	rotate        bool
 	down          bool
-	keysDown      bool // only the signing keys are unreachable
+	keysStatus    int  // when not 0, the signing key endpoint answers with this status
 	noRefresh     bool // the code grant issues no refresh token
 	omitRefreshID bool // the refresh grant issues no ID token
 	lastHint      string
@@ -82,8 +82,8 @@ func New(t testing.TB) *Issuer {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
-		if r.URL.Path == "/keys" && i.keysAreDown() {
-			http.Error(w, "down", http.StatusServiceUnavailable)
+		if code := i.keysAnswer(); r.URL.Path == "/keys" && code != 0 {
+			http.Error(w, "no keys", code)
 			return
 		}
 		switch r.URL.Path {
@@ -458,16 +458,26 @@ func (i *Issuer) LogoutHint() string {
 	return i.lastHint
 }
 
-func (i *Issuer) keysAreDown() bool {
+func (i *Issuer) keysAnswer() int {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return i.keysDown
+	return i.keysStatus
 }
 
-// SetKeysDown makes only the signing key endpoint answer 503; the token
+// SetKeysStatus makes only the signing key endpoint answer with that status (a
+// proxy's 404, a rate limit's 429, an outage's 503; 0 restores it); the token
 // endpoint keeps working. Rotate first, so the keys are not already cached.
-func (i *Issuer) SetKeysDown(down bool) {
+func (i *Issuer) SetKeysStatus(code int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.keysDown = down
+	i.keysStatus = code
+}
+
+// SetKeysDown is SetKeysStatus(503), or 0 when down is false.
+func (i *Issuer) SetKeysDown(down bool) {
+	if down {
+		i.SetKeysStatus(http.StatusServiceUnavailable)
+		return
+	}
+	i.SetKeysStatus(0)
 }

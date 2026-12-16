@@ -35,12 +35,14 @@ func (m *Manager) Origin(r *http.Request) (Session, bool) {
 
 // Logout ends the browser's session for good: the refresh token is revoked at
 // the issuer (best effort), the row is deleted and the cookie cleared. It
-// returns where the browser goes next: the issuer's end session endpoint with
-// the ID token as hint (without it the next page would sign straight in again),
-// or "/" when the session had ended or the issuer has no such endpoint. No
+// returns where the browser goes next: the issuer's end session endpoint, with
+// the ID token as hint when the row still has one and with client_id only when
+// it does not (a stale tab whose session ended, or whose row is gone): without
+// that step the next page would sign straight back in through the issuer's
+// session. "/" only when the issuer has no such endpoint. No
 // post_logout_redirect_uri is sent: Keycloak answers 400 to an unregistered one.
 func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) (string, error) {
-	to := "/"
+	hint := ""
 	if id := m.handle(r); id != "" {
 		rec, ok, err := m.c.Store.Get(r.Context(), id)
 		if err != nil {
@@ -49,7 +51,7 @@ func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) (string, error)
 		if ok && rec.EndedAt.IsZero() {
 			if p, err := m.openRecord(rec); err == nil {
 				m.revokeToken(r.Context(), p.Refresh)
-				to = m.endSessionURL(p.IDToken)
+				hint = p.IDToken
 			}
 		}
 		if err := m.c.Store.Delete(r.Context(), id); err != nil {
@@ -58,7 +60,7 @@ func (m *Manager) Logout(w http.ResponseWriter, r *http.Request) (string, error)
 	}
 	m.setCookie(w, m.sessionCookie(), "", "/", -1)
 	m.forget(r)
-	return to, nil
+	return m.endSessionURL(hint), nil
 }
 
 func (m *Manager) endSessionURL(hint string) string {

@@ -140,11 +140,11 @@ func TestLogoutIsNotAGetAndNoRedirectIsSentToTheIssuer(t *testing.T) {
 	}
 }
 
-func TestLogoutOfAnEndedSessionGoesHome(t *testing.T) {
+func TestLogoutOfAnEndedSessionStillGoesToTheIssuer(t *testing.T) {
 	e := ended(t)
 	e.get(t, e.base+"/") // the refresh finds the login ended
-	resp, _ := e.postRaw(t, "/auth/logout", url.Values{"csrf": {e.cookie("anyskills_csrf")}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
-		t.Errorf("logout = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	resp, body := e.postRaw(t, "/auth/logout", url.Values{"csrf": {e.cookie("anyskills_csrf")}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, e.issuer.URL+"/logout?client_id=any-skills-ui") || strings.Contains(body, "id_token_hint") {
+		t.Errorf("logout = %d: %s", resp.StatusCode, body)
 	}
 }

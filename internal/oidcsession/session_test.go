@@ -243,6 +243,20 @@ func TestUnverifiableIDTokenBecauseKeysAreDownKeepsTheNewRefreshToken(t *testing
 	}
 }
 
+func TestAnyAnswerButOKFromTheKeysEndpointIsTransient(t *testing.T) {
+	for _, code := range []int{404, 429, 403, 503} {
+		r := newRig(t)
+		r.login("/")
+		r.iss.Rotate(t)
+		r.iss.SetKeysStatus(code)
+		r.clock.Add(50 * time.Second)
+		r.want(200, "/who") // the old identity: a proxy or a rate limit does not end a session
+		if rec, _, _ := r.store.Get(t.Context(), idOf(t, r)); !rec.EndedAt.IsZero() {
+			t.Errorf("keys answered %d: the session was ended", code)
+		}
+	}
+}
+
 func TestSessionWithoutARefreshTokenEndsWithItsIdentity(t *testing.T) {
 	r := newRig(t)
 	r.iss.NoRefreshToken(true)

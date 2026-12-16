@@ -122,7 +122,7 @@ type countingTransport struct {
 
 func (t *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	if err != nil || resp.StatusCode >= 500 {
+	if err != nil || resp.StatusCode != http.StatusOK { // any other answer is a keys endpoint that cannot serve, not a bad token
 		t.fails.Add(1)
 	}
 	return resp, err

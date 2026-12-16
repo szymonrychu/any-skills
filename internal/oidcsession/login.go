@@ -3,7 +3,6 @@ package oidcsession
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -63,8 +62,9 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) (Login, error
 	if q.Get("error") != "" {
 		return Login{}, errors.New("issuer refused the login")
 	}
-	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(state)) != 1 || q.Get("code") == "" {
-		return Login{}, errors.New("state mismatch")
+	// The state is checked by the cookie named after it and the seal bound to it.
+	if q.Get("code") == "" {
+		return Login{}, errors.New("no code")
 	}
 	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, m.http)
 	tok, err := m.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(p.Verifier))

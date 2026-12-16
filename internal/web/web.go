@@ -288,7 +288,7 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Princ
 		}
 	}
 	if code == http.StatusUnauthorized && h.o.Resource != nil {
-		w.Header().Set("WWW-Authenticate", h.o.Resource.Challenge())
+		w.Header().Set("WWW-Authenticate", h.o.Resource.ChallengeFor(r))
 	}
 	if code == http.StatusInternalServerError {
 		h.o.Log.Error("ui request failed", "error", err)

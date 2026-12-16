@@ -153,15 +153,28 @@ func TestLogoutRevokesDeletesAndGoesToTheEndSessionEndpoint(t *testing.T) {
 	}
 }
 
-func TestLogoutOfAnEndedSessionGoesHomeAndSurvivesARevokeFailure(t *testing.T) {
+func TestLogoutWithoutALiveSessionStillEndsTheIssuersSession(t *testing.T) {
 	r := newRig(t)
 	r.login("/")
 	r.iss.EndSessions()
 	r.clock.Add(50 * time.Second)
-	r.want(401, "/who")
-	if resp, _ := r.do(http.MethodPost, "/logout"); resp.Header.Get("Location") != "/" {
-		t.Errorf("Location %q", resp.Header.Get("Location"))
+	r.want(401, "/who") // ended: its tokens are wiped
+	for name, prep := range map[string]func(){
+		"ended row":   func() {},
+		"missing row": func() { _ = r.store.Delete(t.Context(), idOf(t, r)) },
+		"no cookie":   func() { r.client.Jar, _ = cookiejar.New(nil) },
+	} {
+		prep()
+		resp, _ := r.do(http.MethodPost, "/logout")
+		loc, _ := url.Parse(resp.Header.Get("Location"))
+		if !strings.HasPrefix(loc.String(), r.iss.URL+"/logout") || loc.Query().Get("client_id") != "app" || loc.Query().Has("id_token_hint") {
+			t.Errorf("%s: Location %q, want the end session endpoint with client_id only", name, resp.Header.Get("Location"))
+		}
 	}
+}
+
+func TestLogoutSurvivesARevokeFailure(t *testing.T) {
+	r := newRig(t)
 	r.login("/")
 	r.iss.SetDown(true)
 	resp, _ := r.do(http.MethodPost, "/logout")

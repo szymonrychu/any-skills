@@ -194,8 +194,8 @@ func TestAuthRoutesKeepAPlainAnswerAfterSessionEnd(t *testing.T) {
 		t.Errorf("tenant after the session ended = %d: %s", resp.StatusCode, body)
 	}
 	resp, _ = e.postRaw(t, "/auth/logout", url.Values{"csrf": {csrf}})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Errorf("logout after the session ended = %d, want 303", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK { // the page that goes on to the issuer's end session endpoint
+		t.Errorf("logout after the session ended = %d, want 200", resp.StatusCode)
 	}
 }
 
