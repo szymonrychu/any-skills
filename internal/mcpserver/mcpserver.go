@@ -101,7 +101,10 @@ func logErr(ctx context.Context, log *slog.Logger, msg string, err error, args .
 // callerView reads what the server object depends on: whether the caller may
 // edit and, when asked, the instructions.
 func callerView(ctx context.Context, svc skills.Service, p skills.Principal, log *slog.Logger, limit int, withInstructions bool) (string, bool) {
-	writer := false
+	// A role that cannot be read (a remote with a dead login) hides nothing:
+	// the server object of `mcp` outlives the login, and the service refuses
+	// a call that is not allowed.
+	writer := true
 	if roles, err := svc.Roles(ctx, p); err != nil {
 		logErr(ctx, log, "roles unreadable", err)
 	} else {
