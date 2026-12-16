@@ -52,6 +52,7 @@ type Issuer struct {
 	idle          time.Duration // how long a session lives unused; 0 = for ever
 	rotate        bool
 	down          bool
+	keysDown      bool // only the signing keys are unreachable
 	noRefresh     bool // the code grant issues no refresh token
 	omitRefreshID bool // the refresh grant issues no ID token
 	lastHint      string
@@ -78,6 +79,10 @@ func New(t testing.TB) *Issuer {
 	i.Rotate(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if i.isDown() {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path == "/keys" && i.keysAreDown() {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
@@ -451,4 +456,18 @@ func (i *Issuer) LogoutHint() string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.lastHint
+}
+
+func (i *Issuer) keysAreDown() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.keysDown
+}
+
+// SetKeysDown makes only the signing key endpoint answer 503; the token
+// endpoint keeps working. Rotate first, so the keys are not already cached.
+func (i *Issuer) SetKeysDown(down bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.keysDown = down
 }
