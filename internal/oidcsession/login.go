@@ -100,8 +100,10 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) (Login, error
 	}
 	login := Login{Next: p.Next, Session: pl.session(expiresAt)}
 	if old := m.handle(r); old != "" {
-		if _, op, err := m.load(ctx, old); err == nil || errors.Is(err, ErrEnded) {
-			login.Previous = op.session(time.Time{})
+		if rec, ok, err := m.c.Store.Get(ctx, old); err == nil && ok {
+			if op, err := m.openRecord(rec); err == nil { // an ended session still names its person
+				login.Previous = op.session(rec.ExpiresAt)
+			}
 		}
 		if err := m.c.Store.Delete(ctx, old); err != nil {
 			m.c.Log.Warn("previous session not deleted", "reason", err.Error())

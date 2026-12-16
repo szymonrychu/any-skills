@@ -20,58 +20,49 @@ func hidden(body string) url.Values {
 	return out
 }
 
-// shortToken is the claim set of a login whose ID token lives 60 seconds, the
-// default of a Keycloak realm.
-func shortToken() map[string]any { return map[string]any{"exp": time.Now().Add(time.Minute).Unix()} }
-
-func TestSessionLivesTheConfiguredTTLNotTheIDToken(t *testing.T) {
+func TestSessionOutlivesManyTokensAndEndsWhenTheIssuerSaysIdle(t *testing.T) {
 	clock := time.Now()
-	ttl := 10 * time.Minute
-	e := startLogin(t, loginOpt{now: func() time.Time { return clock }, ttl: ttl, login: shortToken(), tenancy: threeTenants, groups: []string{"ops"}})
+	e := startLogin(t, loginOpt{now: func() time.Time { return clock }, access: time.Minute, idle: 10 * time.Minute, tenancy: threeTenants, groups: []string{"ops"}})
 	e.follow(t, e.base+"/")
 	if code := e.pick(t, "gamma"); code != http.StatusSeeOther {
 		t.Fatalf("pick = %d", code)
 	}
-	start := clock
-	for name, at := range map[string]time.Duration{"61s": 61 * time.Second, "ttl-1s": ttl - time.Second} {
-		clock = start.Add(at)
+	for range 40 { // twenty minutes of use: no limit of our own, only the issuer's idle time
+		clock = clock.Add(30 * time.Second)
 		resp, _ := e.get(t, e.base+"/")
 		if resp.StatusCode != http.StatusOK || e.svc.principal().TenantID != "gamma" {
-			t.Errorf("at %s: %d tenant %q, want 200 and the chosen tenant", name, resp.StatusCode, e.svc.principal().TenantID)
+			t.Fatalf("at %s: %d tenant %q, want 200 and the chosen tenant", clock, resp.StatusCode, e.svc.principal().TenantID)
 		}
 	}
-	clock = start.Add(ttl)
+	if e.issuer.Refreshes() < 10 {
+		t.Errorf("%d refreshes", e.issuer.Refreshes())
+	}
+	clock = clock.Add(11 * time.Minute) // nobody used it
 	resp, _ := e.get(t, e.base+"/")
-	wantLoginRedirect(t, "at ttl", resp)
+	wantLoginRedirect(t, "after the idle time", resp)
 	if resp := e.post(t, "/_test/post", url.Values{"csrf": {e.cookie("anyskills_csrf")}}); resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("POST at ttl = %d, want 401", resp.StatusCode)
+		t.Errorf("POST after the idle time = %d, want 401", resp.StatusCode)
 	}
 }
 
-func TestSessionAndChoiceCookiesEndAtTheTTL(t *testing.T) {
-	ttl := time.Hour
-	e := startLogin(t, loginOpt{ttl: ttl, login: shortToken(), tenancy: threeTenants, groups: []string{"ops"}})
-	before := time.Now()
+func TestSessionAndChoiceCookiesCarryTheBrowserMaximumNotALifetime(t *testing.T) {
+	e := startLogin(t, loginOpt{tenancy: threeTenants, groups: []string{"ops"}})
 	resp, _ := e.get(t, e.walkToCallback(t))
-	var exp time.Time
-	for _, c := range resp.Cookies() {
-		if c.Name == "anyskills_session" {
-			exp = c.Expires
+	maxAge := func(resp *http.Response, name string) int {
+		for _, c := range resp.Cookies() {
+			if c.Name == name {
+				return c.MaxAge
+			}
 		}
+		return 0
 	}
-	if exp.Before(before.Add(ttl+24*time.Hour-time.Second)) || exp.After(time.Now().Add(ttl+24*time.Hour+time.Second)) {
-		t.Errorf("session cookie expires %s, want the ttl plus the 24 h the browser keeps it (%s) from now", exp, ttl)
+	if got := maxAge(resp, "anyskills_session"); got != 400*24*3600 {
+		t.Errorf("session cookie Max-Age %d, want 400 days", got)
 	}
 	e.follow(t, e.base+"/")
 	resp = e.post(t, "/auth/tenant", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "tenant": {"beta"}})
-	var choice time.Time
-	for _, c := range resp.Cookies() {
-		if c.Name == "anyskills_tenant" {
-			choice = c.Expires
-		}
-	}
-	if !choice.Equal(exp) {
-		t.Errorf("tenant cookie expires %s, want the session's %s", choice, exp)
+	if got := maxAge(resp, "anyskills_tenant"); got != 400*24*3600 {
+		t.Errorf("tenant cookie Max-Age %d, want 400 days", got)
 	}
 }
 
@@ -84,7 +75,8 @@ func TestIDTokenIsStillVerifiedAtTheCallback(t *testing.T) {
 	}
 }
 
-// ended signs in, loads a page for the CSRF cookie and moves the clock past the session.
+// ended signs in, loads a page for the CSRF cookie, has the issuer end the login
+// and moves the clock past the token, so that the next use refreshes and finds out.
 func ended(t *testing.T) *loginEnv {
 	t.Helper()
 	e, _ := endedWith(t, loginOpt{})
@@ -98,14 +90,13 @@ func endedWith(t *testing.T, o loginOpt, prep ...func(*loginEnv)) (*loginEnv, *t
 	clock := new(time.Time)
 	*clock = time.Now()
 	o.now = func() time.Time { return *clock }
-	o.ttl = 5 * time.Minute
-	o.login = map[string]any{"exp": clock.Add(48 * time.Hour).Unix()}
 	e := startLogin(t, o)
 	e.follow(t, e.base+"/")
 	for _, f := range prep {
 		f(e)
 	}
-	*clock = clock.Add(time.Hour)
+	e.issuer.EndSessions() // the identity provider ended it; the next use finds out
+	*clock = clock.Add(time.Hour + time.Minute)
 	return e, clock
 }
 
@@ -313,7 +304,8 @@ func TestResendTenantMustMatch(t *testing.T) {
 	})
 	form := typedForm(t, e)
 	wantAll(t, hiddenPage(t, e, form), "beta")
-	e.follow(t, e.base+"/") // a new sign-in: the tenant choice starts empty
+	e.follow(t, e.base+"/") // a new sign-in of the same person keeps the choice ...
+	e.setCookie("anyskills_tenant", "") // ... so the cookie is dropped by hand: none chosen
 
 	// No tenant chosen yet: the text is kept and says what to do.
 	resp, body := e.postRaw(t, "/_test/echo", form)
@@ -391,19 +383,6 @@ func TestEndedPageWithoutReadableCookieShowsTextReadOnly(t *testing.T) {
 	if resp.Header.Get("Cache-Control") != "private, no-store" {
 		t.Errorf("Cache-Control = %q", resp.Header.Get("Cache-Control"))
 	}
-}
-
-func TestNonPositiveSessionTTLTakesTheDefault(t *testing.T) {
-	clock := time.Now()
-	e := startLogin(t, loginOpt{now: func() time.Time { return clock }, ttl: -time.Minute})
-	e.follow(t, e.base+"/")
-	clock = clock.Add(7 * time.Hour)
-	if resp, _ := e.get(t, e.base+"/"); resp.StatusCode != http.StatusOK {
-		t.Errorf("at 7h = %d, want the 8h default", resp.StatusCode)
-	}
-	clock = clock.Add(2 * time.Hour)
-	resp, _ := e.get(t, e.base+"/")
-	wantLoginRedirect(t, "at 9h", resp)
 }
 
 func TestHTMXErrorPagesRetargetTheBody(t *testing.T) {

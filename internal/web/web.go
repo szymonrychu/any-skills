@@ -118,7 +118,11 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 		a(page)
 	}
 	registerOIDC(mux, h)
-	return secure(mux), posts
+	var root http.Handler = mux
+	if o.OIDC != nil {
+		root = o.OIDC.m.Middleware(mux) // one session resolution per request
+	}
+	return secure(root), posts
 }
 
 func cached(next http.Handler) http.Handler {
@@ -253,6 +257,8 @@ func statusOf(err error) (int, string) {
 		return http.StatusBadRequest, "invalid input"
 	case errors.Is(err, skills.ErrNotImplemented):
 		return http.StatusNotImplemented, "not implemented"
+	case errors.Is(err, errSignInUnavailable):
+		return http.StatusServiceUnavailable, errSignInUnavailable.Error()
 	case errors.Is(err, skills.ErrUnavailable):
 		return http.StatusBadGateway, "unavailable"
 	}
@@ -271,6 +277,10 @@ func (h *handler) failFor(w http.ResponseWriter, r *http.Request, p skills.Princ
 	}
 	code, msg := statusOf(err)
 	data := map[string]any{"Title": "Error", "Message": msg}
+	if code == http.StatusServiceUnavailable {
+		data["Title"] = "Sign-in service unreachable"
+		w.Header().Set("Retry-After", retryAfter)
+	}
 	if text, ok := publicText(err); ok {
 		data["Message"] = text
 		if p.TenantID != "" {
@@ -313,12 +323,15 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, code int, name 
 	_, _ = w.Write(buf.Bytes())
 }
 
+// retryAfter is the Retry-After of a 503: oidcsession tries again after 5 seconds.
+const retryAfter = "5"
+
 // retargetHTMX makes a full page answer to an htmx request replace the body.
-// htmx swaps no 4xx answer unless the layout's responseHandling says so (it does
-// for 401 and 403), and without a target the whole layout would land inside a
+// htmx swaps no 4xx or 5xx answer unless the layout's responseHandling says so
+// (it does for 401, 403 and 503), and without a target the whole layout would land inside a
 // partial hx-target. Every page of those statuses goes through render.
 func retargetHTMX(w http.ResponseWriter, r *http.Request, code int) {
-	if isHTMX(r) && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
+	if isHTMX(r) && (code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusServiceUnavailable) {
 		w.Header().Set("HX-Retarget", "body")
 		w.Header().Set("HX-Reswap", "innerHTML")
 	}
