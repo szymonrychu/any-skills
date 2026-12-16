@@ -18,7 +18,7 @@ any-skills login --device   # or without --device for a loopback browser redirec
 any-skills whoami
 ```
 
-`login` caches the token per `remote.url` in the user config directory (mode 0600) and refreshes it; `any-skills logout` forgets it. In CI skip `login` and export `ANY_SKILLS_REMOTE__TOKEN`. The same commands against a server on loopback without auth, with `remote.url` set from the environment:
+`login` caches the token per `remote.url` in the user config directory (mode 0600) and refreshes it on use, before each request; `any-skills logout` revokes it at the identity provider and forgets it. In CI skip `login` and export `ANY_SKILLS_REMOTE__TOKEN`. The same commands against a server on loopback without auth, with `remote.url` set from the environment:
 
 ```sh ci
 (exec env ANY_SKILLS_DATABASE__URL="file:$PWD/remote-server.db" any-skills serve --listen 127.0.0.1:7879 2>/dev/null) &

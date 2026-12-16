@@ -98,6 +98,17 @@ func (p *ProtectedResource) Challenge() string {
 	return `Bearer resource_metadata="` + p.MetadataURL() + `", scope="` + Scopes + `"`
 }
 
+// ChallengeFor is Challenge for the answer to r: when r carried a bearer token
+// that was refused it adds error="invalid_token" (RFC 6750), which tells the
+// client to refresh its token and not to start a new login.
+func (p *ProtectedResource) ChallengeFor(r *http.Request) string {
+	c := p.Challenge()
+	if scheme, _, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
+		c = strings.Replace(c, "Bearer ", `Bearer error="invalid_token", `, 1)
+	}
+	return c
+}
+
 // MetadataURL is the absolute URL of the metadata document, as named in the
 // WWW-Authenticate header of a 401. For a path resource (ForPath) it is the
 // RFC 9728 path-suffixed URL.
@@ -162,7 +173,7 @@ func (s *Server) authenticated(h http.Handler, res *ProtectedResource) http.Hand
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.o.Auth(r)
 		if err != nil {
-			s.failFor(w, err, res)
+			s.failFor(w, r, err, res)
 			return
 		}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
