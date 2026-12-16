@@ -18,7 +18,7 @@ func newMCPCmd() *cobra.Command {
 		Short: "Run the MCP server over stdio (proxies to the remote when remote.url is set)",
 		Long: "Serve the MCP tools over stdin and stdout for a local MCP client.\n\n" +
 			"Stdout carries only MCP messages: logs go to stderr. With remote.url set every tool call is an API call to the remote, " +
-			"with the token from ANY_SKILLS_REMOTE__TOKEN; otherwise the tools use the local database and the local principal.",
+			"with the token from ANY_SKILLS_REMOTE__TOKEN or, without it, the login of 'any-skills login' (refreshed on use; without a valid login each call answers 'login required' and a new login is picked up without a restart); otherwise the tools use the local database and the local principal.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// The protocol writer keeps the real stdout; any stray write to

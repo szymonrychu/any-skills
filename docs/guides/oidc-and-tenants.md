@@ -41,7 +41,7 @@ Deleting a skill keeps everything, so removing a tenant from the config leaves i
 
 ## Login
 
-`any-skills login` signs a CLI in against `remote.url` with `auth.oidc.issuer` and `client_id`: browser with PKCE by default, `--device` for SSH. The token is cached per `remote.url` (mode 0600) and refreshed; `logout` removes it. In CI set `ANY_SKILLS_REMOTE__TOKEN`, which wins over the cache.
+`any-skills login` signs a CLI in against `remote.url` with `auth.oidc.issuer` and `client_id`: browser with PKCE by default, `--device` for SSH. The token is cached per `remote.url` (mode 0600) and refreshed on use, before each request, under a lock file; `logout` revokes it at the issuer and removes it. In CI set `ANY_SKILLS_REMOTE__TOKEN`, which wins over the cache.
 
 ```sh ci
 mkdir -p .any-skills

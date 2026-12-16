@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- CLI and `mcp`: the token of `any-skills login` is asked for per request, not once at start, and refreshed when less than 30 seconds are left (under a lock file next to the token cache, so processes sharing the cache use each refresh token once). A long command or `any-skills mcp` over stdio no longer gets 401s after about 90 seconds, a 401 is repeated once with a newer token, and a new `login` is picked up without a restart.
+- `mcp` with `remote.url` starts without a valid login and answers each call with "login required: run 'any-skills login'" (it used to exit at start, which an MCP client shows only as "connection closed"), and no longer hides the editing tools when the role cannot be read.
+- `any-skills logout` revokes the refresh token at the issuer that minted it (RFC 7009) before deleting it; if the issuer cannot be reached it warns and deletes it anyway.
 - API and MCP: a 401 for a request that carried a bearer token adds `error="invalid_token"` to `WWW-Authenticate` (RFC 6750), so an MCP client refreshes its token instead of starting a new login. With no token the challenge is unchanged.
 - CLI: `any-skills login --device` now sends a PKCE (S256) challenge with the device authorization request and the verifier with the token request, so it works with an identity provider whose client requires PKCE (it failed with "Missing parameter: code_challenge_method"). Refresh is unchanged.
 
