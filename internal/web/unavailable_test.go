@@ -113,9 +113,6 @@ func TestTenantChoiceIsKeptForTheSamePersonAndDroppedForAnother(t *testing.T) {
 	}
 	e.issuer.SetLogin(map[string]any{"sub": "bob", "groups": []string{"ops"}})
 	e.follow(t, e.base+"/auth/login")
-	if e.cookie("anyskills_tenant") != "" {
-		t.Error("the tenant cookie of another person was kept")
-	}
 	resp, body := e.get(t, e.base+"/")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Choose a tenant") {
 		t.Errorf("another person: %d, want the tenant choice: %s", resp.StatusCode, body)
@@ -146,5 +143,34 @@ func TestLogoutOfAnEndedSessionStillGoesToTheIssuer(t *testing.T) {
 	resp, body := e.postRaw(t, "/auth/logout", url.Values{"csrf": {e.cookie("anyskills_csrf")}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, e.issuer.URL+"/logout?client_id=any-skills-ui") || strings.Contains(body, "id_token_hint") {
 		t.Errorf("logout = %d: %s", resp.StatusCode, body)
+	}
+}
+
+func TestTenantChoiceSurvivesAnOldRowThatIsGone(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{tenancy: threeTenants, groups: []string{"ops"}}, func(e *loginEnv) {
+		if code := e.pick(t, "gamma"); code != http.StatusSeeOther {
+			t.Fatalf("pick = %d", code)
+		}
+	})
+	e.setCookie("anyskills_session", "") // the old row is purged or its cookie lost: no previous login is known
+	e.follow(t, e.base+"/")              // the same person signs in again
+	if resp, _ := e.get(t, e.base+"/"); resp.StatusCode != http.StatusOK || e.svc.principal().TenantID != "gamma" {
+		t.Errorf("same person: %d tenant %q, want the chosen gamma", resp.StatusCode, e.svc.principal().TenantID)
+	}
+	e.setCookie("anyskills_session", "")
+	e.issuer.SetLogin(map[string]any{"sub": "bob", "groups": []string{"ops"}})
+	e.follow(t, e.base+"/auth/login")
+	resp, body := e.get(t, e.base+"/")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Choose a tenant") {
+		t.Errorf("another person: %d, want the tenant choice: %s", resp.StatusCode, body)
+	}
+}
+
+func TestTenantChoicePageOfAnHTMXFragmentReturnsToThePageNotTheFragment(t *testing.T) {
+	e := startLogin(t, loginOpt{tenancy: threeTenants, groups: []string{"ops"}})
+	e.follow(t, e.base+"/")
+	_, body := e.get(t, e.base+"/?fragment=1", "HX-Request", "true", "HX-Current-URL", e.base+"/skills?label=core")
+	if !strings.Contains(body, `name="next" value="/skills?label=core"`) || strings.Contains(body, "fragment=1") {
+		t.Errorf("the picker returns to the fragment: %s", body)
 	}
 }

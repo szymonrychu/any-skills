@@ -241,7 +241,7 @@ func (o *OIDC) header(r *http.Request) *loginHeader {
 	if err != nil {
 		return nil
 	}
-	l := &loginHeader{Next: r.URL.RequestURI()}
+	l := &loginHeader{Next: o.nextFor(r)}
 	if granted := o.c.Tenants(s.Groups); len(granted) > 1 {
 		l.Tenants = granted
 		if t := skills.TenantID(o.chosen(r, s)); slices.Contains(granted, t) {
@@ -323,9 +323,6 @@ func registerOIDC(mux *http.ServeMux, h *handler) {
 			h.o.Log.Debug("ui login failed", "reason", err.Error())
 			h.fail(w, r, errLogin)
 			return
-		}
-		if l.Previous.Subject != l.Session.Subject {
-			o.m.SetCookie(w, tenantCookie, "") // another person: no stored choice
 		}
 		http.Redirect(w, r, safeNext(l.Next), http.StatusSeeOther)
 	})
