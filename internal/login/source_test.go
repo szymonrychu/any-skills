@@ -279,3 +279,33 @@ func TestLogoutRacingARefreshLeavesNoLiveRefreshToken(t *testing.T) {
 		}
 	}
 }
+
+func TestLogoutInAnotherProcessIsSeenByTheNextCall(t *testing.T) {
+	e := newEnv(t)
+	s := e.source(remote)
+	if tok, err := s.Token(context.Background()); err != nil || tok == "" {
+		t.Fatalf("first call: %q %v", tok, err)
+	}
+	// another process logs out; the token this one handed out is still fresh
+	if gone, _, err := login.Logout(context.Background(), e.cache, remote, e.iss.Params()); err != nil || !gone {
+		t.Fatalf("logout: %v %v", gone, err)
+	}
+	if tok, err := s.Token(context.Background()); err != nil || tok != "" {
+		t.Errorf("after the logout: %q %v, want no token", tok, err)
+	}
+}
+
+func TestNewLoginInAnotherProcessIsSeenByTheNextCall(t *testing.T) {
+	e := newEnv(t)
+	s := e.source(remote)
+	if _, err := s.Token(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fresh := e.iss.Login()
+	if err := e.cache.Save(remote, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := s.Token(context.Background()); err != nil || tok != fresh.AccessToken {
+		t.Errorf("after the new login: %q %v, want %q", tok, err, fresh.AccessToken)
+	}
+}

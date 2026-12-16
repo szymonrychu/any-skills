@@ -25,8 +25,7 @@ type Source struct {
 	p      Params
 	now    func() time.Time
 
-	mu  sync.Mutex // one refresh at a time in this process
-	cur Entry
+	mu sync.Mutex // one refresh at a time in this process
 }
 
 // SourceOption customises NewSource.
@@ -63,18 +62,14 @@ func (s *Source) fresh(e Entry) bool {
 func (s *Source) get(ctx context.Context, refused string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cur.AccessToken != refused && s.fresh(s.cur) {
-		return s.cur.AccessToken, nil
-	}
-	// Read without the lock first: nothing cached must not create files, and
-	// a fresh token needs no refresh.
+	// The cache file is read on every call, never remembered: a logout or a new
+	// login in another process counts at once. Read without the lock first:
+	// nothing cached must not create files, and a fresh token needs no refresh.
 	e, ok, err := s.cache.Load(s.remote)
 	if err != nil || !ok {
-		s.cur = Entry{}
 		return "", err
 	}
 	if e.AccessToken != refused && s.fresh(e) {
-		s.cur = e
 		return e.AccessToken, nil
 	}
 	unlock, err := s.cache.Lock(ctx)
@@ -84,34 +79,28 @@ func (s *Source) get(ctx context.Context, refused string) (string, error) {
 	defer unlock()
 	// Another process may have refreshed, or logged out, while we waited.
 	if e, ok, err = s.cache.Load(s.remote); err != nil || !ok {
-		s.cur = Entry{}
 		return "", err
 	}
 	if e.AccessToken != refused && s.fresh(e) {
-		s.cur = e
 		return e.AccessToken, nil
 	}
 	// A refresh token goes only to the issuer that minted it, never to
 	// whatever the config names now.
 	if e.RefreshToken == "" || s.p.Issuer == "" || s.p.ClientID == "" || e.Issuer != trimURL(s.p.Issuer) {
-		s.cur = Entry{}
 		return "", ErrLoginRequired
 	}
 	// Once started, a refresh finishes whatever ctx does: the old refresh
 	// token may be spent already, and the new one must reach the cache.
 	n, err := s.refresh(context.WithoutCancel(ctx), e)
 	if errors.Is(err, ErrLoginRequired) {
-		s.cur = Entry{}
 		return "", err
 	}
 	if err != nil {
 		if e.AccessToken != refused && (e.Expiry.IsZero() || e.Expiry.After(s.now())) {
-			s.cur = e // not expired yet: the issuer being down is no reason to fail
-			return e.AccessToken, nil
+			return e.AccessToken, nil // not expired yet: the issuer being down is no reason to fail
 		}
 		return "", err
 	}
-	s.cur = n
 	if err := s.cache.put(s.remote, n); err != nil {
 		return "", err
 	}
