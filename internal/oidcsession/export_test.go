@@ -25,3 +25,6 @@ var ExtraSeconds = extraSeconds
 
 // SetStage shortens the budget of one stage of a refresh.
 func SetStage(m *Manager, d time.Duration) { m.stage = d }
+
+// LeaseFor is how long a refresh holds its row.
+func LeaseFor(m *Manager) time.Duration { return m.leaseFor() }

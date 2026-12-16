@@ -151,6 +151,17 @@ func (t *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// refreshBudget is the longest a refresh runs after it took the lease: the
+// token call, the verification and the save, one stage each.
+func (m *Manager) refreshBudget() time.Duration { return 3 * m.stage }
+
+// leaseFor is how long a refresh holds its row: its whole budget and a stage
+// more, so a live refresh is never overtaken while a crashed one is taken over soon.
+func (m *Manager) leaseFor() time.Duration { return m.refreshBudget() + m.stage }
+
+// waitFor is how long a caller whose identity is out of date waits for another's refresh.
+func (m *Manager) waitFor() time.Duration { return 2 * m.stage }
+
 func (m *Manager) now() time.Time { return m.c.Now() }
 
 // payload is what a row seals: the identity always, the tokens while the

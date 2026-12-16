@@ -13,7 +13,7 @@ import (
 // refreshed (by one caller at a time, across replicas) when less than the lead
 // is left, ended when the issuer says so. A store error is returned as it is.
 func (m *Manager) resolve(ctx context.Context, id string) (Session, error) {
-	giveUp := time.Now().Add(leaseFor + m.stage)
+	giveUp := time.Now().Add(m.waitFor())
 	for {
 		rec, p, err := m.load(ctx, id)
 		if err != nil {
@@ -30,7 +30,7 @@ func (m *Manager) resolve(ctx context.Context, id string) (Session, error) {
 			s, retry, err = m.end(ctx, rec, p, now)
 		default:
 			var leased bool
-			if leased, err = m.c.Store.Lease(ctx, id, rec.Version, now, now.Add(leaseFor)); err != nil {
+			if leased, err = m.c.Store.Lease(ctx, id, rec.Version, now, now.Add(m.leaseFor())); err != nil {
 				return Session{}, err
 			}
 			if leased {
@@ -70,7 +70,8 @@ func (m *Manager) valid(rec Record, p payload, now time.Time) (Session, error) {
 // end marks the row ended, keeping only the identity. retry is true when the
 // row changed under it (someone else refreshed): read it again.
 func (m *Manager) end(ctx context.Context, rec Record, p payload, now time.Time) (Session, bool, error) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.stage)
+	defer cancel()
 	data, err := m.seal(aad(rec.ID), payload{Subject: p.Subject, Identity: p.Identity})
 	if err != nil {
 		return Session{}, false, err
@@ -160,6 +161,8 @@ func (m *Manager) keep(ctx context.Context, rec Record, p payload, now, expiresA
 // save stores the payload and the times if the row still has the version that
 // was leased; retry is true when it does not.
 func (m *Manager) save(ctx context.Context, rec Record, p payload, refreshAt, expiresAt, endsAt time.Time) (Session, bool, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.stage)
+	defer cancel()
 	data, err := m.seal(aad(rec.ID), p)
 	if err != nil {
 		return Session{}, false, err

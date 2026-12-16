@@ -123,3 +123,75 @@ func TestBadSignatureWithHealthyKeysEndsTheSession(t *testing.T) {
 		t.Error("the row is not ended")
 	}
 }
+
+// lease takes the refresh lease of the browser's row as a caller that never comes back would.
+func (r *rig) lease() {
+	r.t.Helper()
+	rec, _, _ := r.store.Get(r.t.Context(), idOf(r.t, r))
+	if ok, _ := r.store.Lease(r.t.Context(), rec.ID, rec.Version, r.clock.Now(), r.clock.Now().Add(oidcsession.LeaseFor(r.mgrs[0]))); !ok {
+		r.t.Fatal("lease")
+	}
+}
+
+func TestLeaseOfACrashedHolderIsTakenOverAfterItRunsOut(t *testing.T) {
+	r := newRig(t)
+	r.login("/")
+	r.clock.Add(61 * time.Second) // the identity is out of date: the caller waits for the lease
+	r.lease()
+	go func() { time.Sleep(200 * time.Millisecond); r.clock.Add(oidcsession.LeaseFor(r.mgrs[0]) + time.Second) }()
+	r.want(200, "/who")
+	if r.iss.Refreshes() != 1 {
+		t.Errorf("refreshes = %d, want 1", r.iss.Refreshes())
+	}
+}
+
+func TestWaiterWithAnOldIdentityGivesUpAfterAboutTenSeconds(t *testing.T) {
+	r := newRig(t)
+	for _, m := range r.mgrs {
+		oidcsession.SetStage(m, 100*time.Millisecond) // ten seconds, scaled
+	}
+	r.login("/")
+	r.clock.Add(61 * time.Second)
+	r.lease()
+	start := time.Now()
+	r.want(503, "/who")
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("waited %s", d)
+	}
+	r.clock.Add(oidcsession.LeaseFor(r.mgrs[0]) + time.Second) // the holder is gone for good
+	r.want(200, "/who")
+}
+
+func TestSlowRefreshIsNotOvertakenBySecondCaller(t *testing.T) {
+	r := newRig(t) // rotation is on: a spent refresh token ends the session
+	r.login("/")
+	r.clock.Add(50 * time.Second)
+	r.iss.SetTokenDelay(500 * time.Millisecond)
+	first := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest(http.MethodGet, r.srv.URL+"/who", nil)
+		resp, err := r.client.Do(req)
+		if err != nil {
+			first <- -1
+			return
+		}
+		_ = resp.Body.Close()
+		first <- resp.StatusCode
+	}()
+	for range 400 { // the issuer has spent the refresh token and is slow to answer
+		if r.iss.Refreshes() == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r.clock.Add(11 * time.Second) // past the identity and the old ten second lease
+	if code, body := r.status("/who", "X-Mgr", "1"); code != 200 {
+		t.Errorf("second caller: %d %q", code, body)
+	}
+	if code := <-first; code != 200 {
+		t.Errorf("first caller: %d", code)
+	}
+	if r.iss.Refreshes() != 1 || r.ended() {
+		t.Errorf("refreshes = %d, ended = %v", r.iss.Refreshes(), r.ended())
+	}
+}
