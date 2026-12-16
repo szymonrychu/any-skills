@@ -304,7 +304,7 @@ func TestResendTenantMustMatch(t *testing.T) {
 	})
 	form := typedForm(t, e)
 	wantAll(t, hiddenPage(t, e, form), "beta")
-	e.follow(t, e.base+"/") // a new sign-in of the same person keeps the choice ...
+	e.follow(t, e.base+"/")             // a new sign-in of the same person keeps the choice ...
 	e.setCookie("anyskills_tenant", "") // ... so the cookie is dropped by hand: none chosen
 
 	// No tenant chosen yet: the text is kept and says what to do.

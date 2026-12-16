@@ -164,7 +164,7 @@ func answer(w http.ResponseWriter, s oidcsession.Session, err error) {
 	case err == nil:
 		var id identity
 		_ = json.Unmarshal(s.Identity, &id)
-		fmt.Fprintf(w, "%s %s %d", s.Subject, strings.Join(id.Groups, ","), s.ExpiresAt.Unix())
+		_, _ = fmt.Fprintf(w, "%s %s %d", s.Subject, strings.Join(id.Groups, ","), s.ExpiresAt.Unix())
 	case errors.Is(err, oidcsession.ErrEnded):
 		http.Error(w, "ended", http.StatusUnauthorized)
 	case errors.Is(err, oidcsession.ErrNoSession):

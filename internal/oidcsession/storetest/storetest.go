@@ -133,13 +133,14 @@ func Run(t *testing.T, open func(t *testing.T) oidcsession.Store) {
 		s := open(t)
 		_ = s.Create(ctx, rec("a"))
 		now := base
-		for name, c := range map[string]struct {
+		for _, c := range []struct {
+			name    string
 			version int64
 			at      time.Time
 			want    bool
-		}{"wrong version": {2, now, false}, "free": {1, now, true}, "held": {1, now.Add(5 * time.Second), false}, "run out": {1, now.Add(11 * time.Second), true}} {
+		}{{"wrong version", 2, now, false}, {"free", 1, now, true}, {"held", 1, now.Add(5 * time.Second), false}, {"run out", 1, now.Add(11 * time.Second), true}} {
 			if got, err := s.Lease(ctx, "a", c.version, c.at, c.at.Add(10*time.Second)); err != nil || got != c.want {
-				t.Errorf("%s: Lease = %v, %v, want %v", name, got, err, c.want)
+				t.Errorf("%s: Lease = %v, %v, want %v", c.name, got, err, c.want)
 			}
 		}
 	})

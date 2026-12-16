@@ -25,8 +25,8 @@ func (m *Manager) resolve(ctx context.Context, id string) (Session, error) {
 		}
 		var s Session
 		var retry bool
-		switch {
-		case p.Refresh == "": // no way to renew: it ends with the identity
+		switch p.Refresh {
+		case "": // no way to renew: it ends with the identity
 			s, retry, err = m.end(ctx, rec, p, now)
 		default:
 			var leased bool
