@@ -1,0 +1,128 @@
+package login
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// refreshSkew is how long before its expiry a token is replaced.
+const refreshSkew = 30 * time.Second
+
+// Source hands out the access token cached for one remote, per call. It
+// refreshes under the cache's lock file and re-reads the cache first, so
+// several processes share one login and each refresh token is used once.
+type Source struct {
+	cache  *Cache
+	remote string
+	p      Params
+	now    func() time.Time
+
+	mu  sync.Mutex // one refresh at a time in this process
+	cur Entry
+}
+
+// SourceOption customises NewSource.
+type SourceOption func(*Source)
+
+// WithClock replaces the time source (tests).
+func WithClock(now func() time.Time) SourceOption { return func(s *Source) { s.now = now } }
+
+// NewSource returns the token source of remote.
+func NewSource(c *Cache, remote string, p Params, opts ...SourceOption) *Source {
+	s := &Source{cache: c, remote: remote, p: p, now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+// Token returns the access token to send now: "" with a nil error when
+// nothing is cached, ErrLoginRequired when the login cannot be used any more.
+// The cache is looked at again on the next call, so a new login is picked up.
+func (s *Source) Token(ctx context.Context) (string, error) { return s.get(ctx, "") }
+
+// Newer is Token for a caller whose token was refused: it returns another
+// token, one a different process may have fetched already, else one refreshed
+// now.
+func (s *Source) Newer(ctx context.Context, refused string) (string, error) {
+	return s.get(ctx, refused)
+}
+
+func (s *Source) fresh(e Entry) bool {
+	return e.AccessToken != "" && (e.Expiry.IsZero() || e.Expiry.Sub(s.now()) > refreshSkew)
+}
+
+func (s *Source) get(ctx context.Context, refused string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur.AccessToken != refused && s.fresh(s.cur) {
+		return s.cur.AccessToken, nil
+	}
+	unlock, err := s.cache.Lock(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	e, ok, err := s.cache.Load(s.remote)
+	if err != nil || !ok {
+		s.cur = Entry{}
+		return "", err
+	}
+	if e.AccessToken != refused && s.fresh(e) {
+		s.cur = e
+		return e.AccessToken, nil
+	}
+	// A refresh token goes only to the issuer that minted it, never to
+	// whatever the config names now.
+	if e.RefreshToken == "" || s.p.Issuer == "" || s.p.ClientID == "" || e.Issuer != trimURL(s.p.Issuer) {
+		s.cur = Entry{}
+		return "", ErrLoginRequired
+	}
+	// Once started, a refresh finishes whatever ctx does: the old refresh
+	// token may be spent already, and the new one must reach the cache.
+	n, err := s.refresh(context.WithoutCancel(ctx), e)
+	if errors.Is(err, ErrLoginRequired) {
+		s.cur = Entry{}
+		return "", err
+	}
+	if err != nil {
+		if e.AccessToken != refused && (e.Expiry.IsZero() || e.Expiry.After(s.now())) {
+			s.cur = e // not expired yet: the issuer being down is no reason to fail
+			return e.AccessToken, nil
+		}
+		return "", err
+	}
+	s.cur = n
+	if err := s.cache.put(s.remote, n); err != nil {
+		return "", err
+	}
+	return n.AccessToken, nil
+}
+
+func (s *Source) refresh(ctx context.Context, e Entry) (Entry, error) {
+	cfg, err := s.p.config(ctx, "")
+	if err != nil {
+		return Entry{}, err
+	}
+	t, err := cfg.TokenSource(s.p.ctx(ctx), &oauth2.Token{RefreshToken: e.RefreshToken}).Token()
+	if err != nil {
+		var re *oauth2.RetrieveError
+		if errors.As(err, &re) && re.ErrorCode == "invalid_grant" {
+			return Entry{}, ErrLoginRequired
+		}
+		return Entry{}, fmt.Errorf("token refresh: %w", err)
+	}
+	n := s.p.entry(t)
+	if t.ExpiresIn > 0 {
+		n.Expiry = s.now().Add(time.Duration(t.ExpiresIn) * time.Second)
+	}
+	if n.RefreshToken == "" {
+		n.RefreshToken = e.RefreshToken
+	}
+	return n, nil
+}
