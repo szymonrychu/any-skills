@@ -26,18 +26,18 @@ func (s *Server) handleLimit(pattern string, code int, limit int64, c call) {
 		// A web page must not drive the API with the user's loopback or cookie
 		// access: refuse cross-origin writes, whatever their body.
 		if err := cop.Check(r); err != nil {
-			s.fail(w, errCrossOrigin)
+			s.fail(w, r, errCrossOrigin)
 			return
 		}
 		p, err := s.o.Auth(r)
 		if err != nil {
-			s.fail(w, err)
+			s.fail(w, r, err)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		v, err := c(p, r)
 		if err != nil {
-			s.fail(w, err)
+			s.fail(w, r, err)
 			return
 		}
 		switch v := v.(type) {
@@ -504,10 +504,12 @@ type errorBody struct {
 // (their own text, never that of a wrapper around them). Every other answer
 // carries a fixed text, 400 included: errors from the store and drivers wrap ids and SQL text that must
 // not reach clients, so the detail is only logged.
-func (s *Server) fail(w http.ResponseWriter, err error) { s.failFor(w, err, s.o.Resource) }
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	s.failFor(w, r, err, s.o.Resource)
+}
 
 // failFor is fail with a 401 naming the metadata of res.
-func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResource) {
+func (s *Server) failFor(w http.ResponseWriter, r *http.Request, err error, res *ProtectedResource) {
 	var (
 		tooBig  *http.MaxBytesError
 		stale   *skills.StaleError
@@ -560,7 +562,7 @@ func (s *Server) failFor(w http.ResponseWriter, err error, res *ProtectedResourc
 	switch code {
 	case http.StatusUnauthorized:
 		if res != nil {
-			w.Header().Set("WWW-Authenticate", res.Challenge())
+			w.Header().Set("WWW-Authenticate", res.ChallengeFor(r))
 		}
 		// Routine (every expired token) and the error text may carry token
 		// or claim values: Debug, and only the fixed reason category.

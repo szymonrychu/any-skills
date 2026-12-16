@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- API and MCP: a 401 for a request that carried a bearer token adds `error="invalid_token"` to `WWW-Authenticate` (RFC 6750), so an MCP client refreshes its token instead of starting a new login. With no token the challenge is unchanged.
 - CLI: `any-skills login --device` now sends a PKCE (S256) challenge with the device authorization request and the verifier with the token request, so it works with an identity provider whose client requires PKCE (it failed with "Missing parameter: code_challenge_method"). Refresh is unchanged.
 
 ## v0.1.1 - 2026-12-15
