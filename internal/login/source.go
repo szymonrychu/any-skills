@@ -13,8 +13,14 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// refreshSkew is how long before its expiry a token is replaced.
-const refreshSkew = 30 * time.Second
+const (
+	// refreshSkew is how long before its expiry a token is replaced.
+	refreshSkew = 30 * time.Second
+	// refreshBudget bounds the whole refresh (discovery and token call) that
+	// runs under the cache lock; the others wait lockWait for the lock, so the
+	// refresh must end well inside it.
+	refreshBudget = lockWait / 2
+)
 
 // Source hands out the access token cached for one remote, per call. It
 // refreshes under the cache's lock file and re-reads the cache first, so
@@ -24,6 +30,7 @@ type Source struct {
 	remote string
 	p      Params
 	now    func() time.Time
+	budget time.Duration // the whole refresh under the lock
 
 	mu sync.Mutex // one refresh at a time in this process
 }
@@ -36,7 +43,7 @@ func WithClock(now func() time.Time) SourceOption { return func(s *Source) { s.n
 
 // NewSource returns the token source of remote.
 func NewSource(c *Cache, remote string, p Params, opts ...SourceOption) *Source {
-	s := &Source{cache: c, remote: remote, p: p, now: time.Now}
+	s := &Source{cache: c, remote: remote, p: p, now: time.Now, budget: refreshBudget}
 	for _, o := range opts {
 		o(s)
 	}
@@ -90,8 +97,12 @@ func (s *Source) get(ctx context.Context, refused string) (string, error) {
 		return "", ErrLoginRequired
 	}
 	// Once started, a refresh finishes whatever ctx does: the old refresh
-	// token may be spent already, and the new one must reach the cache.
-	n, err := s.refresh(context.WithoutCancel(ctx), e)
+	// token may be spent already, and the new one must reach the cache. One
+	// budget covers discovery and the token call, so the lock is held for less
+	// than the others wait for it.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.budget)
+	defer cancel()
+	n, err := s.refresh(rctx, e)
 	if errors.Is(err, ErrLoginRequired) {
 		return "", err
 	}

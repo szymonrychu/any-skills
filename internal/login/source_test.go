@@ -3,6 +3,7 @@ package login_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -308,4 +309,40 @@ func TestNewLoginInAnotherProcessIsSeenByTheNextCall(t *testing.T) {
 	if tok, err := s.Token(context.Background()); err != nil || tok != fresh.AccessToken {
 		t.Errorf("after the new login: %q %v, want %q", tok, err, fresh.AccessToken)
 	}
+}
+
+// slowDoer delays every request by d.
+type slowDoer struct{ d time.Duration }
+
+func (s slowDoer) RoundTrip(r *http.Request) (*http.Response, error) {
+	select {
+	case <-time.After(s.d):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestRefreshUnderTheLockHasOneBudgetOverDiscoveryAndTokenCall(t *testing.T) {
+	if 2*login.RefreshBudget > login.LockWait {
+		t.Fatalf("budget %s is not safely under the lock wait %s", login.RefreshBudget, login.LockWait)
+	}
+	e := newEnv(t)
+	p := e.iss.Params()
+	p.HTTP = &http.Client{Transport: slowDoer{200 * time.Millisecond}, Timeout: 30 * time.Second}
+	s := login.NewSource(e.cache, remote, p, login.WithClock(e.clock.Now))
+	login.SetRefreshBudget(s, 300*time.Millisecond) // discovery and the token call take 400 ms together
+	e.clock.Advance(2 * time.Minute)
+	start := time.Now()
+	if _, err := s.Token(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want the budget to run out", err)
+	}
+	if d := time.Since(start); d > 380*time.Millisecond {
+		t.Errorf("the refresh took %s", d)
+	}
+	unlock, err := e.cache.Lock(context.Background()) // the lock was let go
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
 }
