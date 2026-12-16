@@ -140,18 +140,21 @@ func (c *Cache) put(remote string, e Entry) error {
 
 // Delete removes the entry of remote and reports whether there was one.
 func (c *Cache) Delete(remote string) (gone bool, err error) {
-	err = c.locked(func() error {
-		m, err := c.read()
-		if err != nil {
-			return err
-		}
-		if _, gone = m[trimURL(remote)]; !gone {
-			return nil
-		}
-		delete(m, trimURL(remote))
-		return c.write(m)
-	})
+	err = c.locked(func() (err error) { gone, err = c.remove(remote); return })
 	return gone, err
+}
+
+// remove is Delete for a caller that holds the lock.
+func (c *Cache) remove(remote string) (bool, error) {
+	m, err := c.read()
+	if err != nil {
+		return false, err
+	}
+	if _, ok := m[trimURL(remote)]; !ok {
+		return false, nil
+	}
+	delete(m, trimURL(remote))
+	return true, c.write(m)
 }
 
 func (c *Cache) write(m map[string]Entry) error {

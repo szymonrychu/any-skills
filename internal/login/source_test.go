@@ -3,6 +3,9 @@ package login_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -233,5 +236,46 @@ func TestRefusedTokenGetsANewerOne(t *testing.T) {
 	// The cache holds only the refused token: one refresh, although it has time left.
 	if tok, err := s.Newer(context.Background(), moved); err != nil || tok == moved || e.iss.Refreshes() != n+1 {
 		t.Fatalf("got %q %v, refreshes %d", tok, err, e.iss.Refreshes())
+	}
+}
+
+func TestSourceWithNothingCachedCreatesNothingAndNeedsNoWritableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory modes do not stop this user")
+	}
+	ro := t.TempDir()
+	if err := os.Chmod(ro, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(ro, 0o700) }()
+	e := newEnv(t)
+	c := login.NewCache(filepath.Join(ro, "sub", "tokens.json"))
+	s := login.NewSource(c, remote, e.iss.Params(), login.WithClock(e.clock.Now))
+	if tok, err := s.Token(context.Background()); err != nil || tok != "" {
+		t.Fatalf("%q %v", tok, err)
+	}
+	if ents, _ := os.ReadDir(ro); len(ents) != 0 {
+		t.Fatalf("created %v", ents)
+	}
+}
+
+func TestLogoutRacingARefreshLeavesNoLiveRefreshToken(t *testing.T) {
+	for range 20 {
+		e := newEnv(t)
+		s := e.source(remote)
+		e.clock.Advance(50 * time.Second)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, _ = s.Token(context.Background()) }()
+		go func() {
+			defer wg.Done()
+			if _, _, err := login.Logout(context.Background(), e.cache, remote, e.iss.Params()); err != nil {
+				t.Error(err)
+			}
+		}()
+		wg.Wait()
+		if _, ok, _ := e.cache.Load(remote); ok || e.iss.Live() != 0 {
+			t.Fatalf("cached=%v live=%d", ok, e.iss.Live())
+		}
 	}
 }

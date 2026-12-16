@@ -104,16 +104,12 @@ func newLogoutCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if e, ok, err := cache.Load(cfg.Remote.URL); err != nil {
-				return err
-			} else if ok {
-				ctx, cancel := context.WithTimeout(cmd.Context(), revokeTimeout)
-				defer cancel()
-				if err := login.Revoke(ctx, p, e); err != nil {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not revoke the token at the identity provider: %v\n", err)
-				}
+			ctx, cancel := context.WithTimeout(cmd.Context(), revokeTimeout)
+			defer cancel()
+			gone, revokeErr, err := login.Logout(ctx, cache, cfg.Remote.URL, p)
+			if revokeErr != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not revoke the token at the identity provider: %v\n", revokeErr)
 			}
-			gone, err := cache.Delete(cfg.Remote.URL)
 			if err != nil {
 				return err
 			}

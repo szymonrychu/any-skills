@@ -83,6 +83,19 @@ func (i *Issuer) SetEnded(v bool) { i.mu.Lock(); i.ended = v; i.mu.Unlock() }
 // Refreshes counts the refresh grants that succeeded.
 func (i *Issuer) Refreshes() int { i.mu.Lock(); defer i.mu.Unlock(); return i.refreshes }
 
+// Live counts the sessions whose refresh token still works.
+func (i *Issuer) Live() int {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	n := 0
+	for s := range i.current {
+		if !i.dead[s] {
+			n++
+		}
+	}
+	return n
+}
+
 // Revoked lists the revoked refresh tokens.
 func (i *Issuer) Revoked() []string {
 	i.mu.Lock()
@@ -161,4 +174,7 @@ func (i *Issuer) revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	i.revokeReq = append(i.revokeReq, form)
 	i.revoked = append(i.revoked, r.PostForm.Get("token"))
+	if s, ok := i.owner[r.PostForm.Get("token")]; ok {
+		i.dead[s] = true
+	}
 }
