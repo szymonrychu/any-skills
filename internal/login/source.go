@@ -66,13 +66,24 @@ func (s *Source) get(ctx context.Context, refused string) (string, error) {
 	if s.cur.AccessToken != refused && s.fresh(s.cur) {
 		return s.cur.AccessToken, nil
 	}
+	// Read without the lock first: nothing cached must not create files, and
+	// a fresh token needs no refresh.
+	e, ok, err := s.cache.Load(s.remote)
+	if err != nil || !ok {
+		s.cur = Entry{}
+		return "", err
+	}
+	if e.AccessToken != refused && s.fresh(e) {
+		s.cur = e
+		return e.AccessToken, nil
+	}
 	unlock, err := s.cache.Lock(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	e, ok, err := s.cache.Load(s.remote)
-	if err != nil || !ok {
+	// Another process may have refreshed, or logged out, while we waited.
+	if e, ok, err = s.cache.Load(s.remote); err != nil || !ok {
 		s.cur = Entry{}
 		return "", err
 	}
@@ -161,4 +172,22 @@ func Revoke(ctx context.Context, p Params, e Entry) error {
 		return fmt.Errorf("token revocation: %s answered %d", d.Revocation, resp.StatusCode)
 	}
 	return nil
+}
+
+// Logout revokes the refresh token of remote at its issuer and deletes the
+// entry, all under the cache lock so that a refresh in another process cannot
+// slip in between. A failed revocation (revokeErr) does not stop the delete.
+func Logout(ctx context.Context, c *Cache, remote string, p Params) (gone bool, revokeErr, err error) {
+	unlock, err := c.Lock(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	defer unlock()
+	e, ok, err := c.Load(remote)
+	if err != nil || !ok {
+		return false, nil, err
+	}
+	revokeErr = Revoke(ctx, p, e)
+	gone, err = c.remove(remote)
+	return gone, revokeErr, err
 }
