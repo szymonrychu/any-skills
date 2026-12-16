@@ -97,7 +97,7 @@ func TestRunCreatesTheSchema(t *testing.T) {
 		if got != want {
 			t.Errorf("version = %d, want latest %d", got, want)
 		}
-		tables := []string{"blobs", "cards", "categories", "draft_files", "draft_mentions", "events", "published_mentions", "skill_versions", "skills", "version_files"}
+		tables := []string{"blobs", "cards", "categories", "draft_files", "draft_mentions", "events", "published_mentions", "skill_versions", "skills", "ui_sessions", "version_files"}
 		if got := userTables(t, db, driver); !slices.Equal(got, tables) {
 			t.Errorf("tables = %v, want %v", got, tables)
 		}

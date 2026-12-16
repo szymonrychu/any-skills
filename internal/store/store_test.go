@@ -109,7 +109,7 @@ func TestBackupCoversEverySchemaColumn(t *testing.T) {
 		}
 		defer func() { _ = db.Close() }()
 		check(t, db, `SELECT m.name || '.' || p.name FROM sqlite_master m, pragma_table_info(m.name) p
-			WHERE m.type = 'table' AND m.name NOT IN ('sqlite_sequence', 'goose_db_version')`)
+			WHERE m.type = 'table' AND m.name NOT IN ('sqlite_sequence', 'goose_db_version', 'ui_sessions')`)
 	})
 	t.Run("postgres", func(t *testing.T) {
 		url := os.Getenv("ANY_SKILLS_TEST_POSTGRES_URL")
@@ -126,6 +126,6 @@ func TestBackupCoversEverySchemaColumn(t *testing.T) {
 		}
 		open(t, config.Database{Driver: "postgres", URL: url})
 		check(t, db, `SELECT table_name || '.' || column_name FROM information_schema.columns
-			WHERE table_schema = 'public' AND table_name <> 'goose_db_version'`)
+			WHERE table_schema = 'public' AND table_name NOT IN ('goose_db_version', 'ui_sessions')`)
 	})
 }

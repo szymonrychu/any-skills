@@ -3,7 +3,9 @@
 //
 // Every statement is written once with "?" placeholders and the {now} token;
 // rewrite turns it into the dialect (Postgres numbers the placeholders $n).
-// Every method takes the tenant first and every statement filters tenant_id.
+// Every method takes the tenant first and every statement filters tenant_id,
+// except those of Sessions (sessions.go): a browser session exists before a
+// tenant is chosen, so ui_sessions has no tenant and is not part of backups.
 //
 // SQLite uses one write connection (BEGIN IMMEDIATE, so the process never sees
 // SQLITE_BUSY from itself) plus a read-only pool; both pools open
