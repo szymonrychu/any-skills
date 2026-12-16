@@ -324,3 +324,77 @@ func TestPeekNeverRefreshesAndSeesAnotherReplicasRefresh(t *testing.T) {
 	r.want(401, "/who") // ended by the refresh attempt
 	r.want(401, "/peek")
 }
+
+func TestRowCopiedUnderAnotherIdCannotBeOpened(t *testing.T) {
+	r := newRig(t)
+	r.login("/")
+	rec, _, _ := r.store.Get(t.Context(), idOf(t, r))
+	forged := rec
+	forged.ID = oidcsession.HandleID("a-cookie-of-the-attacker")
+	if err := r.store.Create(t.Context(), forged); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "app_session", Value: "a-cookie-of-the-attacker"})
+	if _, err := r.mgrs[0].Current(req); !errors.Is(err, oidcsession.ErrNoSession) {
+		t.Errorf("Current = %v, want ErrNoSession", err)
+	}
+	if _, err := r.mgrs[0].Peek(req); !errors.Is(err, oidcsession.ErrNoSession) {
+		t.Errorf("Peek = %v, want ErrNoSession", err)
+	}
+	if _, ok := r.mgrs[0].Origin(req); ok {
+		t.Error("Origin read a row sealed for another id")
+	}
+}
+
+func TestRefreshLeadIsThirtySecondsOrAQuarterOfTheLifetime(t *testing.T) {
+	for name, c := range map[string]struct {
+		life        time.Duration
+		before, due time.Duration // no refresh at before, one at due
+	}{
+		"short token: a quarter":    {20 * time.Second, 14 * time.Second, 16 * time.Second},  // lead 5 s
+		"long token: thirty second": {5 * time.Minute, 269 * time.Second, 271 * time.Second}, // lead 30 s
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.iss.SetLifetimes(c.life, 30*time.Minute)
+			r.login("/")
+			r.clock.Add(c.before)
+			r.want(200, "/who")
+			if r.iss.Refreshes() != 0 {
+				t.Fatalf("refreshed %s into a %s token", c.before, c.life)
+			}
+			r.clock.Add(c.due - c.before)
+			r.want(200, "/who")
+			if r.iss.Refreshes() != 1 {
+				t.Errorf("refreshes = %d at %s of a %s token, want 1", r.iss.Refreshes(), c.due, c.life)
+			}
+		})
+	}
+}
+
+func TestRequestContextEndingDuringTheTokenCallDoesNotCancelTheRefresh(t *testing.T) {
+	r := newRig(t)
+	r.login("/")
+	r.clock.Add(50 * time.Second)
+	r.iss.SetTokenDelay(400 * time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for r.iss.Refreshes() == 0 { // the issuer has spent the refresh token and is slow to answer
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel() // the browser goes away
+	}()
+	req := httptest.NewRequest(http.MethodGet, "/who", nil).WithContext(ctx)
+	req.AddCookie(&http.Cookie{Name: "app_session", Value: r.cookie("app_session")})
+	if _, err := r.mgrs[0].Current(req); err != nil {
+		t.Fatalf("Current = %v", err)
+	}
+	r.iss.SetTokenDelay(0)
+	r.clock.Add(50 * time.Second) // due again: the saved new refresh token is used, not the spent one
+	r.want(200, "/who")
+	if r.iss.Refreshes() != 2 || r.ended() {
+		t.Errorf("refreshes = %d, ended = %v", r.iss.Refreshes(), r.ended())
+	}
+}
