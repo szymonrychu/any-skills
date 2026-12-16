@@ -411,3 +411,82 @@ func TestHTMXErrorPagesRetargetTheBody(t *testing.T) {
 		t.Errorf("reader POST via htmx = %d %v %s", resp.StatusCode, resp.Header, hxBody)
 	}
 }
+
+// bobSignsIn signs bob in, in the browser that held alice.
+func bobSignsIn(t *testing.T, e *loginEnv) {
+	t.Helper()
+	e.issuer.SetLogin(map[string]any{"sub": "bob", "groups": []string{"eng"}})
+	e.follow(t, e.base+"/")
+}
+
+func TestResendThatMeetsAnEndedSessionKeepsItsOriginalLogin(t *testing.T) {
+	e, clock := endedWith(t, loginOpt{})
+	form := typedForm(t, e) // typed as alice
+	bobSignsIn(t, e)
+	e.issuer.EndSessions()
+	*clock = clock.Add(time.Hour + time.Minute) // bob's session ended too
+
+	resp, body := e.postRaw(t, "/_test/echo", form)
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "alice") || strings.Contains(body, "bob") {
+		t.Fatalf("resend into a second ended session = %d, want 401 naming alice only: %s", resp.StatusCode, body)
+	}
+	again := hidden(body)
+	if again.Get("_resend") == "" || again.Get("body_json") != typed {
+		t.Fatalf("form %q lacks the resend field or the text", again)
+	}
+	// The token still opens to alice: as bob it is refused, as alice it saves.
+	bobSignsIn(t, e)
+	resp, body = e.postRaw(t, "/_test/echo", again)
+	wantKept(t, "token of alice under bob", resp, body, true, "different login", "alice")
+	e.issuer.EndSessions()
+	*clock = clock.Add(time.Hour + time.Minute) // bob's session ended: alice signs in
+	e.issuer.SetLogin(map[string]any{"sub": "alice", "groups": []string{"eng"}})
+	e.follow(t, e.base+"/")
+	if resp, got := e.postRaw(t, "/_test/echo", again); resp.StatusCode != http.StatusOK || got != typed {
+		t.Errorf("resend as alice = %d %q, want the exact text", resp.StatusCode, got)
+	}
+}
+
+func TestResendThatMeetsAnUnreachableIssuerKeepsItsOriginalLogin(t *testing.T) {
+	clock := new(time.Time)
+	*clock = time.Now()
+	e := startLogin(t, loginOpt{now: func() time.Time { return *clock }, access: time.Minute})
+	e.follow(t, e.base+"/")
+	e.issuer.EndSessions()
+	*clock = clock.Add(2 * time.Minute)
+	form := typedForm(t, e) // typed as alice, her session ended
+	bobSignsIn(t, e)
+	e.issuer.SetDown(true)
+	*clock = clock.Add(2 * time.Minute) // bob's session cannot be renewed
+
+	resp, body := e.postRaw(t, "/_test/echo", form)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "alice") || strings.Contains(body, "bob") {
+		t.Fatalf("resend while the issuer is down = %d, want 503 naming alice only: %s", resp.StatusCode, body)
+	}
+	again := hidden(body)
+	if again.Get("_resend") == "" {
+		t.Fatalf("form %q lacks the resend field", again)
+	}
+	e.issuer.SetDown(false)
+	*clock = clock.Add(6 * time.Second)
+	resp, body = e.postRaw(t, "/_test/echo", again) // bob is signed in: alice's text must not be saved as bob
+	wantKept(t, "token of alice under bob", resp, body, true, "different login", "alice")
+
+	e.issuer.SetDown(true)
+	*clock = clock.Add(2 * time.Minute)
+	broken := url.Values{"csrf": form["csrf"], "body_json": form["body_json"], "_resend": {"x"}}
+	resp, body = e.postRaw(t, "/_test/echo", broken)
+	if resp.StatusCode != http.StatusServiceUnavailable || strings.Contains(body, `name="_resend"`) || strings.Contains(body, "Send again</button>") ||
+		!strings.Contains(body, "could not be tied") || !strings.Contains(body, "<textarea readonly") {
+		t.Errorf("broken token while the issuer is down = %d, want 503 read-only: %s", resp.StatusCode, body)
+	}
+}
+
+func TestEndedSessionWithSeveralTenantsAndNoneChosenIsShownReadOnly(t *testing.T) {
+	e, _ := endedWith(t, loginOpt{tenancy: threeTenants, groups: []string{"eng", "ops"}})
+	resp, body := e.postRaw(t, "/_test/echo", url.Values{"csrf": {e.cookie("anyskills_csrf")}, "body_json": {typed}})
+	if resp.StatusCode != http.StatusUnauthorized || strings.Contains(body, `name="_resend"`) || strings.Contains(body, "Send again</button>") ||
+		!strings.Contains(body, "<textarea readonly") || !strings.Contains(body, "line &lt;two&gt;") {
+		t.Errorf("no tenant was chosen = %d, want 401 with the text read-only: %s", resp.StatusCode, body)
+	}
+}
