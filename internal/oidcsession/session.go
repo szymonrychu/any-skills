@@ -58,6 +58,17 @@ type Session struct {
 	Subject   string
 	Identity  json.RawMessage
 	ExpiresAt time.Time // until when the identity may be used (a stream tells its client)
+	idToken   *string
+}
+
+// IDToken is the login's ID token, only from Current, for server-side use; it may
+// be past expiry by the skew while the issuer is slow (ExpiresAt tells). Never log
+// it or send it to the browser.
+func (s Session) IDToken() string {
+	if s.idToken == nil {
+		return ""
+	}
+	return *s.idToken
 }
 
 var (

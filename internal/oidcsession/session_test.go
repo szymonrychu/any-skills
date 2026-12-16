@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -411,5 +412,54 @@ func TestMiddlewareLeavesTheRoutePatternOnTheOuterRequest(t *testing.T) {
 	outer.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/things/7", nil))
 	if got != "GET /things/{id}" {
 		t.Errorf("the outer request has pattern %q after the middleware, want the mux route", got)
+	}
+}
+
+func TestIDTokenIsOnlyOnCurrentAndNeverPrinted(t *testing.T) {
+	r := newRig(t)
+	r.login("/")
+	req := func() *http.Request {
+		q := httptest.NewRequest(http.MethodGet, "/", nil)
+		q.AddCookie(&http.Cookie{Name: "app_session", Value: r.cookie("app_session")})
+		return q
+	}
+	stored := func() string {
+		rec, _, _ := r.store.Get(t.Context(), idOf(t, r))
+		var p struct {
+			I string `json:"i"`
+		}
+		_ = json.Unmarshal([]byte(openData(t, r, rec)), &p)
+		return p.I
+	}
+	s, err := r.mgrs[0].Current(req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := s.IDToken()
+	if first == "" || first != stored() {
+		t.Fatalf("Current token %q, stored %q", first, stored())
+	}
+	r.clock.Add(50 * time.Second) // past the refresh point
+	s, err = r.mgrs[0].Current(req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := s.IDToken()
+	if second == "" || second == first || second != stored() {
+		t.Fatalf("after refresh token %q (first %q, stored %q)", second, first, stored())
+	}
+	if p, err := r.mgrs[0].Peek(req()); err != nil || p.IDToken() != "" {
+		t.Errorf("Peek gave a token (%v)", err)
+	}
+	if o, ok := originOf(r); !ok || o.IDToken() != "" {
+		t.Errorf("Origin gave a token (ok %v)", ok)
+	}
+	j, _ := json.Marshal(s)
+	for name, out := range map[string]string{
+		"%+v": fmt.Sprintf("%+v", s), "%#v": fmt.Sprintf("%#v", s), "json": string(j), "logs": r.logs.String(),
+	} {
+		if strings.Contains(out, second) || strings.Contains(out, first) {
+			t.Errorf("%s shows an id token", name)
+		}
 	}
 }
