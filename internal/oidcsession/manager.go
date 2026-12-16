@@ -176,6 +176,12 @@ func (p payload) session(expiresAt time.Time) Session {
 	return Session{Subject: p.Subject, Identity: p.Identity, ExpiresAt: expiresAt}
 }
 
+func (p payload) currentSession(expiresAt time.Time) Session {
+	s := p.session(expiresAt)
+	s.idToken = &p.IDToken
+	return s
+}
+
 // aad binds a sealed row to its id, so a row copied under another id is refused.
 func aad(id string) string { return "session:" + id }
 

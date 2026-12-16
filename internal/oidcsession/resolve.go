@@ -40,7 +40,7 @@ func (m *Manager) resolve(ctx context.Context, id string) (Session, error) {
 			// Another caller refreshes. Its answer is awaited only when this
 			// identity is out of date.
 			if now.Before(rec.ExpiresAt) {
-				return p.session(rec.ExpiresAt), nil
+				return p.currentSession(rec.ExpiresAt), nil
 			}
 			if time.Now().After(giveUp) {
 				return Session{}, ErrUnavailable
@@ -64,7 +64,7 @@ func (m *Manager) valid(rec Record, p payload, now time.Time) (Session, error) {
 	if !now.Before(rec.ExpiresAt.Add(skew)) {
 		return Session{}, ErrUnavailable
 	}
-	return p.session(rec.ExpiresAt), nil
+	return p.currentSession(rec.ExpiresAt), nil
 }
 
 // end marks the row ended, keeping only the identity. retry is true when the
@@ -171,7 +171,7 @@ func (m *Manager) save(ctx context.Context, rec Record, p payload, refreshAt, ex
 	if err != nil || !ok {
 		return Session{}, !ok && err == nil, err
 	}
-	return p.session(expiresAt), false, nil
+	return p.currentSession(expiresAt), false, nil
 }
 
 // load reads and opens a row that is neither ended nor past its EndsAt.
