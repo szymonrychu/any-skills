@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 - 2026-12-16
 
 - Web UI: the identity provider decides how long a login lasts. The session now lives in the database (new table `ui_sessions`, not part of backups) and the cookie is only a random handle; the refresh token is kept and used on use (a request with less than 30 seconds or a quarter of the token lifetime left refreshes, one replica at a time, so refresh-token rotation works). Every refresh reads the ID token again, so a removed group stops working within one token lifetime. A session the identity provider ended (`invalid_grant`, or a refresh answer without an ID token or for another subject) goes to sign in with `next` set to the page the person was on, a POST keeps its text; an identity provider that cannot be reached keeps the session and answers 503 with `Retry-After` after the identity's expiry plus 30 seconds. Several tabs can sign in at once; the tenant choice survives a new sign-in of the same person. Logout revokes the refresh token and ends the identity provider's session through its end session endpoint. Breaking: `ui.session_ttl` is removed (config key, chart value, schema, docs), and the 413 page for a session cookie too large is gone, since groups no longer sit in a cookie. Everybody signs in again once after the upgrade.
 - New package `internal/oidcsession` (sealing, manager, refresh, lease, login, logout) that imports nothing from this module; the same files are copied to other repos and this repo holds the reference.
