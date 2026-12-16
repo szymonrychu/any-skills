@@ -165,6 +165,9 @@ func (h *handler) endedPage(w http.ResponseWriter, r *http.Request, code int, le
 			}
 		}
 	}
+	if code == http.StatusUnauthorized && h.o.Resource != nil {
+		w.Header().Set("WWW-Authenticate", h.o.Resource.ChallengeFor(r))
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	h.render(w, r, code, "sessionended.html", data)
 }

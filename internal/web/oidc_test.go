@@ -128,7 +128,7 @@ func startLogin(t *testing.T, o loginOpt) *loginEnv {
 		t.Fatal(err)
 	}
 	svc := &principalService{}
-	ts.Config.Handler = api.New(api.Options{UI: web.NewWithPostPage(web.Options{Service: svc, Auth: v.Authenticate, OIDC: login})}).Handler()
+	ts.Config.Handler = api.New(api.Options{UI: web.NewWithPostPage(web.Options{Service: svc, Auth: v.Authenticate, OIDC: login, Resource: api.NewProtectedResource("http://"+ts.Listener.Addr().String()+"/", iss.URL)})}).Handler()
 	ts.Start()
 	t.Cleanup(ts.Close)
 	jar, _ := cookiejar.New(nil)
