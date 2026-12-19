@@ -205,6 +205,12 @@ func (u *user) get(path string) (*http.Response, string) {
 	return resp, body
 }
 
+func (u *user) getView(path string) (*http.Response, string) {
+	u.s.t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, u.s.views+path, nil)
+	return u.do(req)
+}
+
 // token makes sure the session holds a CSRF cookie.
 func (u *user) token() string {
 	u.s.t.Helper()

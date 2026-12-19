@@ -36,3 +36,13 @@ File answers carry the metadata in the headers `X-Any-Skills-File-Path` (escaped
 Every write with a JSON body must be sent as `application/json` (charset utf-8 only), else 415; the body is one JSON value, unknown fields and trailing data are refused. Writes that a browser marks cross-site or same-site (`Sec-Fetch-Site`), or whose `Origin` is not the host, are refused with 403, so a web page cannot drive a local server. Without `auth.oidc.issuer` the API, `/mcp` and the web UI also answer only to a loopback `Host` (localhost, 127.0.0.0/8, ::1), otherwise 403, against DNS rebinding.
 
 Errors are `{"error": "<message>", "kind": "...", "detail": {...}}`. `kind` is `stale`, `mentioned`, `unknown_skill`, `check`, `subject` (a named missing or taken thing), `refused` (a refusal written for the caller, with its text and kind), `exists` or empty, and `detail` carries the typed error so a client can rebuild it. Codes: 400 invalid input or a failed publish check, 401 unauthenticated, 403 forbidden (also a writer on `/deleted`, and an agent import from an unlisted repository), 404 not found, 409 already exists, stale, mentioned or taken, 413 body too large, 415 not JSON, 501 not implemented, 502 unavailable (GitHub could not answer an import in time, or at all; the text says so and to try again). The text is shown only for the typed errors above and refusals; every other error, 400 included, carries a fixed text.
+
+## Views
+
+A second listener, `views.listen` (default `127.0.0.1:8081`, chart port `views`), serves JSON built from the same data as the web pages, for the agents UI. It authenticates and selects the tenant exactly like `/api/v1` (`Authorization: Bearer`, `X-Any-Skills-Tenant`, the agent header of an agent client) and answers errors in the same form.
+
+| Route | Purpose |
+|---|---|
+| `GET /views/graph?drafts=` | `{"nodes","edges"}` as `/graph/data`: each node has `id`, `label`, `category`, `description`, `links`, `published`, `changed` and a colour `slot` (`cat-0` to `cat-7`, then `cat-other`, most skills first); each edge `source` mentions `target`. `drafts=true` needs a writer (403 otherwise), lists every live skill and draft mentions, and sets `changed`. |
+| `GET /views/skill/{name}` | the skill's `name`, `category`, `description`, `trigger`, `version`, `changed` (writers), `mentions_out`, `mentions_in`, `versions` and `history` (newest 100 events), as the caller's role reads them |
+| `GET /views/graph-style` | `slots` (name and Material 3 colour role), `node`, `edge` (mention arrows) and `layout` (fcose and its options) |

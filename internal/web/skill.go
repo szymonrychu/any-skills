@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -149,20 +150,16 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 	data := base(p, c, o.name, "")
 	data["Flash"] = o.flash
 	var cards []cardView
-	var sum skills.SkillSummary
+	d, doc, err := h.loadSkill(ctx, p, c, o.name)
+	if err != nil {
+		return err
+	}
+	sum := doc.SkillSummary
 	if c.Write {
-		d, err := h.o.Service.GetDraft(ctx, p, o.name)
-		if err != nil {
-			return err
-		}
 		sum, cards = d.SkillSummary, draftCards(d, o)
 		data["DraftRev"], data["Draft"] = d.DraftRev, d
 	} else {
-		doc, err := h.o.Service.GetSkill(ctx, p, o.name, 0)
-		if err != nil {
-			return err
-		}
-		sum, cards = doc.SkillSummary, h.publishedCards(doc, o)
+		cards = h.publishedCards(doc, o)
 		data["Doc"] = doc
 	}
 	data["Skill"] = skillView{sum, c.Write}
@@ -179,6 +176,17 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 	}
 	h.render(w, r, o.code, "skill.html", data)
 	return nil
+}
+
+// loadSkill reads what the skill page shows: the draft for a writer, the
+// published text for a reader. Only the one the caller may read is filled.
+func (h *handler) loadSkill(ctx context.Context, p skills.Principal, c caps, name string) (skills.Draft, skills.SkillDoc, error) {
+	if c.Write {
+		d, err := h.o.Service.GetDraft(ctx, p, name)
+		return d, skills.SkillDoc{}, err
+	}
+	doc, err := h.o.Service.GetSkill(ctx, p, name, 0)
+	return skills.Draft{}, doc, err
 }
 
 // draftCards lists the cards of a draft in tree order with what each may do.

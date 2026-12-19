@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -34,10 +35,16 @@ type graphNode struct {
 	Label       string `json:"label"`
 	Category    string `json:"category"`
 	Description string `json:"description"`
-	URL         string `json:"url"`
+	URL         string `json:"url,omitempty"`
 	Links       int    `json:"links"`
 	Published   bool   `json:"published"`
 	Changed     bool   `json:"changed"`
+	Slot        string `json:"slot,omitempty"`
+}
+
+type graphOut struct {
+	Nodes []graphNode `json:"nodes"`
+	Edges []graphEdge `json:"edges"`
 }
 
 type graphEdge struct {
@@ -55,22 +62,36 @@ func (h *handler) graphData(p skills.Principal, w http.ResponseWriter, r *http.R
 	if err != nil {
 		return err
 	}
-	g, err := h.o.Service.Graph(r.Context(), p, c.Write)
+	out, err := h.buildGraph(r.Context(), p, c.Write, false)
 	if err != nil {
 		return err
 	}
-	out := struct {
-		Nodes []graphNode `json:"nodes"`
-		Edges []graphEdge `json:"edges"`
-	}{Nodes: []graphNode{}, Edges: []graphEdge{}}
+	return writeJSON(w, out)
+}
+
+// buildGraph is the graph the page and the view share. drafts needs a writer
+// and adds the changed flag; a view gives each node a colour slot and no page URL.
+func (h *handler) buildGraph(ctx context.Context, p skills.Principal, drafts, view bool) (graphOut, error) {
+	g, err := h.o.Service.Graph(ctx, p, drafts)
+	if err != nil {
+		return graphOut{}, err
+	}
+	out := graphOut{Nodes: []graphNode{}, Edges: []graphEdge{}}
+	slots := categorySlots(g.Nodes)
 	for _, n := range g.Nodes {
-		out.Nodes = append(out.Nodes, graphNode{ID: n.Name, Label: n.Name, Category: n.Category, Description: n.Description,
-			URL: skillURL(n.Name), Links: n.Degree, Published: n.Published, Changed: c.Write && n.Changed})
+		gn := graphNode{ID: n.Name, Label: n.Name, Category: n.Category, Description: n.Description,
+			Links: n.Degree, Published: n.Published, Changed: drafts && n.Changed}
+		if view {
+			gn.Slot = slots[n.Category]
+		} else {
+			gn.URL = skillURL(n.Name)
+		}
+		out.Nodes = append(out.Nodes, gn)
 	}
 	for i, e := range g.Edges {
 		out.Edges = append(out.Edges, graphEdge{ID: "e" + strconv.Itoa(i), Source: e.From, Target: e.To})
 	}
-	return writeJSON(w, out)
+	return out, nil
 }
 
 // suggest lists up to 20 skills whose name contains q, for the editor's

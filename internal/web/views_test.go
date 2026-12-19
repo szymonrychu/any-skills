@@ -46,3 +46,82 @@ func TestViewsRequireToken(t *testing.T) {
 		}
 	}
 }
+
+type viewNode struct {
+	ID, Category, Slot string
+	Changed            bool
+}
+
+func TestGraphView(t *testing.T) {
+	s := newSite(t)
+	s.mk("w", "base", "git", "# Base\n\nText.\n")
+	s.mk("w", "user", "testing", "# Use\n\nUse [[skill:base]].\n")
+	s.publish("w", "base", 1, false)
+	s.publish("w", "user", 1, false, "base")
+	s.mk("w", "wip", "testing", "# Wip\n\nText.\n")
+
+	read := func(who, query string) (int, map[string]viewNode, []map[string]string) {
+		resp, body := s.as(who).getView("/views/graph" + query)
+		var g struct {
+			Nodes []viewNode
+			Edges []map[string]string
+		}
+		if resp.StatusCode == 200 {
+			if err := json.Unmarshal([]byte(body), &g); err != nil {
+				t.Fatal(err, body)
+			}
+		}
+		nodes := map[string]viewNode{}
+		for _, n := range g.Nodes {
+			nodes[n.ID] = n
+		}
+		return resp.StatusCode, nodes, g.Edges
+	}
+	code, nodes, edges := read("r", "")
+	if code != 200 || len(nodes) != 2 || nodes["base"].Slot != "cat-0" || nodes["user"].Slot != "cat-1" || nodes["base"].Category != "git" {
+		t.Errorf("reader graph = %d %+v", code, nodes)
+	}
+	if len(edges) != 1 || edges[0]["source"] != "user" || edges[0]["target"] != "base" {
+		t.Errorf("edges = %v", edges)
+	}
+	if code, _, _ := read("r", "?drafts=true"); code != 403 {
+		t.Errorf("reader drafts = %d, want 403", code)
+	}
+	code, nodes, _ = read("w", "?drafts=true")
+	if code != 200 || len(nodes) != 3 || !nodes["wip"].Changed || nodes["base"].Changed {
+		t.Errorf("writer drafts = %d %+v", code, nodes)
+	}
+	if _, nodes, _ = read("w", ""); len(nodes) != 2 || nodes["wip"].ID != "" {
+		t.Errorf("writer without drafts = %+v", nodes)
+	}
+}
+
+func TestSkillView(t *testing.T) {
+	s := newSite(t)
+	s.seed()
+	resp, body := s.as("r").getView("/views/skill/git-workflow")
+	wantStatus(t, resp, body, 200)
+	var v struct {
+		Name        string
+		MentionsIn  []string `json:"mentions_in"`
+		MentionsOut []string `json:"mentions_out"`
+		Versions    []struct{ Version int }
+		History     []struct{ Action string }
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatal(err, body)
+	}
+	if v.Name != "git-workflow" || len(v.MentionsIn) != 2 || len(v.MentionsOut) != 0 || len(v.Versions) != 1 || v.Versions[0].Version != 1 {
+		t.Errorf("git-workflow view = %s", body)
+	}
+	resp, body = s.as("w").getView("/views/skill/code-review")
+	wantStatus(t, resp, body, 200)
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatal(err, body)
+	}
+	if len(v.MentionsOut) != 1 || v.MentionsOut[0] != "git-workflow" || len(v.History) == 0 {
+		t.Errorf("code-review view = %s", body)
+	}
+	resp, body = s.as("r").getView("/views/skill/draft-only")
+	wantStatus(t, resp, body, 404)
+}

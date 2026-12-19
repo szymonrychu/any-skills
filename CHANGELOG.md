@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.6.0 - 2026-12-19
+
+- Views listener for the agents UI: a second HTTP listener (`views.listen`, default `127.0.0.1:8081`; the chart exposes it as port `views`, `service.viewsPort` 8081, and the Ingress still targets only `http`) behind the same authentication, tenant selection (`X-Any-Skills-Tenant`), agent mapping and error writer as `/api/v1`. `GET /views/graph?drafts=` (nodes with a category colour slot, mention edges; `drafts=true` needs a writer and adds the changed flag), `GET /views/skill/{name}` (record, versions, history, mentions in and out) and `GET /views/graph-style` (colour slots as Material 3 role names, mention arrows, fcose options). The pages and the views share one builder each, and the pages are unchanged.
+
 ## v0.5.0 - 2026-12-19
 
 - Skills imported from one GitHub repository link to each other: a mention in the upstream text (`/name`, a `name` skill, `prefix:name`, a link to `name/SKILL.md`, `[[skill:name]]`) becomes a link in the graph and the mention lists whatever order the skills were imported in; the text is not changed.

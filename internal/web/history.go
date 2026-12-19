@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -85,9 +86,28 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 		size = min(n, historyPage)
 	}
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
-	evs, err := h.o.Service.History(ctx, p, skills.HistoryFilter{Skill: skill, Before: max(before, 0), Limit: size + 1})
+	out, older, err := h.events(ctx, p, c, skill, size, before)
 	if err != nil {
 		return err
+	}
+	data := base(p, c, "History", "history")
+	data["Events"], data["Skill"] = out, skill
+	if older {
+		data["Older"] = histLink(skill, size, out[len(out)-1].Seq)
+	}
+	if before > 0 {
+		data["Newest"] = histLink(skill, size, 0)
+	}
+	h.render(w, r, http.StatusOK, "history.html", data)
+	return nil
+}
+
+// events reads one page of size events below seq before (0: the newest), and
+// whether older ones exist. One more event than the page is read to know that.
+func (h *handler) events(ctx context.Context, p skills.Principal, c caps, skill string, size int, before int64) ([]event, bool, error) {
+	evs, err := h.o.Service.History(ctx, p, skills.HistoryFilter{Skill: skill, Before: max(before, 0), Limit: size + 1})
+	if err != nil {
+		return nil, false, err
 	}
 	older := len(evs) > size
 	if older {
@@ -96,7 +116,7 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 	live := map[string]bool{}
 	list, err := h.visible(ctx, p, c, "")
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	for _, s := range list {
 		live[s.Name] = true
@@ -112,16 +132,7 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 		}
 		out = append(out, event{Event: e, What: what, By: byOf(e), Detail: detailOf(e), Live: live[e.Skill]})
 	}
-	data := base(p, c, "History", "history")
-	data["Events"], data["Skill"] = out, skill
-	if older {
-		data["Older"] = histLink(skill, size, evs[len(evs)-1].Seq)
-	}
-	if before > 0 {
-		data["Newest"] = histLink(skill, size, 0)
-	}
-	h.render(w, r, http.StatusOK, "history.html", data)
-	return nil
+	return out, older, nil
 }
 
 func histLink(skill string, size int, before int64) string {
