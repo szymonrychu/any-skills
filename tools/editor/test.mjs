@@ -349,11 +349,13 @@ async function runDensity(browser) {
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             row: Math.max(h(document.querySelector("main tr")), h(document.querySelector(".skills li"))),
             font: fonts.length ? Math.min(...fonts) : 99,
+            tableX: (() => { const t = document.querySelector("main table"); return t && t.scrollWidth > t.clientWidth ? getComputedStyle(t).overflowX : "auto"; })(),
           };
         });
         const at = `${name} at ${width}`;
         if (m.overflow > 0) bad.push(`${at}: overflows by ${m.overflow}px`);
         if (m.row > 72) bad.push(`${at}: first row is ${m.row}px`);
+        if (name === "deleted" && width === 360 && m.tableX !== "auto") bad.push(`${at}: wide table is ${m.tableX}, not scrollable`);
         if (width === 360 && m.font < 16) bad.push(`${at}: input font ${m.font}px`);
       }
       await ctx.close();

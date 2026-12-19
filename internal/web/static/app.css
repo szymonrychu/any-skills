@@ -555,7 +555,7 @@ main > form > p > label:has(textarea) { flex: 1 1 100%; }
 fieldset { border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--app-space-2) var(--app-space-4); }
 
 /* tables and panels */
-table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 th, td { text-align: left; padding: var(--app-space-2) var(--app-space-3); border-bottom: 1px solid var(--line); vertical-align: top; }
 th[align=right], td[align=right] { text-align: right; }
 th[align=center], td[align=center] { text-align: center; }
