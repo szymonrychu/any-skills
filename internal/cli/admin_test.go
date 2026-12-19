@@ -104,7 +104,7 @@ func TestAdminReindexPrintsRelinkedAndEdited(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if out := s.mustRun("admin", "reindex"); out != "relinked 1\nedited caller\n" {
+	if out := s.mustRun("admin", "reindex"); out != "relinked 1\nedited caller\ncopied caller-local\n" {
 		t.Fatalf("reindex %q", out)
 	}
 }
