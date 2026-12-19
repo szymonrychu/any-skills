@@ -9,6 +9,10 @@
 - Breaking: `overwrite` is removed from the import API, the MCP `repo_import` tool, the CLI and the web form. A sync always replaces local edits.
 - New `any-skills admin reindex`: re-links imported skills, lists imports edited before this change and keeps each as `<name>-local`.
 
+## v0.4.1 - 2026-12-19
+
+- Web UI: wide tables scroll inside their own box again instead of being clipped (a later `overflow: hidden` overrode the scroll rule); the browser density step now checks that a wide table is scrollable at 360px.
+
 ## v0.4.0 - 2026-12-19
 
 - API: `GET /api/v1/tenants` lists the tenants the caller's groups grant and `tenancy.default_tenant` when granted (`{"tenants":[...],"default":""}`). It works without the `X-Any-Skills-Tenant` header, which the other routes need when several tenants are granted. `auth.Verifier.Authenticate` is now `Identify` (verify and map the token) plus `Select`.
