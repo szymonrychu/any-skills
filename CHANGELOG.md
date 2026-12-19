@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.7.0 - 2026-12-19
+
+### Added
+
+- Diagrams on the skill page and the version page: a mermaid code fence in a card is drawn as an SVG diagram in the browser, from the mermaid file served by any-skills itself (no CDN, under the same Content-Security-Policy). The fence text stays in the stored markdown.
+
 ## v0.6.0 - 2026-12-19
 
 - Views listener for the agents UI: a second HTTP listener (`views.listen`, default `127.0.0.1:8081`; the chart exposes it as port `views`, `service.viewsPort` 8081, and the Ingress still targets only `http`) behind the same authentication, tenant selection (`X-Any-Skills-Tenant`), agent mapping and error writer as `/api/v1`. `GET /views/graph?drafts=` (nodes with a category colour slot, mention edges; `drafts=true` needs a writer and adds the changed flag), `GET /views/skill/{name}` (record, versions, history, mentions in and out) and `GET /views/graph-style` (colour slots as Material 3 role names, mention arrows, fcose options). The pages and the views share one builder each, and the pages are unchanged.
