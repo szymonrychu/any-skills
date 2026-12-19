@@ -486,8 +486,9 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 		found[f.Path] = f
 	}
 	admin := e.access(p.TenantID).Allows(p, skills.RoleAdmin)
-	out = skills.RepoImport{SHA: sha, Results: make([]skills.RepoResult, 0, len(in.Skills))}
-	for _, pick := range in.Skills {
+	out = skills.RepoImport{SHA: sha, Results: make([]skills.RepoResult, len(in.Skills))}
+	for _, i := range pickOrder(in.Skills, found, repo) {
+		pick := in.Skills[i]
 		res := skills.RepoResult{Path: pick.Path, Problems: []string{}}
 		f, ok := found[pick.Path]
 		switch {
@@ -517,7 +518,7 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 				res = skills.RepoResult{Path: pick.Path, Result: "refused", Reason: reason, Problems: []string{}}
 			}
 		}
-		out.Results = append(out.Results, res)
+		out.Results[i] = res
 	}
 	if slices.ContainsFunc(out.Results, func(r skills.RepoResult) bool { return r.Result != "refused" }) {
 		err = e.st.Tx(parent, func(tx *store.Tx) error { return e.relinkRepo(parent, tx, p.TenantID, repo) })
@@ -542,6 +543,60 @@ func (e *Engine) relinkRepo(ctx context.Context, tx *store.Tx, t skills.TenantID
 		}
 	}
 	return nil
+}
+
+// pickOrder is the order to import picks in: a pick whose text names another
+// pick of the batch with [[skill:NAME]] comes after it, so the name exists by
+// then. Otherwise the given order stands, also for the members of a cycle.
+func pickOrder(picks []skills.RepoPick, found map[string]ghskills.Found, repo string) []int {
+	names := make([]string, len(picks))
+	for i, pick := range picks {
+		if f, ok := found[pick.Path]; ok {
+			names[i] = cmpFirst(pick.Name, analyse(f, repo).name)
+		}
+	}
+	needs := make([][]string, len(picks))
+	for i, pick := range picks {
+		if f, ok := found[pick.Path]; ok {
+			refs, _ := skillmd.FindUserRefs(string(f.Markdown))
+			for _, r := range refs {
+				if r.Name != names[i] {
+					needs[i] = append(needs[i], r.Name)
+				}
+			}
+		}
+	}
+	order := make([]int, 0, len(picks))
+	placed := make([]bool, len(picks))
+	ready := func(i int) bool {
+		for _, n := range needs[i] {
+			if j := slices.Index(names, n); j >= 0 && !placed[j] {
+				return false
+			}
+		}
+		return true
+	}
+	for len(order) < len(picks) {
+		first, next := -1, -1
+		for i := range picks {
+			if placed[i] {
+				continue
+			}
+			if first < 0 {
+				first = i
+			}
+			if ready(i) {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			next = first
+		}
+		placed[next] = true
+		order = append(order, next)
+	}
+	return order
 }
 
 // importOne imports one picked skill in the transaction of the caller; an error

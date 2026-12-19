@@ -998,3 +998,33 @@ func TestImportedSkillsLinkEachOther(t *testing.T) {
 		}
 	})
 }
+
+func TestForwardSkillRefInOneImport(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		sha := strings.Repeat("d", 40)
+		f, _ := fakeRepo(t, map[string][]entry{sha: {
+			{Path: "s/first/SKILL.md", Content: skillMD("first", "First", "# First\n\nUse [[skill:second]].\n")},
+			{Path: "s/second/SKILL.md", Content: skillMD("second", "Second", "# Second\n")},
+			{Path: "s/x/SKILL.md", Content: skillMD("x", "X", "# X\n\n[[skill:y]]\n")},
+			{Path: "s/y/SKILL.md", Content: skillMD("y", "Y", "# Y\n\n[[skill:x]]\n")},
+		}})
+		useGitHub(e, f)
+		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "fwd", SHA: sha, Category: "all", Skills: picks("s/first", "s/second", "s/x", "s/y")}))
+		if len(r.Results) != 4 || r.Results[0].Path != "s/first" || r.Results[1].Path != "s/second" {
+			t.Fatalf("results = %+v", r.Results)
+		}
+		for _, p := range []string{"s/first", "s/second"} {
+			if x := resultOf(t, r, p); x.Result != "imported" {
+				t.Errorf("%s: %+v", p, x)
+			}
+		}
+		if d := must(e.GetDraft(ctx, w, "first")); len(d.Mentions) != 1 || d.Mentions[0] != "second" {
+			t.Errorf("mentions = %v", d.Mentions)
+		}
+		if x := resultOf(t, r, "s/x"); x.Result != "refused" {
+			t.Errorf("cycle: %+v", x)
+		}
+	})
+}
