@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.0 - 2026-12-19
+
 ### Added
 
 - E-paper display mode for the web UI: `?theme=epaper` (kept in the browser under `any.theme.v1`, `?theme=standard` clears it) or a device that asks for more contrast gives black on white, a fixed six-colour palette, 2px borders, no shadows, transitions or opacity states, and the graph uses the same palette with black edges. It replaces the old high-contrast colours.
