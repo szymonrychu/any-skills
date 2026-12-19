@@ -85,7 +85,7 @@ type ProtectedResource struct {
 
 // Scopes is the space-separated scope set clients are told to request: the
 // scopes of the OIDC client the UI and MCP connectors log in with.
-const Scopes = "openid profile offline_access"
+const Scopes = "openid profile"
 
 // NewProtectedResource describes the resource at publicURL (a trailing slash
 // is dropped) whose tokens issuer signs, presented in the Authorization header.

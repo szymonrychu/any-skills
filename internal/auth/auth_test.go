@@ -99,6 +99,7 @@ func TestRejectsExpiredWrongAudienceWrongIssuer(t *testing.T) {
 		{"alg none", "Bearer " + unsigned(t, "none", nil, full), "unsupported algorithm"},
 		{"alg HS256", "Bearer " + unsigned(t, "HS256", []byte("k1"), full), "unsupported algorithm"},
 		{"no sub", "Bearer " + iss.Token(t, map[string]any{"sub": nil}), "missing subject"},
+		{"ID token typ", "Bearer " + iss.Token(t, map[string]any{"typ": "ID"}), "not an access token"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := authenticate(v, tc.header, "")

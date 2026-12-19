@@ -134,7 +134,7 @@ func TestUnauthenticated401CarriesWWWAuthenticate(t *testing.T) {
 	ui := web.New(web.Options{Service: &fakeService{}, Auth: deny, Resource: api.NewProtectedResource("https://skills.example/", "https://idp.example")})
 	rec := httptest.NewRecorder()
 	ui.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	want := `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource", scope="openid profile offline_access"`
+	want := `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource", scope="openid profile"`
 	if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != want {
 		t.Errorf("%d %q", rec.Code, rec.Header().Get("WWW-Authenticate"))
 	}
