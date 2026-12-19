@@ -75,7 +75,7 @@ func TestHomeShowsTheCallerAndItsRoles(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
-	wantAll(t, body, "<b>me</b>", "reader, writer", `href="/static/app.css"`)
+	wantAll(t, body, "<b>me</b>", "reader, writer", `href="/static/app.css?v=`)
 	_, body = get(t, start(t, &fakeService{}, local())+"/")
 	wantAll(t, body, "with no role")
 }

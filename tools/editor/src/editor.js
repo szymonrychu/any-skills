@@ -216,17 +216,22 @@ function toolbar(view) {
 }
 
 const v = (n, fb) => "var(" + n + ", " + fb + ")";
+const radius = v("--md-sys-shape-corner-small", "0.5rem");
+const bodyMedium = v("--md-sys-typescale-body-medium-font-size", "0.875rem");
+const bodySmall = v("--md-sys-typescale-body-small-font-size", "0.75rem");
+const space1 = v("--app-space-1", "0.25rem");
+const space3 = v("--app-space-3", "0.5rem");
 const theme = EditorView.theme({
-  "&": { color: v("--ink", "CanvasText"), backgroundColor: v("--surface", "Canvas"), border: "1px solid " + v("--line-2", "GrayText"), borderRadius: "6px", minHeight: "10em" },
+  "&": { color: v("--ink", "CanvasText"), backgroundColor: v("--surface", "Canvas"), border: "1px solid " + v("--line-2", "GrayText"), borderRadius: radius, minHeight: "10em" },
   "&.cm-focused": { outline: "2px solid " + v("--accent", "Highlight"), outlineOffset: "1px" },
-  ".cm-scroller": { fontFamily: "Inter, system-ui, sans-serif", fontSize: "13px", lineHeight: "1.5", maxHeight: "70vh", overflow: "auto" },
-  ".cm-content": { padding: "8px", caretColor: v("--ink", "CanvasText"), whiteSpace: "pre-wrap", minHeight: "8em" },
+  ".cm-scroller": { fontFamily: v("--app-font-sans", "system-ui, sans-serif"), fontSize: bodyMedium, lineHeight: "1.5", maxHeight: "70vh", overflow: "auto" },
+  ".cm-content": { padding: space3, caretColor: v("--ink", "CanvasText"), whiteSpace: "pre-wrap", minHeight: "8em" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: v("--ink", "CanvasText") },
   ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { background: v("--accent-soft", "Highlight") },
-  ".cm-panels": { backgroundColor: v("--sunk", "Canvas"), color: v("--ink", "CanvasText"), borderRadius: "6px 6px 0 0" },
+  ".cm-panels": { backgroundColor: v("--sunk", "Canvas"), color: v("--ink", "CanvasText"), borderRadius: radius + " " + radius + " 0 0" },
   ".cm-panels-top": { borderBottom: "1px solid " + v("--line", "GrayText") },
-  ".cm-toolbar": { display: "flex", flexWrap: "wrap", gap: "4px", padding: "4px" },
-  ".cm-tool": { font: "inherit", fontSize: "12px", color: v("--ink", "ButtonText"), background: v("--surface", "ButtonFace"), border: "1px solid " + v("--line-2", "GrayText"), borderRadius: "6px", padding: "2px 8px", cursor: "pointer" },
+  ".cm-toolbar": { display: "flex", flexWrap: "wrap", gap: space1, padding: space1 },
+  ".cm-tool": { font: "inherit", fontSize: bodySmall, color: v("--ink", "ButtonText"), background: v("--surface", "ButtonFace"), border: "1px solid " + v("--line-2", "GrayText"), borderRadius: radius, padding: space1 + " " + space3, cursor: "pointer" },
   ".cm-tool:hover": { background: v("--accent-soft", "Highlight") },
   ".cm-tool:focus-visible": { outline: "2px solid " + v("--accent", "Highlight") },
   ".cm-tool[data-tool=b]": { fontWeight: "700" },
@@ -235,8 +240,8 @@ const theme = EditorView.theme({
   ".cm-h1": { fontSize: "1.5em" }, ".cm-h2": { fontSize: "1.3em" }, ".cm-h3": { fontSize: "1.15em" },
   ".cm-strong": { fontWeight: "700" }, ".cm-em": { fontStyle: "italic" }, ".cm-strike": { textDecoration: "line-through" },
   ".cm-link": { color: v("--accent", "LinkText") },
-  ".cm-icode": { fontFamily: v("--mono", "monospace"), fontSize: "12px", background: v("--sunk", "Canvas"), borderRadius: "3px" },
-  ".cm-codeblock": { fontFamily: v("--mono", "monospace"), fontSize: "12px", background: v("--sunk", "Canvas") },
+  ".cm-icode": { fontFamily: v("--mono", "monospace"), fontSize: bodySmall, background: v("--sunk", "Canvas"), borderRadius: v("--md-sys-shape-corner-extra-small", "0.25rem") },
+  ".cm-codeblock": { fontFamily: v("--mono", "monospace"), fontSize: bodySmall, background: v("--sunk", "Canvas") },
   ".cm-fence": { color: v("--muted", "GrayText") },
   ".cm-listmark, .cm-quotemark": { color: v("--accent", "LinkText"), fontWeight: "700" },
   ".cm-quote": { borderLeft: "3px solid " + v("--line-2", "GrayText"), paddingLeft: "6px !important" },

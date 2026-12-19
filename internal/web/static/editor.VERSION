@@ -13,5 +13,5 @@ CodeMirror 6 editor bundle, built by tools/editor/build.mjs with esbuild from th
 crelt 1.0.7 (MIT)
 style-mod 4.1.5 (MIT)
 w3c-keyname 2.2.8 (MIT)
-sha256 08f170905602af51a8eef55bdcd6fd41bcfe6aea79e52172a586f5d1545b1c4c
+sha256 15baf464c1a6e3ed42e4dd61ca26d0ed6db5bcc52ee48706e6fbbebc22cb9657
 license: editor.LICENSE

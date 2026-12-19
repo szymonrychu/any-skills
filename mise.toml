@@ -58,8 +58,11 @@ SERVER_BIN="$bin" FAKE_BIN="$fake" node test.mjs
 """
 
 [tasks.lint]
-description = "Run golangci-lint"
-run = "golangci-lint run ./..."
+description = "Run golangci-lint and the design-rules check"
+run = """
+golangci-lint run ./...
+scripts/check-design.sh
+"""
 
 [tasks.fmt]
 description = "Format Go sources"

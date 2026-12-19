@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Web UI: restyled to the material-you-compact standard of any-agents. Compact space, shape and type tokens, Material 3 colour roles (light, dark, high contrast) from the default seed `#1F6F78`, and Google Sans Flex and Google Sans Code as self-hosted fonts replace Inter and JetBrains Mono. Below 600px the sidebar stacks, tables scroll in their own box, the skill page side panel no longer forces a width and inputs are at least 16px, so a 360px phone shows no horizontal overflow and iOS does not zoom. The editor theme reads its font size, radius and padding from the same tokens. Static files are linked with a content hash (`?v=`), so a changed file is never served stale from the one hour cache. `mise run test:browser` checks no overflow, first row height of 72px or less and input size at 360, 768 and 1280 pixels, and `mise run lint` runs `scripts/check-design.sh` (no hex colour outside `:root`, no px font size in `app.css`).
 - `internal/oidcsession`: `Session.IDToken()` gives the ID token of the login (after a refresh, the new one) for server-side use; only a Session from `Current` has it, and it never shows in fmt, slog or JSON output.
 
 ## v0.2.0 - 2026-12-16

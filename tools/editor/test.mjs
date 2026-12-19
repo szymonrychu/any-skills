@@ -309,6 +309,59 @@ async function runSession(browser) {
   await ctx.close();
 }
 
+async function runDensity(browser) {
+  const L = (s) => `${which}: ${s}`;
+  await api("POST", "/skills", { name: "density-gone", description: "Deleted", category: "tools", markdown: "# density-gone\n\nx.\n" });
+  await api("DELETE", `/skills/density-gone?rev=${(await draft("density-gone")).rev}`);
+  await publish("foo-bar");
+  const pages = [
+    ["home", base + "/"],
+    ["skill", base + "/skills/foo-bar"],
+    ["graph", base + "/graph"],
+    ["history", base + "/history"],
+    ["import", fakeBase + "/import"],
+    ["deleted", base + "/deleted"],
+    ["versions", base + "/skills/foo-bar/versions"],
+  ];
+  const sizes = [[360, 800], [768, 1024], [1280, 800]];
+  await step(L("density: no overflow, rows of 72px or less and inputs of 16px or more on the main pages"), async () => {
+    const bad = [];
+    for (const [width, height] of sizes) {
+      const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: "light" });
+      const page = await ctx.newPage();
+      for (const [name, url] of pages) {
+        if (name === "import") {
+          await page.goto(fakeBase + "/import");
+          await page.fill("input[name=repo]", "example-org/skills");
+          await page.fill("input[name=version]", "v1");
+          await Promise.all([page.waitForURL(/\/import\/scan$/), page.click("#form-scan button[type=submit]")]);
+          await page.locator("#form-import").waitFor();
+        } else {
+          await page.goto(url);
+          if (name === "graph") await page.locator("#gstat").filter({ hasText: /skills/ }).waitFor({ timeout: 10000 });
+        }
+        const m = await page.evaluate(() => {
+          const h = (el) => (el ? el.getBoundingClientRect().height : 0);
+          const fonts = [...document.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]), select, textarea")]
+            .filter((el) => el.offsetParent !== null)
+            .map((el) => parseFloat(getComputedStyle(el).fontSize));
+          return {
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            row: Math.max(h(document.querySelector("main tr")), h(document.querySelector(".skills li"))),
+            font: fonts.length ? Math.min(...fonts) : 99,
+          };
+        });
+        const at = `${name} at ${width}`;
+        if (m.overflow > 0) bad.push(`${at}: overflows by ${m.overflow}px`);
+        if (m.row > 72) bad.push(`${at}: first row is ${m.row}px`);
+        if (width === 360 && m.font < 16) bad.push(`${at}: input font ${m.font}px`);
+      }
+      await ctx.close();
+    }
+    assert.ok(bad.length === 0, bad.join("; "));
+  });
+}
+
 async function run() {
   const browser = await engine.launch();
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 1000 }, colorScheme: "light" });
@@ -533,12 +586,22 @@ async function run() {
   await step(L("light and dark colours come from the page's CSS variables"), async () => {
     await openEditor(page, "notes", notes.id);
     const bg = () => page.evaluate(() => getComputedStyle(document.querySelector(".ed-host").shadowRoot.querySelector(".cm-editor")).backgroundColor);
+    const surface = () => page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--surface)";
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    });
     const light = await bg();
+    const lightSurface = await surface();
     await page.emulateMedia({ colorScheme: "dark" });
     const dark = await bg();
+    const darkSurface = await surface();
     await page.emulateMedia({ colorScheme: "light" });
-    assert.equal(light, "rgb(255, 255, 255)");
-    assert.equal(dark, "rgb(23, 26, 32)");
+    assert.equal(light, lightSurface);
+    assert.equal(dark, darkSurface);
+    assert.notEqual(light, dark);
   });
 
   await step(L("zero CSP violations and console errors on the skill page"), () => clean(page, errors, "skill page"));
@@ -685,6 +748,7 @@ async function run() {
   await off.close();
   await runImport(browser);
   await runSession(browser);
+  await runDensity(browser);
   await browser.close();
 }
 

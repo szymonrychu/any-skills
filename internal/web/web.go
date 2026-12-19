@@ -9,10 +9,13 @@ package web
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -92,7 +95,12 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
+	static, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic(err)
+	}
 	funcs := template.FuncMap{
+		"asset":   assetURLs(static),
 		"fileURL": fileURL,
 		"ts":      func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
 		"ctx":     func(root map[string]any, c cardView) cardCtxView { return cardCtxView{Root: root, Card: c} },
@@ -101,10 +109,6 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 		},
 	}
 	h := &handler{o: o, tmpl: template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))}
-	static, err := fs.Sub(staticFS, "static")
-	if err != nil {
-		panic(err)
-	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cached(http.FileServerFS(static))))
 	var posts []string
@@ -123,6 +127,32 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 		root = o.OIDC.m.Middleware(mux) // one session resolution per request
 	}
 	return secure(root), posts
+}
+
+func assetURLs(static fs.FS) func(string) (string, error) {
+	sums := map[string]string{}
+	err := fs.WalkDir(static, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(static, p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		sums[p] = hex.EncodeToString(sum[:5])
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	return func(name string) (string, error) {
+		v, ok := sums[name]
+		if !ok {
+			return "", fmt.Errorf("no static file %q", name)
+		}
+		return "/static/" + name + "?v=" + v, nil
+	}
 }
 
 func cached(next http.Handler) http.Handler {
