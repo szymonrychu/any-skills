@@ -7,8 +7,8 @@ Import skills from a GitHub repository at a pinned version as drafts
 Import the picked skills of a public GitHub repository. Run 'skill scan' first and
 pass its sha with --sha, so exactly the scanned commit is imported. Each --path is
 the path of one skill in the repository ("." for a skill at the root). A skill that
-was changed here since the last import is refused unless --overwrite is given for
-all picks. --publish publishes after the normal publish check.
+was changed here since the last import is replaced by the upstream one.
+--publish publishes after the normal publish check.
 
 ```
 any-skills skill import <repo> [flags]
@@ -19,7 +19,6 @@ any-skills skill import <repo> [flags]
 ```
       --category string    category for new skills that have none of their own
   -h, --help               help for import
-      --overwrite          replace skills that were changed here since the last import
       --path stringArray   path of a skill in the repository; repeat for several
       --publish            publish the imported skills
       --sha string         commit sha from 'skill scan' (required)

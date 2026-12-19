@@ -166,6 +166,7 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 		data["Doc"] = doc
 	}
 	data["Skill"] = skillView{sum, c.Write}
+	data["Edit"] = c.Write && sum.Source == nil
 	if sum.Source != nil {
 		data["Src"] = newSourceView(*sum.Source)
 	}

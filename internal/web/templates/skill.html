@@ -7,24 +7,24 @@
 {{template "source" .}}
 <div class="skill-page">
 <section class="cards-col" aria-label="Cards">
-{{if .Write}}<form method="post" action="/cards/0/move" id="form-move" hidden>
+{{if .Edit}}<form method="post" action="/cards/0/move" id="form-move" hidden>
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev"><input type="hidden" name="after"><input type="hidden" name="after_rev"><input type="hidden" name="parent"><input type="hidden" name="first_under">
 </form>{{end}}
 <div id="outline" class="outline">
 {{range .Cards}}{{template "card" (ctx $ .)}}{{end}}
 </div>
-{{if and .Write (not .Cards)}}<form method="post" action="/skills/{{.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="parent" value="0"><label>Top card title <input type="text" name="title" required maxlength="200"></label> <button type="submit" class="primary">Add top card</button></form>{{end}}
-{{if .Write}}<p class="muted ol-keys">Keys on a focused card: up and down arrows move between cards, Enter edits, Ctrl with the arrows moves the card. Drag a card onto the upper or lower half of another to place it before or after, or onto its right third to make it the last child.</p>{{end}}
+{{if and .Edit (not .Cards)}}<form method="post" action="/skills/{{.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="parent" value="0"><label>Top card title <input type="text" name="title" required maxlength="200"></label> <button type="submit" class="primary">Add top card</button></form>{{end}}
+{{if .Edit}}<p class="muted ol-keys">Keys on a focused card: up and down arrows move between cards, Enter edits, Ctrl with the arrows moves the card. Drag a card onto the upper or lower half of another to place it before or after, or onto its right third to make it the last child.</p>{{end}}
 </section>
 {{template "panel" .}}
 </div>
-{{if .Write}}<script src="{{asset "outline.js"}}" defer></script>{{end}}
+{{if .Edit}}<script src="{{asset "outline.js"}}" defer></script>{{end}}
 {{template "foot" .}}
-{{define "card"}}{{$c := .Card}}{{$r := .Root}}<article class="ol-card lvl-{{$c.Depth}}{{if $c.Open}} active{{end}}" id="card-{{$c.ID}}" data-id="{{$c.ID}}" data-parent="{{$c.Parent}}" data-position="{{$c.Position}}" data-children-count="{{$c.Kids}}" data-rev="{{$c.Rev}}" data-depth="{{$c.Depth}}"{{if and $r.Write (not $c.Top) (not $c.Editing)}} draggable="true"{{end}}{{if $r.Write}} tabindex="0"{{end}}{{if $c.Open}} aria-current="true"{{end}}>
+{{define "card"}}{{$c := .Card}}{{$r := .Root}}<article class="ol-card lvl-{{$c.Depth}}{{if $c.Open}} active{{end}}" id="card-{{$c.ID}}" data-id="{{$c.ID}}" data-parent="{{$c.Parent}}" data-position="{{$c.Position}}" data-children-count="{{$c.Kids}}" data-rev="{{$c.Rev}}" data-depth="{{$c.Depth}}"{{if and $r.Edit (not $c.Top) (not $c.Editing)}} draggable="true"{{end}}{{if $r.Edit}} tabindex="0"{{end}}{{if $c.Open}} aria-current="true"{{end}}>
 <h2 class="ct">{{$c.Title}}</h2>
 {{if $c.Editing}}{{template "cardedit" .}}{{else}}
 <div class="ol-body">{{$c.BodyHTML}}</div>
-{{if $r.Write}}{{template "cardops" .}}{{end}}
+{{if $r.Edit}}{{template "cardops" .}}{{end}}
 {{end}}
 </article>
 {{end}}

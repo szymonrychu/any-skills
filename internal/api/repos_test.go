@@ -11,7 +11,7 @@ import (
 )
 
 const scanBody = `{"repo":"o/r","version":"v1","folder":"skills"}`
-const importBody = `{"repo":"o/r","version":"v1","sha":"0123456789012345678901234567890123456789","skills":[{"path":"a","name":"b","category":"c","overwrite":true}],"category":"all","publish":true}`
+const importBody = `{"repo":"o/r","version":"v1","sha":"0123456789012345678901234567890123456789","skills":[{"path":"a","name":"b","category":"c"}],"category":"all","publish":true}`
 
 func TestRepoRoutesPassTheBodyAndAnswerTheShape(t *testing.T) {
 	var scanIn skills.RepoScanInput
@@ -44,7 +44,7 @@ func TestRepoRoutesPassTheBodyAndAnswerTheShape(t *testing.T) {
 		t.Errorf("lists must be [] not null: %s", body)
 	}
 	code, body = request(t, "POST", ts.URL+"/api/v1/repos/import", "application/json", importBody, nil)
-	want := skills.RepoPick{Path: "a", Name: "b", Category: "c", Overwrite: true}
+	want := skills.RepoPick{Path: "a", Name: "b", Category: "c"}
 	if code != 200 || len(impIn.Skills) != 1 || impIn.Skills[0] != want || impIn.Category != "all" || !impIn.Publish || impIn.SHA == "" {
 		t.Fatalf("import = %d %s, in %+v", code, body, impIn)
 	}

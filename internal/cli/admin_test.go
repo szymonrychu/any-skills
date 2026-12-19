@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/szymonrychu/any-skills/internal/cli"
+	"github.com/szymonrychu/any-skills/internal/config"
+	"github.com/szymonrychu/any-skills/internal/engine"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 func TestAdminRoundTripOfTheEmptySchema(t *testing.T) {
@@ -54,5 +57,54 @@ func TestAdminImportRejectsGarbage(t *testing.T) {
 	}
 	if _, err := s.run("admin", "import", bad); !errors.Is(err, skills.ErrInvalid) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestAdminReindexPrintsRelinkedAndEdited(t *testing.T) {
+	dir := t.TempDir()
+	db := "file:" + filepath.Join(dir, "x.db")
+	s := newSession(t, "database: {url: '"+db+"'}\n")
+	path := filepath.Join(t.TempDir(), "cfg.yaml")
+	if err := os.WriteFile(path, []byte(s.yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := config.Load(config.Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(t.Context(), cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := e.LocalPrincipal()
+	if _, err := e.CreateCategory(t.Context(), p, "all"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.CreateSkill(t.Context(), p, skills.SkillInput{Name: "caller", Description: "Caller", Category: "all", Markdown: "# Caller\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.Context(), config.Database{Driver: "sqlite", URL: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.Tx(t.Context(), func(tx *store.Tx) error {
+		sk, err := tx.SkillByName(t.Context(), p.TenantID, "caller")
+		if err != nil {
+			return err
+		}
+		sk.Source = &store.SkillSource{Repo: "owner/repo", Path: "skills/caller", Version: "main", SHA: "abc", Digest: "stale"}
+		return tx.UpdateSkillRow(t.Context(), p.TenantID, sk)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if out := s.mustRun("admin", "reindex"); out != "relinked 1\nedited caller\ncopied caller-local\n" {
+		t.Fatalf("reindex %q", out)
 	}
 }

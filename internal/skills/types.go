@@ -418,10 +418,9 @@ type RepoImportInput struct {
 
 // RepoPick is one skill to import.
 type RepoPick struct {
-	Path      string `json:"path"`
-	Name      string `json:"name"`
-	Category  string `json:"category"`
-	Overwrite bool   `json:"overwrite"`
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
 }
 
 // RepoImport is the outcome of an import.

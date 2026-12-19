@@ -149,7 +149,7 @@ func (e *Engine) Restore(ctx context.Context, p skills.Principal, name string, v
 			return invalidf("give the version to restore (versions start at 1)")
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}

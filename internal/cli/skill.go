@@ -800,8 +800,8 @@ func newSkillImportCmd() *cobra.Command {
 		Long: `Import the picked skills of a public GitHub repository. Run 'skill scan' first and
 pass its sha with --sha, so exactly the scanned commit is imported. Each --path is
 the path of one skill in the repository ("." for a skill at the root). A skill that
-was changed here since the last import is refused unless --overwrite is given for
-all picks. --publish publishes after the normal publish check.`,
+was changed here since the last import is replaced by the upstream one.
+--publish publishes after the normal publish check.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			version, _ := cmd.Flags().GetString("version")
@@ -809,13 +809,12 @@ all picks. --publish publishes after the normal publish check.`,
 			paths, _ := cmd.Flags().GetStringArray("path")
 			category, _ := cmd.Flags().GetString("category")
 			publish, _ := cmd.Flags().GetBool("publish")
-			overwrite, _ := cmd.Flags().GetBool("overwrite")
 			if version == "" || sha == "" || len(paths) == 0 {
 				return usagef("--version, --sha and at least one --path are required")
 			}
 			picks := make([]skills.RepoPick, len(paths))
 			for i, pth := range paths {
-				picks[i] = skills.RepoPick{Path: pth, Overwrite: overwrite}
+				picks[i] = skills.RepoPick{Path: pth}
 			}
 			return run(cmd, func(ctx context.Context, svc skills.Service, p skills.Principal) error {
 				res, err := svc.RepoImport(ctx, p, skills.RepoImportInput{Repo: args[0], Version: version, SHA: sha, Skills: picks, Category: category, Publish: publish})
@@ -845,6 +844,5 @@ all picks. --publish publishes after the normal publish check.`,
 	cmd.Flags().StringArray("path", nil, "path of a skill in the repository; repeat for several")
 	cmd.Flags().String("category", "", "category for new skills that have none of their own")
 	cmd.Flags().Bool("publish", false, "publish the imported skills")
-	cmd.Flags().Bool("overwrite", false, "replace skills that were changed here since the last import")
 	return cmd
 }

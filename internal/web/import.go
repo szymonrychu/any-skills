@@ -56,7 +56,6 @@ type scanRow struct {
 	skills.RepoSkill
 	Pick, Checked bool // a checkbox, ticked
 	NeedsName     bool // taken: a free name is asked for
-	CanOverwrite  bool // edited: the overwrite box
 	LocalHref     string
 	Head, Rest    string // the description cut at 300 characters, and the rest
 }
@@ -82,7 +81,7 @@ func viewOf(s skills.RepoScan) scanView {
 		case "new", "update":
 			row.Pick, row.Checked = true, true
 		case "edited":
-			row.Pick, row.CanOverwrite = true, true
+			row.Pick = true
 		case "taken":
 			row.Pick, row.NeedsName = true, true
 		}
@@ -192,10 +191,9 @@ func (h *handler) importRun(p skills.Principal, w http.ResponseWriter, r *http.R
 		Category: strings.TrimSpace(r.PostFormValue("category")), Publish: r.PostFormValue("publish") != ""}
 	for _, path := range r.PostForm["pick"] {
 		in.Skills = append(in.Skills, skills.RepoPick{
-			Path:      path,
-			Name:      strings.TrimSpace(r.PostFormValue("name:" + path)),
-			Category:  strings.TrimSpace(r.PostFormValue("category:" + path)),
-			Overwrite: r.PostFormValue("overwrite:"+path) != "",
+			Path:     path,
+			Name:     strings.TrimSpace(r.PostFormValue("name:" + path)),
+			Category: strings.TrimSpace(r.PostFormValue("category:" + path)),
 		})
 	}
 	res, err := h.o.Service.RepoImport(r.Context(), p, in)

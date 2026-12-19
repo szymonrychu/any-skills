@@ -130,6 +130,18 @@ func (tx *Tx) SkillBySource(ctx context.Context, t skills.TenantID, repo, path s
 	return s, notFound(err, skills.NotFound("skill from %s %s", repo, path))
 }
 
+// SkillsBySourceRepo returns the live skills imported from repo, by name.
+func (tx *Tx) SkillsBySourceRepo(ctx context.Context, t skills.TenantID, repo string) ([]Skill, error) {
+	return collect(ctx, tx, scanSkill, skillSelect+` AND s.deleted_at IS NULL AND s.source_repo = ? ORDER BY s.name`, t, repo)
+}
+
+// ImportedRepos returns the repositories that live skills were imported from.
+func (tx *Tx) ImportedRepos(ctx context.Context, t skills.TenantID) ([]string, error) {
+	return collect(ctx, tx, func(r scanner) (repo string, err error) {
+		return repo, r.Scan(&repo)
+	}, `SELECT DISTINCT source_repo FROM skills WHERE tenant_id = ? AND deleted_at IS NULL AND source_repo IS NOT NULL ORDER BY source_repo`, t)
+}
+
 // ListSkills returns the live skills by category, then name.
 func (tx *Tx) ListSkills(ctx context.Context, t skills.TenantID, f SkillFilter) ([]Skill, error) {
 	q, args := skillSelect+` AND s.deleted_at IS NULL`, []any{t}

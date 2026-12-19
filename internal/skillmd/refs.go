@@ -3,6 +3,9 @@ package skillmd
 import (
 	"bytes"
 	"fmt"
+	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -171,4 +174,56 @@ func ReplaceRefs(src string, f func(Ref) string) (string, error) {
 	}
 	b.WriteString(src[last:])
 	return b.String(), nil
+}
+
+const nameWord = `[a-z0-9]+(?:-[a-z0-9]+)*`
+
+var (
+	importSpan   = regexp.MustCompile("`([^`\\n]+)`")
+	importPrefix = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(` + nameWord + `):(` + nameWord + `)`)
+	importLink   = regexp.MustCompile(`\]\(\s*<?([^)\s>]*)`)
+)
+
+// FindImportRefs returns the names of the skills that upstream text mentions in
+// the styles repositories use: `/name` and `name` in backticks, plugin:name and
+// a link to name/SKILL.md. Names come in order of appearance, without repeats,
+// and nothing is checked against any skill.
+func FindImportRefs(src string) []string {
+	type hit struct {
+		pos  int
+		name string
+	}
+	var hits []hit
+	for _, m := range importSpan.FindAllStringSubmatchIndex(src, -1) {
+		body := src[m[2]:m[3]]
+		if rest, ok := strings.CutPrefix(body, "/"); ok {
+			body, _, _ = strings.Cut(rest, " ")
+		}
+		if skills.ValidSkillName(body) {
+			hits = append(hits, hit{m[0], body})
+		}
+	}
+	for _, m := range importPrefix.FindAllStringSubmatchIndex(src, -1) {
+		if strings.HasSuffix(src[:m[2]], "[[") {
+			continue
+		}
+		if name := src[m[4]:m[5]]; skills.ValidSkillName(name) {
+			hits = append(hits, hit{m[0], name})
+		}
+	}
+	for _, m := range importLink.FindAllStringSubmatchIndex(src, -1) {
+		target, _, _ := strings.Cut(src[m[2]:m[3]], "#")
+		parts := strings.Split(target, "/")
+		if n := len(parts); n >= 2 && parts[n-1] == "SKILL.md" && skills.ValidSkillName(parts[n-2]) {
+			hits = append(hits, hit{m[0], parts[n-2]})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].pos < hits[j].pos })
+	var out []string
+	for _, h := range hits {
+		if !slices.Contains(out, h.name) {
+			out = append(out, h.name)
+		}
+	}
+	return out
 }

@@ -244,3 +244,29 @@ func TestUnclosedOpenerThenValidRef(t *testing.T) {
 		t.Errorf("refs = %+v", refs)
 	}
 }
+
+func TestFindImportRefs(t *testing.T) {
+	cases := []struct {
+		name, text string
+		want       []string
+	}{
+		{"slash command", "run `/grilling` first", []string{"grilling"}},
+		{"slash command with arguments", "run `/grill-me <topic>`", []string{"grill-me"}},
+		{"plain span", "use the `codebase-design` skill", []string{"codebase-design"}},
+		{"plugin prefix", "use superpowers:executing-plans, then stop", []string{"executing-plans"}},
+		{"relative link", "see [x](../other/SKILL.md) and [y](third/SKILL.md)", []string{"other", "third"}},
+		{"order and no repeats", "`/b` then [x](../a/SKILL.md) then `b` and p:a", []string{"b", "a"}},
+		{"url", "see https://example.com/x", nil},
+		{"colon and space", "Note: text", nil},
+		{"span with spaces", "`not a name` and `Upper`", nil},
+		{"native reference", "see [[skill:a]]", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := FindImportRefs(c.text)
+			if strings.Join(got, ",") != strings.Join(c.want, ",") {
+				t.Fatalf("FindImportRefs(%q) = %q, want %q", c.text, got, c.want)
+			}
+		})
+	}
+}

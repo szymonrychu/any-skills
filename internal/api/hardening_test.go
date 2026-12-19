@@ -206,6 +206,7 @@ func TestRefusalsKeepTheirTextKindAndStatus(t *testing.T) {
 		{skills.ErrForbidden, 403, "only an admin can bring back a deleted skill"},
 		{skills.ErrExists, 409, `release cannot be brought back: a skill named "release" exists; give another name`},
 		{skills.ErrConflict, 409, "tdd cannot be brought back: its source owner/repo skills/tdd now belongs to the skill tdd-2"},
+		{skills.ErrConflict, 409, "a is imported from owner/repo at main; it changes only by importing again"},
 		{skills.ErrNotFound, 404, "no such thing here"},
 		{skills.ErrInvalid, 400, "only markdown files (.md or .markdown) can be imported, not skill.zip"},
 	} {

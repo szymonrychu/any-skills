@@ -257,7 +257,7 @@ func (e *Engine) UpdateSkill(ctx context.Context, p skills.Principal, name strin
 			return err
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}
@@ -338,6 +338,23 @@ func (e *Engine) lockedSkill(ctx context.Context, tx *store.Tx, t skills.TenantI
 	return locked, err
 }
 
+// editableSkill is lockedSkill for a change of the draft: a skill that was
+// imported changes only by importing again.
+func (e *Engine) editableSkill(ctx context.Context, tx *store.Tx, t skills.TenantID, name string) (store.Skill, error) {
+	s, err := e.lockedSkill(ctx, tx, t, name)
+	if err != nil {
+		return s, err
+	}
+	return s, readOnlyImport(s)
+}
+
+func readOnlyImport(s store.Skill) error {
+	if s.Source == nil {
+		return nil
+	}
+	return skills.Refused(skills.ErrConflict, fmt.Sprintf("%s is imported from %s at %s; it changes only by importing again", s.Name, s.Source.Repo, s.Source.Version))
+}
+
 // DeleteSkill implements skills.Service: a soft delete that keeps the draft. It
 // is refused while a live skill mentions this one in a draft card or in its
 // published version; a mention of the skill by itself does not count.
@@ -350,6 +367,11 @@ func (e *Engine) DeleteSkill(ctx context.Context, p skills.Principal, name strin
 		s, err := skillNamed(ctx, tx, t, name, false)
 		if err != nil {
 			return err
+		}
+		if !e.access(t).Allows(p, skills.RoleAdmin) {
+			if err := readOnlyImport(s); err != nil {
+				return err
+			}
 		}
 		// Taking the lock that no mention can be written under, before looking for
 		// mentions, is what makes a delete and a new mention exclude each other.
@@ -575,6 +597,10 @@ func (e *Engine) fillDraft(ctx context.Context, tx *store.Tx, t skills.TenantID,
 	if err != nil {
 		return err
 	}
+	links, err := e.importLinks(ctx, tx, t, *s)
+	if err != nil {
+		return err
+	}
 	writes := make([]store.CardWrite, len(cards))
 	ids := make([][]skills.SkillID, len(cards))
 	for i, c := range cards {
@@ -586,12 +612,9 @@ func (e *Engine) fillDraft(ctx context.Context, tx *store.Tx, t skills.TenantID,
 		}
 		writes[i] = store.CardWrite{Card: w, Under: c.parent}
 		for _, m := range mentions[3*i : 3*i+3] {
-			for _, id := range m {
-				if !slices.Contains(ids[i], id) {
-					ids[i] = append(ids[i], id)
-				}
-			}
+			ids[i] = union(ids[i], m...)
 		}
+		ids[i] = union(ids[i], links.in(strings.Join(texts[3*i:3*i+3], "\n"))...)
 	}
 	cardIDs, err := tx.ReplaceCards(ctx, t, s.ID, writes)
 	if err != nil {

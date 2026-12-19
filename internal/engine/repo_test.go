@@ -21,6 +21,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/ghskills/ghskillstest"
 	"github.com/szymonrychu/any-skills/internal/skillmd"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 const repo = "owner/repo"
@@ -146,7 +147,7 @@ func TestScanChangesNothing(t *testing.T) {
 		f, _ := fakeRepo(t)
 		useGitHub(e, f)
 		importV1(t, e, "skills/eng/alpha", "skills/eng/beta", "skills/eng/gamma", "skills/eng/gone")
-		ok(t, fill(e, writer(), "gamma", "# Gamma\n\nEdited here.\n"))
+		ok(t, e.EditImportedForTest(t.Context(), writer(), "gamma", "# Gamma\n\nEdited here.\n"))
 		mk(t, e, "tk", "eng", "# Tk\n")
 		before := dump(t, e)
 		if before != dump(t, e) || len(before) < 1000 {
@@ -268,10 +269,9 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 		ctx, w := t.Context(), writer()
 		importV1(t, e, "skills/eng/beta")
 		publish(t, e, w, "beta", 1)
-		d := must(e.GetDraft(ctx, w, "beta"))
 		name, trig, cat := "beta-local", "when beta is needed", "elsewhere"
 		must(e.CreateCategory(ctx, w, cat))
-		d = must(e.UpdateSkill(ctx, w, "beta", skills.SkillPatch{Rev: d.Rev, Name: &name, Trigger: &trig, Category: &cat}))
+		renameInStore(t, e, "beta", name, trig, cat)
 		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/beta"); st.Status != "update" || st.Skill != "beta-local" {
 			t.Fatalf("after a rename: %+v", st)
 		}
@@ -279,7 +279,7 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 		if x := resultOf(t, r, "skills/eng/beta"); x.Result != "updated" || x.Skill != "beta-local" {
 			t.Fatalf("result = %+v", x)
 		}
-		d = must(e.GetDraft(ctx, w, "beta-local"))
+		d := must(e.GetDraft(ctx, w, "beta-local"))
 		if d.Name != "beta-local" || d.Trigger != trig || d.Category != cat || d.Description != "Beta v2" {
 			t.Errorf("draft = %+v", d.SkillSummary)
 		}
@@ -300,7 +300,36 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 	})
 }
 
-func TestEditedIsRefused(t *testing.T) {
+// renameInStore renames a skill, and sets its trigger and category when given,
+// as a change made before imported skills were read-only.
+func renameInStore(t *testing.T, e *engine.Engine, from, to, trigger, category string) {
+	t.Helper()
+	ctx := t.Context()
+	ok(t, e.Store().Tx(ctx, func(tx *store.Tx) error {
+		s, err := tx.SkillByName(ctx, tenantA, from)
+		if err != nil {
+			return err
+		}
+		h, err := skillmd.ReadHeader(s.Header)
+		if err != nil {
+			return err
+		}
+		s.Name, s.Header = to, h.WithName(to)
+		if trigger != "" {
+			s.Trigger = trigger
+		}
+		if category != "" {
+			c, err := tx.CategoryByName(ctx, tenantA, category)
+			if err != nil {
+				return err
+			}
+			s.CategoryID, s.Category = c.ID, c.Name
+		}
+		return tx.UpdateSkillRow(ctx, tenantA, s)
+	}))
+}
+
+func TestSyncReplacesAnEditedImport(t *testing.T) {
 	defer guard(t)
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		f, _ := fakeRepo(t)
@@ -308,34 +337,16 @@ func TestEditedIsRefused(t *testing.T) {
 		ctx, w := t.Context(), writer()
 		importV1(t, e, "skills/eng/gamma")
 		orig := string(must(e.DraftFile(ctx, w, "gamma", "SKILL.md")).Content)
-		import2 := func(overwrite bool) skills.RepoResult {
-			p := picks("skills/eng/gamma")
-			p[0].Overwrite = overwrite
-			r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: p}))
-			return resultOf(t, r, "skills/eng/gamma")
-		}
 		// Renaming alone is no edit.
-		d := must(e.GetDraft(ctx, w, "gamma"))
-		nn := "gamma-2"
-		must(e.UpdateSkill(ctx, w, "gamma", skills.SkillPatch{Rev: d.Rev, Name: &nn}))
+		renameInStore(t, e, "gamma", "gamma-2", "", "")
 		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/gamma"); st.Status != "update" {
 			t.Errorf("renamed: %+v", st)
 		}
-		// An edit is one; undoing it is none.
 		orig = strings.Replace(orig, "name: gamma", "name: gamma-2", 1)
-		ok(t, fill(e, w, "gamma-2", strings.Replace(orig, "One.", "Edited.", 1)))
-		x := import2(false)
-		const text = "gamma-2 was changed here since version v1 was imported; pass overwrite to replace it"
-		if x.Result != "refused" || x.Reason != text {
+		ok(t, e.EditImportedForTest(ctx, w, "gamma-2", strings.Replace(orig, "One.", "Edited.", 1)))
+		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: picks("skills/eng/gamma")}))
+		if x := resultOf(t, r, "skills/eng/gamma"); x.Result != "updated" {
 			t.Fatalf("result = %+v", x)
-		}
-		ok(t, fill(e, w, "gamma-2", orig))
-		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/gamma"); st.Status != "update" {
-			t.Errorf("edit undone: %+v", st)
-		}
-		ok(t, fill(e, w, "gamma-2", strings.Replace(orig, "One.", "Edited again.", 1)))
-		if x := import2(true); x.Result != "updated" {
-			t.Fatalf("overwrite: %+v", x)
 		}
 		if got := string(must(e.DraftFile(ctx, w, "gamma-2", "SKILL.md")).Content); !strings.Contains(got, "Two.") || strings.Contains(got, "Edited") {
 			t.Errorf("text = %q", got)
@@ -538,19 +549,10 @@ func TestSourceIsShown(t *testing.T) {
 			t.Errorf("events = %+v", evs)
 		}
 		// Local edit and publish: modified.
-		putFile(t, e, w, "beta", "extra.txt", []byte("mine"))
+		ok(t, e.EditImportedForTest(ctx, w, "beta", string(must(e.DraftFile(ctx, w, "beta", "SKILL.md")).Content)+"\nMine.\n"))
 		publish(t, e, w, "beta", 2)
 		if doc = must(e.GetSkill(ctx, reader(), "beta", 0)); doc.Source == nil || !doc.Source.Modified {
 			t.Errorf("source after an edit = %+v", doc.Source)
-		}
-		// Restoring version 1 brings its source back.
-		must(e.RepoImport(ctx, ag, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: []skills.RepoPick{{Path: "skills/eng/beta", Overwrite: true}}}))
-		if d := must(e.GetDraft(ctx, w, "beta")); d.Source == nil || d.Source.SHA != shaV2 {
-			t.Fatalf("source = %+v", d.Source)
-		}
-		d := must(e.Restore(ctx, w, "beta", 1, rev(t, e, "beta")))
-		if d.Source == nil || d.Source.SHA != shaV1 || d.Source.Version != "v1" {
-			t.Errorf("restored source = %+v", d.Source)
 		}
 	})
 }
@@ -959,4 +961,72 @@ func TestAgentImportShaMustBeWhatTheVersionNamesNow(t *testing.T) {
 	if _, err := e.RepoImport(t.Context(), writer(), skills.RepoImportInput{Repo: repo, Version: "v1", SHA: shaV2, Skills: picks("skills/eng/beta")}); err != nil {
 		t.Errorf("person: %v", err)
 	}
+}
+
+var shaLinks = strings.Repeat("c", 40)
+
+func TestImportedSkillsLinkEachOther(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		callerText := string(skillMD("caller", "Caller", "# Caller\n\nRun `/target`, then the `helper` skill and up:third.\n"))
+		f, _ := fakeRepo(t, map[string][]entry{shaLinks: {
+			e1("skills/a/caller/SKILL.md", callerText),
+			{Path: "skills/b/target/SKILL.md", Content: skillMD("target", "Target", "# Target\n")},
+			{Path: "skills/b/helper/SKILL.md", Content: skillMD("helper", "Helper", "# Helper\n")},
+			{Path: "skills/c/third/SKILL.md", Content: skillMD("third", "Third", "# Third\n")},
+			{Path: "skills/c/self/SKILL.md", Content: skillMD("self", "Self", "# Self\n\nSee `/self`.\n")},
+		}})
+		useGitHub(e, f)
+		ps := picks("skills/a/caller", "skills/b/target", "skills/b/helper", "skills/c/third", "skills/c/self")
+		ps[2].Name = "helper-x"
+		must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "links", SHA: shaLinks, Category: "all", Skills: ps, Publish: true}))
+		mk(t, e, "native", "all", "# Native\n\nRun `/target`.\n")
+		for _, drafts := range []bool{true, false} {
+			var edges []string
+			for _, ed := range must(e.Graph(ctx, w, drafts)).Edges {
+				edges = append(edges, ed.From+">"+ed.To)
+			}
+			slices.Sort(edges)
+			if want := []string{"caller>helper-x", "caller>target", "caller>third"}; !slices.Equal(edges, want) {
+				t.Errorf("drafts=%v edges = %v, want %v", drafts, edges, want)
+			}
+		}
+		if d := must(e.GetDraft(ctx, w, "target")); len(d.MentionedBy) != 2 || d.MentionedBy[0].Skill != "caller" || d.MentionedBy[1].Skill != "caller" {
+			t.Errorf("mentioned by = %+v", d.MentionedBy)
+		}
+		if got := string(must(e.DraftFile(ctx, w, "caller", "SKILL.md")).Content); !strings.HasSuffix(got, callerText[strings.Index(callerText, "# Caller"):]) {
+			t.Errorf("text changed: %q", got)
+		}
+	})
+}
+
+func TestForwardSkillRefInOneImport(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		sha := strings.Repeat("d", 40)
+		f, _ := fakeRepo(t, map[string][]entry{sha: {
+			{Path: "s/first/SKILL.md", Content: skillMD("first", "First", "# First\n\nUse [[skill:second]].\n")},
+			{Path: "s/second/SKILL.md", Content: skillMD("second", "Second", "# Second\n")},
+			{Path: "s/x/SKILL.md", Content: skillMD("x", "X", "# X\n\n[[skill:y]]\n")},
+			{Path: "s/y/SKILL.md", Content: skillMD("y", "Y", "# Y\n\n[[skill:x]]\n")},
+		}})
+		useGitHub(e, f)
+		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "fwd", SHA: sha, Category: "all", Skills: picks("s/first", "s/second", "s/x", "s/y")}))
+		if len(r.Results) != 4 || r.Results[0].Path != "s/first" || r.Results[1].Path != "s/second" {
+			t.Fatalf("results = %+v", r.Results)
+		}
+		for _, p := range []string{"s/first", "s/second"} {
+			if x := resultOf(t, r, p); x.Result != "imported" {
+				t.Errorf("%s: %+v", p, x)
+			}
+		}
+		if d := must(e.GetDraft(ctx, w, "first")); len(d.Mentions) != 1 || d.Mentions[0] != "second" {
+			t.Errorf("mentions = %v", d.Mentions)
+		}
+		if x := resultOf(t, r, "s/x"); x.Result != "refused" {
+			t.Errorf("cycle: %+v", x)
+		}
+	})
 }

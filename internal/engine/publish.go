@@ -139,7 +139,11 @@ func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal
 	if err != nil {
 		return skills.Version{}, err
 	}
-	if err := tx.SetPublishedMentions(ctx, t, s.ID, live); err != nil {
+	links, err := e.importLinks(ctx, tx, t, *s)
+	if err != nil {
+		return skills.Version{}, err
+	}
+	if err := tx.SetPublishedMentions(ctx, t, s.ID, union(live, links.in(body)...)); err != nil {
 		return skills.Version{}, err
 	}
 	s.PublishedVersion, s.Changed = v.Version, false
@@ -236,7 +240,7 @@ func (e *Engine) putNew(ctx context.Context, tx *store.Tx, p skills.Principal, i
 
 func (e *Engine) putExisting(ctx context.Context, tx *store.Tx, p skills.Principal, in skills.PutInput) (store.Skill, error) {
 	t := p.TenantID
-	s, err := e.lockedSkill(ctx, tx, t, in.Name)
+	s, err := e.editableSkill(ctx, tx, t, in.Name)
 	if err != nil {
 		return store.Skill{}, err
 	}
