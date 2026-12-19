@@ -552,3 +552,28 @@ func TestBigSkillRendersLinearly(t *testing.T) {
 		t.Errorf("3000 cards took %v, 300 took %v: ratio %.0f", large, small, ratio)
 	}
 }
+
+func TestImportedSkillPageIsReadOnly(t *testing.T) {
+	s, _, _ := importSite(t)
+	s.scanned()
+	s.publishReal("w", "review")
+	s.mk("w", "plain", "misc", "# P\n\n## Steps\n\nDo.\n")
+	s.publishReal("w", "plain")
+	u := s.as("w")
+	controls := []string{`id="form-move"`, `outline.js`, `id="form-settings"`, `id="form-delete-skill"`, `id="form-upload"`, `id="form-import"`, `id="link-edit-`, `class="ol-ops"`}
+
+	_, body := u.get("/skills/review")
+	m := fullMain(body)
+	wantAll(t, m, `<span class="badge">read-only</span>`, "example-org/skills", "<code>v1</code>", "<code>aaaaaaa</code>", `/skills/review/changes`)
+	lacks(t, m, controls...)
+	_, body = u.get("/skills/review/versions")
+	wantAll(t, fullMain(body), "review")
+	lacks(t, fullMain(body), "Restore")
+	_, body = u.get("/skills/review/versions/1")
+	lacks(t, fullMain(body), "Restore")
+
+	_, body = u.get("/skills/plain")
+	wantAll(t, fullMain(body), controls...)
+	_, body = u.get("/skills/plain/versions")
+	wantAll(t, fullMain(body), "Restore")
+}

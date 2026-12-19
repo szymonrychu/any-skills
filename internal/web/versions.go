@@ -15,13 +15,14 @@ func registerVersions(page pageRegistrar) {
 	page("POST /skills/{name}/restore", (*handler).restore)
 }
 
-// draftRevOf is the revision of the draft for a writer, 0 for a reader.
-func (h *handler) draftRevOf(r *http.Request, p skills.Principal, c caps, name string) (int, error) {
+// draftRevOf is the revision of the draft for a writer, 0 for a reader, and
+// whether the writer may change the skill: not when it was imported.
+func (h *handler) draftRevOf(r *http.Request, p skills.Principal, c caps, name string) (int, bool, error) {
 	if !c.Write {
-		return 0, nil
+		return 0, false, nil
 	}
 	d, err := h.o.Service.GetDraft(r.Context(), p, name)
-	return d.DraftRev, err
+	return d.DraftRev, d.Source == nil, err
 }
 
 func (h *handler) versionList(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
@@ -34,12 +35,12 @@ func (h *handler) versionList(p skills.Principal, w http.ResponseWriter, r *http
 	if err != nil {
 		return err
 	}
-	rev, err := h.draftRevOf(r, p, c, name)
+	rev, edit, err := h.draftRevOf(r, p, c, name)
 	if err != nil {
 		return err
 	}
 	data := base(p, c, "Versions of "+name, "")
-	data["Name"], data["Versions"], data["DraftRev"], data["SkillHref"] = name, vs, rev, skillURL(name)
+	data["Name"], data["Versions"], data["DraftRev"], data["SkillHref"], data["Edit"] = name, vs, rev, skillURL(name), edit
 	h.render(w, r, http.StatusOK, "versions.html", data)
 	return nil
 }
@@ -58,12 +59,12 @@ func (h *handler) versionPage(p skills.Principal, w http.ResponseWriter, r *http
 	if err != nil {
 		return err
 	}
-	rev, err := h.draftRevOf(r, p, c, name)
+	rev, edit, err := h.draftRevOf(r, p, c, name)
 	if err != nil {
 		return err
 	}
 	data := base(p, c, name+" version "+strconv.Itoa(n), "")
-	data["Name"], data["N"], data["Doc"], data["DraftRev"], data["SkillHref"] = name, n, doc, rev, skillURL(name)
+	data["Name"], data["N"], data["Doc"], data["DraftRev"], data["SkillHref"], data["Edit"] = name, n, doc, rev, skillURL(name), edit
 	data["Cards"] = h.publishedCards(doc, pageOpts{})
 	h.render(w, r, http.StatusOK, "version.html", data)
 	return nil

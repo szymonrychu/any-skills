@@ -5,6 +5,6 @@
 <tr><th>Version</th><th>By</th><th>When</th><th>Note</th><th></th></tr>
 {{range .Versions}}<tr><td><a href="{{$.SkillHref}}/versions/{{.Version}}">{{.Version}}</a>{{if .Override}} <span class="badge unpub">over the check</span>{{end}}</td><td>{{.By}}</td><td>{{ts .At}}</td><td>{{.Note}}</td><td>
 <a href="{{$.SkillHref}}/SKILL.md?version={{.Version}}">Download</a>
-{{if $.Write}}<form method="post" action="{{$.SkillHref}}/restore" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="version" value="{{.Version}}"><button type="submit">Restore</button></form>{{end}}</td></tr>{{end}}
+{{if $.Edit}}<form method="post" action="{{$.SkillHref}}/restore" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="version" value="{{.Version}}"><button type="submit">Restore</button></form>{{end}}</td></tr>{{end}}
 </table>{{else}}<p class="muted">Nothing has been published yet.</p>{{end}}
 {{template "foot" .}}

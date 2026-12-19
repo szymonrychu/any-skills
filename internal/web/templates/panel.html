@@ -1,5 +1,6 @@
 {{define "panel"}}<aside class="side-panel" aria-label="Skill panel">
 {{if .Write}}{{$d := .Draft}}
+{{if .Edit}}
 <section class="panel">
 <h2>Settings</h2>
 <form method="post" action="/skills/{{.Skill.Name}}/settings" id="form-settings" class="stack">
@@ -11,6 +12,7 @@
 <button type="submit">Save settings</button>
 </form>
 </section>
+{{end}}
 <section class="panel">
 <h2>Publish</h2>
 <p>{{if .Skill.Version}}Published version {{.Skill.Version}}{{if .Skill.Changed}}, the draft has changes{{end}}.{{else}}Not published yet.{{end}}</p>
@@ -27,10 +29,11 @@
 {{if $d.Files}}<table>
 <tr><th>Path</th><th>Size</th><th></th></tr>
 {{range $d.Files}}<tr><td><a href="{{fileURL $.Skill.Name .Path}}">{{.Path}}</a>{{if .Executable}} <span class="badge manual">executable</span>{{end}}</td><td>{{.Size}} bytes</td><td>
-<form method="post" action="{{$.SkillHref}}/files" enctype="multipart/form-data" class="inline replace"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><input type="file" name="file" required aria-label="Replace {{.Path}}"><label><input type="checkbox" name="executable" value="1"{{if .Executable}} checked{{end}}> executable</label> <button type="submit">Replace</button></form>
+{{if $.Edit}}<form method="post" action="{{$.SkillHref}}/files" enctype="multipart/form-data" class="inline replace"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><input type="file" name="file" required aria-label="Replace {{.Path}}"><label><input type="checkbox" name="executable" value="1"{{if .Executable}} checked{{end}}> executable</label> <button type="submit">Replace</button></form>
 <form method="post" action="{{$.SkillHref}}/files" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}">{{if not .Executable}}<input type="hidden" name="executable" value="1"><button type="submit">Make executable</button>{{else}}<button type="submit">Make not executable</button>{{end}}</form>
-<form method="post" action="{{$.SkillHref}}/files/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="danger">Delete</button></form></td></tr>{{end}}
+<form method="post" action="{{$.SkillHref}}/files/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="draft_rev" value="{{$.DraftRev}}"><input type="hidden" name="path" value="{{.Path}}"><button type="submit" class="danger">Delete</button></form>{{end}}</td></tr>{{end}}
 </table>{{else}}<p class="muted">No supporting files.</p>{{end}}
+{{if .Edit}}
 <form method="post" action="{{.SkillHref}}/files" enctype="multipart/form-data" class="stack" id="form-upload">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="draft_rev" value="{{.DraftRev}}">
 <label>File <input type="file" name="file" required></label>
@@ -38,7 +41,9 @@
 <label><input type="checkbox" name="executable" value="1"> Executable</label>
 <button type="submit">Upload</button>
 </form>
+{{end}}
 </section>
+{{if .Edit}}
 <section class="panel">
 <h2>Replace the draft</h2>
 <form method="post" action="{{.SkillHref}}/import" enctype="multipart/form-data" class="stack" id="form-import">
@@ -47,15 +52,18 @@
 <button type="submit">Import into the draft</button>
 </form>
 </section>
+{{end}}
 <section class="panel">
 <h2>Download</h2>
 <p><a class="btn" href="{{.SkillHref}}/SKILL.md">SKILL.md (published)</a></p>
 </section>
+{{if or .Edit .Admin}}
 <section class="panel">
 <h2>Delete</h2>
 <details class="ol-del"><summary>Delete this skill</summary>
 <form method="post" action="{{.SkillHref}}/delete" id="form-delete-skill"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="rev" value="{{.Set.Rev}}"><button type="submit" class="danger">Delete {{.Skill.Name}}</button></form></details>
 </section>
+{{end}}
 {{else}}{{$doc := .Doc}}
 <section class="panel">
 <h2>Mentions</h2>
