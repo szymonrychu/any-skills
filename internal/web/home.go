@@ -126,6 +126,61 @@ type group struct {
 
 const latestPublishes = 10
 
+type homeParts struct {
+	Found     []row
+	Groups    []group
+	Latest    []skills.SkillSummary
+	Deleted   int
+	searchErr error
+}
+
+func (h *handler) homeOf(ctx context.Context, p skills.Principal, c caps, q, only string) (homeParts, error) {
+	var out homeParts
+	if q != "" {
+		found, err := h.o.Service.SearchSkills(ctx, p, q, 50)
+		out.searchErr = err
+		out.Found = rowsOf(found, c.Write)
+	} else {
+		list, err := h.visible(ctx, p, c, only)
+		if err != nil {
+			return out, err
+		}
+		cats, err := h.o.Service.Categories(ctx, p)
+		if err != nil {
+			return out, err
+		}
+		byCat := map[string][]skills.SkillSummary{}
+		for _, s := range list {
+			byCat[s.Category] = append(byCat[s.Category], s)
+		}
+		for _, ct := range cats {
+			if only != "" && ct.Name != only {
+				continue
+			}
+			if len(byCat[ct.Name]) == 0 && !c.Write {
+				continue
+			}
+			out.Groups = append(out.Groups, group{ct, rowsOf(byCat[ct.Name], c.Write)})
+		}
+		if only == "" {
+			published := slices.DeleteFunc(slices.Clone(list), func(s skills.SkillSummary) bool { return s.Version == 0 })
+			sort.SliceStable(published, func(i, j int) bool { return published[i].PublishedAt.After(published[j].PublishedAt) })
+			if len(published) > latestPublishes {
+				published = published[:latestPublishes]
+			}
+			out.Latest = published
+		}
+	}
+	if c.Admin {
+		gone, err := h.o.Service.DeletedSkills(ctx, p)
+		if err != nil {
+			return out, err
+		}
+		out.Deleted = len(gone)
+	}
+	return out, nil
+}
+
 // registerHome mounts the home page: categories with their skills, search and
 // the latest publishes.
 func registerHome(page pageRegistrar) {
@@ -146,56 +201,28 @@ func (h *handler) home(w http.ResponseWriter, r *http.Request, p skills.Principa
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	only := r.URL.Query().Get("category")
 	data["Q"], data["Only"] = q, only
+	parts, err := h.homeOf(ctx, p, c, q, only)
+	if err != nil {
+		return err
+	}
 	if q != "" {
-		found, err := h.o.Service.SearchSkills(ctx, p, q, 50)
-		if err != nil {
-			if status, html, ok := h.shown(ctx, p, err, ""); ok {
+		if parts.searchErr != nil {
+			if status, html, ok := h.shown(ctx, p, parts.searchErr, ""); ok {
 				data["Flash"], code = html, status
 			} else {
-				return err
+				return parts.searchErr
 			}
 		}
-		data["Found"] = rowsOf(found, c.Write)
+		data["Found"] = parts.Found
 		data["Searched"] = true
 	} else {
-		list, err := h.visible(ctx, p, c, only)
-		if err != nil {
-			return err
-		}
-		cats, err := h.o.Service.Categories(ctx, p)
-		if err != nil {
-			return err
-		}
-		byCat := map[string][]skills.SkillSummary{}
-		for _, s := range list {
-			byCat[s.Category] = append(byCat[s.Category], s)
-		}
-		var groups []group
-		for _, ct := range cats {
-			if only != "" && ct.Name != only {
-				continue
-			}
-			if len(byCat[ct.Name]) == 0 && !c.Write {
-				continue
-			}
-			groups = append(groups, group{ct, rowsOf(byCat[ct.Name], c.Write)})
-		}
-		data["Groups"] = groups
+		data["Groups"] = parts.Groups
 		if only == "" {
-			published := slices.DeleteFunc(slices.Clone(list), func(s skills.SkillSummary) bool { return s.Version == 0 })
-			sort.SliceStable(published, func(i, j int) bool { return published[i].PublishedAt.After(published[j].PublishedAt) })
-			if len(published) > latestPublishes {
-				published = published[:latestPublishes]
-			}
-			data["Latest"] = published
+			data["Latest"] = parts.Latest
 		}
 	}
 	if c.Admin {
-		gone, err := h.o.Service.DeletedSkills(ctx, p)
-		if err != nil {
-			return err
-		}
-		data["Deleted"] = strconv.Itoa(len(gone))
+		data["Deleted"] = strconv.Itoa(parts.Deleted)
 	}
 	h.render(w, r, code, "home.html", data)
 	return nil

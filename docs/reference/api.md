@@ -44,5 +44,6 @@ A second listener, `views.listen` (default `127.0.0.1:8081`, chart port `views`)
 | Route | Purpose |
 |---|---|
 | `GET /views/graph?drafts=` | `{"nodes","edges"}` as `/graph/data`: each node has `id`, `label`, `category`, `description`, `links`, `published`, `changed` and a colour `slot` (`cat-0` to `cat-7`, then `cat-other`, most skills first); each edge `source` mentions `target`. `drafts=true` needs a writer (403 otherwise), lists every live skill and draft mentions, and sets `changed`. |
+| `GET /views/home?q=&category=` | the home page: `groups` (category and its `skills`, drafts included for writers), `found` (search hits for `q`), `latest` (the 10 latest publishes, none when `category` is set) and `deleted` (admin only) |
 | `GET /views/skill/{name}` | the skill's `name`, `category`, `description`, `trigger`, `version`, `changed` (writers), `mentions_out`, `mentions_in`, `versions` and `history` (newest 100 events), as the caller's role reads them |
 | `GET /views/graph-style` | `layout` (`name` and the fcose options, flat), `slots` (slot name to `{fill, border}`, Material 3 colour role names) and `selectors` (`{selector, style}` for nodes and the mention arrows) |

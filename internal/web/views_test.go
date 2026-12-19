@@ -143,3 +143,46 @@ func TestSkillView(t *testing.T) {
 	resp, body = s.as("r").getView("/views/skill/draft-only")
 	wantStatus(t, resp, body, 404)
 }
+
+func TestHomeView(t *testing.T) {
+	s := newSite(t)
+	s.seed()
+	type home struct {
+		Groups []struct {
+			Category struct{ Name string }
+			Skills   []struct{ Name string }
+		}
+		Latest  []struct{ Name string }
+		Found   []struct{ Name string }
+		Deleted *int
+	}
+	read := func(who, query string) home {
+		resp, body := s.as(who).getView("/views/home" + query)
+		wantStatus(t, resp, body, 200)
+		var h home
+		if err := json.Unmarshal([]byte(body), &h); err != nil {
+			t.Fatal(err, body)
+		}
+		return h
+	}
+	h := read("r", "")
+	if len(h.Groups) != 2 || h.Groups[0].Category.Name != "git" || len(h.Groups[0].Skills) != 3 || len(h.Latest) != 4 || h.Deleted != nil {
+		t.Errorf("reader home = %+v", h)
+	}
+	for _, g := range h.Groups {
+		for _, sk := range g.Skills {
+			if sk.Name == "draft-only" {
+				t.Errorf("reader sees the draft")
+			}
+		}
+	}
+	if h = read("w", ""); len(h.Groups[1].Skills) != 2 || len(h.Latest) != 4 {
+		t.Errorf("writer home = %+v", h)
+	}
+	if h = read("w", "?q=review"); len(h.Found) != 1 || h.Found[0].Name != "code-review" || len(h.Groups) != 0 {
+		t.Errorf("search = %+v", h)
+	}
+	if h = read("adm", ""); h.Deleted == nil || *h.Deleted != 0 {
+		t.Errorf("admin deleted = %v", h.Deleted)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -31,6 +32,7 @@ func NewViews(o Options, fail func(http.ResponseWriter, *http.Request, error)) h
 		})
 	}
 	view("GET /views/graph", (*handler).viewGraph)
+	view("GET /views/home", (*handler).viewHome)
 	view("GET /views/skill/{name}", (*handler).viewSkill)
 	view("GET /views/graph-style", (*handler).viewGraphStyle)
 	view("/", func(*handler, skills.Principal, http.ResponseWriter, *http.Request) error {
@@ -180,4 +182,54 @@ func (h *handler) viewGraphStyle(_ skills.Principal, w http.ResponseWriter, _ *h
 			{"edge.hl", map[string]any{"width": 2, "line-color": "primary", "target-arrow-color": "primary", "opacity": 1}},
 		},
 	})
+}
+
+type viewRow struct {
+	skills.SkillSummary
+	Line string `json:"line"`
+}
+
+func viewRows(rows []row) []viewRow {
+	out := make([]viewRow, len(rows))
+	for i, r := range rows {
+		out[i] = viewRow{r.SkillSummary, r.Line}
+	}
+	return out
+}
+
+func (h *handler) viewHome(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	c, err := h.capsOf(ctx, p)
+	if err != nil {
+		return err
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	only := r.URL.Query().Get("category")
+	parts, err := h.homeOf(ctx, p, c, q, only)
+	if err != nil {
+		return err
+	}
+	if parts.searchErr != nil {
+		return parts.searchErr
+	}
+	type viewGroup struct {
+		Category skills.Category `json:"category"`
+		Skills   []viewRow       `json:"skills"`
+	}
+	out := struct {
+		Groups  []viewGroup           `json:"groups"`
+		Found   []viewRow             `json:"found"`
+		Latest  []skills.SkillSummary `json:"latest"`
+		Deleted *int                  `json:"deleted,omitempty"`
+	}{Groups: []viewGroup{}, Found: viewRows(parts.Found), Latest: parts.Latest}
+	for _, g := range parts.Groups {
+		out.Groups = append(out.Groups, viewGroup{g.Category, viewRows(g.Skills)})
+	}
+	if out.Latest == nil {
+		out.Latest = []skills.SkillSummary{}
+	}
+	if c.Admin {
+		out.Deleted = &parts.Deleted
+	}
+	return writeJSON(w, out)
 }
