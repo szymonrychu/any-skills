@@ -56,8 +56,8 @@ func importSite(t *testing.T, opts ...engine.Option) (*site, *ghskillstest.Fake,
 	return s, f, refs
 }
 
-// scanned prepares every status: tdd and review and same imported at v1, review
-// edited here, a local skill with the name taken-name.
+// scanned prepares every status: tdd and review and same imported at v1,
+// a local skill with the name taken-name.
 func (s *site) scanned() {
 	s.t.Helper()
 	ctx := s.t.Context()
@@ -70,10 +70,6 @@ func (s *site) scanned() {
 		if r.Result != "imported" {
 			s.t.Fatalf("seed import: %+v", r)
 		}
-	}
-	d := s.draft("review")
-	if _, err := s.e.ImportOutline(ctx, w, "review", "SKILL.md", s.text("review")+"\nEdited here.\n", d.DraftRev); err != nil {
-		s.t.Fatal(err)
 	}
 	s.mk("w", "taken-name", "misc", "# T\n\nText.\n")
 }
@@ -111,17 +107,17 @@ func TestScanPage(t *testing.T) {
 		`name="sha" value="`+shaV2+`"`, `name="version" value="v2"`, "bbbbbbb",
 		// new and update are ticked
 		`name="pick" value="misc/notes" checked`, `name="pick" value="engineering/tdd" checked`,
-		// edited and taken are not
-		`name="pick" value="engineering/review"`, `name="overwrite:engineering/review"`,
+		// taken is not
+		`name="pick" value="engineering/review"`,
 		`name="pick" value="tools/taken"`, `name="name:tools/taken"`,
-		"new", "update", "edited", "taken", "unchanged", "blocked",
-		"changed upstream", "run.sh", "executable",
+		"new", "update", "taken", "unchanged", "blocked",
+		"run.sh", "executable",
 		// problems: the lenient header note, the blocked reason, escaped markup
 		"not strict YAML", "&lt;b&gt;bold&lt;/b&gt;",
 		`name="category"`, `name="publish"`, `action="/import"`, `name="csrf"`,
 		`href="/skills/review"`, `href="/skills/taken-name"`)
-	lacks(t, m, `name="pick" value="misc/same"`, `name="pick" value="tools/bad"`, `name="overwrite:engineering/tdd"`, `name="name:engineering/tdd"`, "<b>bold</b>")
-	lacks(t, m, `name="pick" value="engineering/review" checked`, `name="pick" value="tools/taken" checked`)
+	lacks(t, m, `name="pick" value="misc/same"`, `name="pick" value="tools/bad"`, `name="name:engineering/tdd"`, "<b>bold</b>")
+	lacks(t, m, `name="pick" value="tools/taken" checked`)
 	lacks(t, m, `id="group-engineering"`)
 	if i, j := strings.Index(m, `<h2>engineering`), strings.Index(m, `<h2>misc`); i < 0 || j < i {
 		t.Errorf("groups by category out of order")
@@ -208,13 +204,12 @@ func TestPerSkillFields(t *testing.T) {
 	s.scanned()
 	u := s.as("w")
 	resp, body := u.importForm(shaV2, url.Values{
-		"pick":                         {"tools/taken", "engineering/review", "engineering/tdd", "misc/notes"},
-		"name:tools/taken":             {"taken-too"},
-		"category:tools/taken":         {"extra"},
-		"overwrite:engineering/review": {"1"},
-		"category:misc/notes":          {"notes-cat"},
-		"category":                     {"fallback"},
-		"publish":                      {"1"},
+		"pick":                 {"tools/taken", "engineering/review", "engineering/tdd", "misc/notes"},
+		"name:tools/taken":     {"taken-too"},
+		"category:tools/taken": {"extra"},
+		"category:misc/notes":  {"notes-cat"},
+		"category":             {"fallback"},
+		"publish":              {"1"},
 	})
 	wantStatus(t, resp, body, 200)
 	m := fullMain(body)
@@ -317,6 +312,10 @@ func TestSourceOnSkillPage(t *testing.T) {
 	link := `href="https://github.com/` + repoName + `/tree/` + shaV1 + `/engineering/tdd"`
 	wantAll(t, fullMain(body), link, `rel="noopener noreferrer"`, "v1", "aaaaaaa", `href="/import?folder=engineering%2Ftdd&amp;repo=example-org%2Fskills"`)
 	lacks(t, fullMain(body), "changed here")
+	d := s.draft("review")
+	if _, err := s.e.ImportOutline(s.t.Context(), s.who("w"), "review", "SKILL.md", s.text("review")+"\nEdited here.\n", d.DraftRev); err != nil {
+		t.Fatal(err)
+	}
 	s.publishReal("w", "review") // the published text differs from the import: modified
 	_, body = u.get("/skills/review")
 	wantAll(t, fullMain(body), "changed here")

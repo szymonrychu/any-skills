@@ -27,8 +27,7 @@
 <td><span class="badge">{{.Status}}</span>{{if .LocalHref}}<br>here: <a href="{{.LocalHref}}">{{.Skill}}</a>{{end}}{{if .UpstreamChanged}}<br><span class="muted">also changed upstream</span>{{end}}</td>
 <td>{{if .Files}}<details><summary>SKILL.md and {{len .Files}} more file{{if ne (len .Files) 1}}s{{end}}</summary><ul>{{range .Files}}<li class="mono">{{.Path}} <span class="muted">{{.Size}} bytes{{if .Executable}}, executable{{end}}</span></li>{{end}}</ul></details>{{else}}SKILL.md only{{end}}</td>
 <td>{{if .Pick}}<input type="text" name="category:{{.Path}}" maxlength="64" placeholder="{{if or (eq .Status "new") (eq .Status "taken")}}{{.Category}}{{else}}keeps its category{{end}}" aria-label="Category of {{.Path}}">{{end}}
-{{if .NeedsName}}<br><input type="text" name="name:{{.Path}}" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="another name" aria-label="Another name for {{.Path}}">{{end}}
-{{if .CanOverwrite}}<br><label class="check"><input type="checkbox" name="overwrite:{{.Path}}" value="1"> overwrite the changes made here</label>{{end}}</td>
+{{if .NeedsName}}<br><input type="text" name="name:{{.Path}}" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="another name" aria-label="Another name for {{.Path}}">{{end}}</td>
 <td>{{if .Problems}}<ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}</td>
 </tr>{{end}}
 </table></section>{{end}}

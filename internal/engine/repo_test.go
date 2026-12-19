@@ -528,7 +528,7 @@ func TestSourceIsShown(t *testing.T) {
 			t.Errorf("source after an edit = %+v", doc.Source)
 		}
 		// Restoring version 1 brings its source back.
-		must(e.RepoImport(ctx, ag, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: []skills.RepoPick{{Path: "skills/eng/beta", Overwrite: true}}}))
+		must(e.RepoImport(ctx, ag, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: []skills.RepoPick{{Path: "skills/eng/beta"}}}))
 		if d := must(e.GetDraft(ctx, w, "beta")); d.Source == nil || d.Source.SHA != shaV2 {
 			t.Fatalf("source = %+v", d.Source)
 		}

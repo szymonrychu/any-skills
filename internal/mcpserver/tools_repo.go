@@ -42,10 +42,9 @@ type (
 		Problems []string        `json:"problems"`
 	}
 	repoPickIn struct {
-		Path      string `json:"path" jsonschema:"the skill's folder as repo_scan shows it, . for the root"`
-		Name      string `json:"name,omitempty" jsonschema:"another name, for a skill whose name is taken"`
-		Category  string `json:"category,omitempty"`
-		Overwrite bool   `json:"overwrite,omitempty" jsonschema:"replace a skill that was changed here since it was imported"`
+		Path     string `json:"path" jsonschema:"the skill's folder as repo_scan shows it, . for the root"`
+		Name     string `json:"name,omitempty" jsonschema:"another name, for a skill whose name is taken"`
+		Category string `json:"category,omitempty"`
 	}
 	repoImportIn struct {
 		Repo     string       `json:"repo"`
@@ -107,11 +106,11 @@ func registerRepo(s *mcp.Server, t tools) {
 			r, err := svc.RepoScan(ctx, p, skills.RepoScanInput{Repo: in.Repo, Version: in.Version, Folder: in.Folder})
 			return scanOf(r), err
 		})
-	add(s, t, &mcp.Tool{Name: "repo_import", Description: "Import the picked skills of a GitHub repository at the commit sha that repo_scan returned, as drafts with their files; with publish they are published after the publish check. Each skill is imported or refused on its own and the result says why. Importing again updates the skills and keeps the ones changed here unless overwrite is set for them." + agentsNote},
+	add(s, t, &mcp.Tool{Name: "repo_import", Description: "Import the picked skills of a GitHub repository at the commit sha that repo_scan returned, as drafts with their files; with publish they are published after the publish check. Each skill is imported or refused on its own and the result says why. Importing again replaces the text and files of the skills with the upstream ones." + agentsNote},
 		func(ctx context.Context, p skills.Principal, in repoImportIn) (repoImportOut, error) {
 			picks := make([]skills.RepoPick, len(in.Skills))
 			for i, k := range in.Skills {
-				picks[i] = skills.RepoPick{Path: k.Path, Name: k.Name, Category: k.Category, Overwrite: k.Overwrite}
+				picks[i] = skills.RepoPick{Path: k.Path, Name: k.Name, Category: k.Category}
 			}
 			r, err := svc.RepoImport(ctx, p, skills.RepoImportInput{Repo: in.Repo, Version: in.Version, SHA: in.SHA, Skills: picks, Category: in.Category, Publish: in.Publish})
 			out := repoImportOut{SHA: r.SHA, Results: make([]repoResultOut, 0, len(r.Results))}
