@@ -72,10 +72,6 @@ persistence:
 # Port the server listens on inside the pod.
 containerPort: 8080
 
-# Port the views listener (JSON views for the agents UI) listens on inside the
-# pod; rendered into config views.listen. The ingress never targets it.
-viewsContainerPort: 8081
-
 service:
   type: ClusterIP
   port: 8080

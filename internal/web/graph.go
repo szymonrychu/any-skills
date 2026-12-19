@@ -69,8 +69,6 @@ func (h *handler) graphData(p skills.Principal, w http.ResponseWriter, r *http.R
 	return writeJSON(w, out)
 }
 
-// buildGraph is the graph the page and the view share. drafts needs a writer
-// and adds the changed flag; a view gives each node a colour slot and no page URL.
 func (h *handler) buildGraph(ctx context.Context, p skills.Principal, drafts, view bool) (graphOut, error) {
 	g, err := h.o.Service.Graph(ctx, p, drafts)
 	if err != nil {

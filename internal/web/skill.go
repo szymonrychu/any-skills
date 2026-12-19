@@ -178,8 +178,6 @@ func (h *handler) skillPage(w http.ResponseWriter, r *http.Request, p skills.Pri
 	return nil
 }
 
-// loadSkill reads what the skill page shows: the draft for a writer, the
-// published text for a reader. Only the one the caller may read is filled.
 func (h *handler) loadSkill(ctx context.Context, p skills.Principal, c caps, name string) (skills.Draft, skills.SkillDoc, error) {
 	if c.Write {
 		d, err := h.o.Service.GetDraft(ctx, p, name)

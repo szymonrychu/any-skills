@@ -13,9 +13,6 @@ import (
 
 type viewFunc func(*handler, skills.Principal, http.ResponseWriter, *http.Request) error
 
-// NewViews builds the handler of the views listener: JSON data of the pages for
-// the agents UI. It authenticates with o.Auth like every page, before routing,
-// and reports every error through fail, which the API passes as its own error writer.
 func NewViews(o Options, fail func(http.ResponseWriter, *http.Request, error)) http.Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -46,8 +43,6 @@ var categoryRoles = []string{"primary", "secondary", "tertiary", "error", "prima
 
 const slotOther = "cat-other"
 
-// categorySlots gives each category a colour slot, the most skills first and
-// then by name; the categories past the last role share slotOther.
 func categorySlots(nodes []skills.GraphNode) map[string]string {
 	counts := map[string]int{}
 	for _, n := range nodes {
@@ -73,7 +68,6 @@ func categorySlots(nodes []skills.GraphNode) map[string]string {
 	return out
 }
 
-// viewGraph is /graph/data with a colour slot per node; drafts=true needs a writer.
 func (h *handler) viewGraph(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	drafts, _ := strconv.ParseBool(r.URL.Query().Get("drafts"))
 	out, err := h.buildGraph(r.Context(), p, drafts, true)
@@ -100,8 +94,6 @@ type viewEvent struct {
 	Detail string    `json:"detail"`
 }
 
-// viewSkill is the skill page as data: the record, the versions, the history
-// and the mentions in and out, as the caller's role reads them.
 func (h *handler) viewSkill(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
 	ctx, name := r.Context(), r.PathValue("name")
 	c, err := h.capsOf(ctx, p)
@@ -160,32 +152,32 @@ func (h *handler) viewSkill(p skills.Principal, w http.ResponseWriter, r *http.R
 	return writeJSON(w, out)
 }
 
-// viewGraphStyle is how the graph is drawn: the colour of each slot as a
-// Material 3 colour role name the client resolves against its theme, the
-// mention arrows and the fcose layout options.
 func (h *handler) viewGraphStyle(_ skills.Principal, w http.ResponseWriter, _ *http.Request) error {
 	type slot struct {
-		Name string `json:"name"`
-		Role string `json:"role"`
+		Fill   string `json:"fill"`
+		Border string `json:"border"`
 	}
-	slots := []slot{}
+	slots := map[string]slot{slotOther: {"outline", "surface"}}
 	for i, role := range categoryRoles {
-		slots = append(slots, slot{"cat-" + strconv.Itoa(i), role})
+		slots["cat-"+strconv.Itoa(i)] = slot{role, "surface"}
 	}
-	slots = append(slots, slot{slotOther, "outline"})
+	type rule struct {
+		Selector string         `json:"selector"`
+		Style    map[string]any `json:"style"`
+	}
 	return writeJSON(w, map[string]any{
-		"slots": slots,
-		"node": map[string]any{
-			"size": map[string]any{"min": 10, "max": 36, "by": "links"}, "border_role": "surface",
-			"draft":      map[string]any{"border_style": "dashed", "border_width": 2, "border_role": "on-surface"},
-			"label_role": "on-surface",
+		"layout": map[string]any{
+			"name": "fcose", "quality": "default", "randomize": true, "animate": true, "animationDuration": 400,
+			"nodeDimensionsIncludeLabels": false, "packComponents": true, "tile": true,
+			"tilingPaddingVertical": 14, "tilingPaddingHorizontal": 14, "nodeRepulsion": 20000, "idealEdgeLength": 90,
+			"edgeElasticity": 0.4, "gravity": 0.3, "gravityRange": 3.2, "nodeSeparation": 80, "numIter": 2500, "padding": 24,
 		},
-		"edge": map[string]any{"role": "outline-variant", "arrow": "triangle", "width": 1, "opacity": 0.55, "highlight_role": "primary"},
-		"layout": map[string]any{"name": "fcose", "options": map[string]any{
-			"quality": "default", "randomize": true, "animate": true, "animationDuration": 400, "nodeDimensionsIncludeLabels": false,
-			"packComponents": true, "tile": true, "tilingPaddingVertical": 14, "tilingPaddingHorizontal": 14,
-			"nodeRepulsion": 20000, "idealEdgeLength": 90, "edgeElasticity": 0.4, "gravity": 0.3, "gravityRange": 3.2,
-			"nodeSeparation": 80, "numIter": 2500, "padding": 24,
-		}},
+		"slots": slots,
+		"selectors": []rule{
+			{"node", map[string]any{"width": "mapData(links, 10, 36)", "height": "mapData(links, 10, 36)", "color": "on-surface", "text-outline-color": "surface"}},
+			{"node[?draft]", map[string]any{"border-style": "dashed", "border-width": 2, "border-color": "on-surface"}},
+			{"edge", map[string]any{"width": 1, "line-color": "outline-variant", "target-arrow-color": "outline-variant", "target-arrow-shape": "triangle", "opacity": 0.55}},
+			{"edge.hl", map[string]any{"width": 2, "line-color": "primary", "target-arrow-color": "primary", "opacity": 1}},
+		},
 	})
 }

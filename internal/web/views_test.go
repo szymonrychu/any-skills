@@ -94,6 +94,24 @@ func TestGraphView(t *testing.T) {
 	if _, nodes, _ = read("w", ""); len(nodes) != 2 || nodes["wip"].ID != "" {
 		t.Errorf("writer without drafts = %+v", nodes)
 	}
+	resp, body := s.as("r").getView("/views/graph-style")
+	wantStatus(t, resp, body, 200)
+	var st struct {
+		Layout    struct{ Name string }
+		Slots     map[string]struct{ Fill, Border string }
+		Selectors []struct{ Selector string }
+	}
+	if err := json.Unmarshal([]byte(body), &st); err != nil {
+		t.Fatal(err, body)
+	}
+	if st.Layout.Name != "fcose" || len(st.Selectors) == 0 || st.Slots["cat-0"].Fill == "" || st.Slots["cat-0"].Border == "" || st.Slots["cat-other"].Fill == "" {
+		t.Errorf("graph-style = %s", body)
+	}
+	for _, n := range []string{"base", "user"} {
+		if _, ok := st.Slots[nodes[n].Slot]; !ok {
+			t.Errorf("slot %q of %s is not in graph-style", nodes[n].Slot, n)
+		}
+	}
 }
 
 func TestSkillView(t *testing.T) {

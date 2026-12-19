@@ -102,8 +102,6 @@ func (h *handler) history(p skills.Principal, w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-// events reads one page of size events below seq before (0: the newest), and
-// whether older ones exist. One more event than the page is read to know that.
 func (h *handler) events(ctx context.Context, p skills.Principal, c caps, skill string, size int, before int64) ([]event, bool, error) {
 	evs, err := h.o.Service.History(ctx, p, skills.HistoryFilter{Skill: skill, Before: max(before, 0), Limit: size + 1})
 	if err != nil {
