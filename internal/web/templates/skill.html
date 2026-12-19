@@ -18,7 +18,7 @@
 </section>
 {{template "panel" .}}
 </div>
-{{if .Write}}<script src="/static/outline.js" defer></script>{{end}}
+{{if .Write}}<script src="{{asset "outline.js"}}" defer></script>{{end}}
 {{template "foot" .}}
 {{define "card"}}{{$c := .Card}}{{$r := .Root}}<article class="ol-card lvl-{{$c.Depth}}{{if $c.Open}} active{{end}}" id="card-{{$c.ID}}" data-id="{{$c.ID}}" data-parent="{{$c.Parent}}" data-position="{{$c.Position}}" data-children-count="{{$c.Kids}}" data-rev="{{$c.Rev}}" data-depth="{{$c.Depth}}"{{if and $r.Write (not $c.Top) (not $c.Editing)}} draggable="true"{{end}}{{if $r.Write}} tabindex="0"{{end}}{{if $c.Open}} aria-current="true"{{end}}>
 <h2 class="ct">{{$c.Title}}</h2>
