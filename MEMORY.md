@@ -61,3 +61,6 @@ Non-obvious decisions, newest last. Each entry: date, decision, why.
 - 2026-12-19: links between imported skills are computed at index time, keyed by the upstream directory name within one source repo, and are never written into the text; `RepoImport` re-derives them for the whole repo after each import, and `admin reindex` does it for existing data.
 - 2026-12-19: `Source != nil` is the read-only flag of an imported skill, enforced in `editableSkill`, `openCard` and `DeleteSkill` (admin may delete); Publish and the import itself still write. `overwrite` is gone: a sync always replaces the draft.
 - 2026-12-19: `EditImportedForTest` is the only way to build a legacy edited import in tests; `admin reindex` keeps such an import as `<name>-local` and recognises its own copy by the `copy_of` field of the copy's `skill_created` event.
+- 2026-12-19: mermaid diagrams use approach C: `mermaid.render` in the browser, the SVG adopted through `adoptedStyleSheets` and `setProperty` (no inline style attributes, no `<style>` element), so the CSP is unchanged.
+- 2026-12-19: `mermaid-init.js` and `mermaid.min.js` (13.0.0) are byte-identical copies of any-sdd's; change them together with any-sdd, any-rag and any-agents.
+- 2026-12-19: the two-week release floor was waived by the owner for mermaid 13.0.0.
