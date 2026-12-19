@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -224,3 +225,64 @@ func mentionNames(found map[skills.SkillID]store.Skill, texts ...string) []strin
 }
 
 func errorsIsExists(err error) bool { return errors.Is(err, skills.ErrExists) }
+
+// importLinks resolves what the upstream text of an imported skill mentions:
+// the other live skills imported from the same repository, by the name of
+// their upstream directory, so a skill picked under another name still counts.
+// The zero value, for a skill that is not imported, mentions nothing.
+type importLinks struct {
+	byDir map[string]skills.SkillID
+	self  skills.SkillID
+}
+
+// importLinksOf builds the links of the skill self out of the live skills of
+// its repository, which are locked against deletion until the transaction ends.
+func importLinksOf(ctx context.Context, tx *store.Tx, t skills.TenantID, repo []store.Skill, self skills.SkillID) (importLinks, error) {
+	ids := make([]skills.SkillID, len(repo))
+	for i, s := range repo {
+		ids[i] = s.ID
+	}
+	live, err := tx.LockMentionTargets(ctx, t, ids)
+	if err != nil {
+		return importLinks{}, err
+	}
+	l := importLinks{byDir: map[string]skills.SkillID{}, self: self}
+	for _, s := range repo {
+		if slices.Contains(live, s.ID) {
+			l.byDir[path.Base(s.Source.Path)] = s.ID
+		}
+	}
+	return l, nil
+}
+
+func (e *Engine) importLinks(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Skill) (importLinks, error) {
+	if s.Source == nil {
+		return importLinks{}, nil
+	}
+	repo, err := tx.SkillsBySourceRepo(ctx, t, s.Source.Repo)
+	if err != nil {
+		return importLinks{}, err
+	}
+	return importLinksOf(ctx, tx, t, repo, s.ID)
+}
+
+// in returns the skills text mentions, never the skill itself.
+func (l importLinks) in(text string) []skills.SkillID {
+	var out []skills.SkillID
+	for _, name := range skillmd.FindImportRefs(text) {
+		if id, ok := l.byDir[name]; ok && id != l.self && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// union appends to ids the ids of extra that it does not hold.
+func union(ids []skills.SkillID, extra ...skills.SkillID) []skills.SkillID {
+	for _, id := range extra {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}

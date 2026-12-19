@@ -236,27 +236,38 @@ func (e *Engine) rebuildMentions(ctx context.Context, tx *store.Tx, t skills.Ten
 			return err
 		}
 	}
+	return e.relinkSkill(ctx, tx, t, *s)
+}
+
+// relinkSkill makes the mention rows of s match its text: the draft ones from
+// its cards and the published ones from its published version, with the skills
+// that upstream text of an imported skill mentions. No text and no revision
+// changes.
+func (e *Engine) relinkSkill(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Skill) error {
+	links, err := e.importLinks(ctx, tx, t, s)
+	if err != nil {
+		return err
+	}
+	return e.relink(ctx, tx, t, s, links)
+}
+
+func (e *Engine) relink(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Skill, links importLinks) error {
+	cards, err := tx.ListCards(ctx, t, s.ID)
+	if err != nil {
+		return err
+	}
 	for _, c := range cards {
-		var ids []skills.SkillID
 		heading := ""
 		if c.Heading != nil {
 			heading = *c.Heading
 		}
-		for _, text := range []string{c.Title, c.Body, heading} {
-			refs, err := skillmd.FindRefs(text)
-			if err != nil {
-				return public(err)
-			}
-			for _, r := range refs {
-				if r.ID != 0 && slices.Contains(live, r.ID) && !slices.Contains(ids, r.ID) {
-					ids = append(ids, r.ID)
-				}
-			}
+		ids, err := liveRefs(ctx, tx, t, c.Title, c.Body, heading)
+		if err != nil {
+			return err
 		}
-		if len(ids) > 0 {
-			if err := tx.SetDraftMentions(ctx, t, c.ID, ids); err != nil {
-				return err
-			}
+		ids = union(ids, links.in(c.Title+"\n"+c.Body+"\n"+heading)...)
+		if err := tx.SetDraftMentions(ctx, t, c.ID, ids); err != nil {
+			return err
 		}
 	}
 	if s.PublishedVersion == 0 {
@@ -266,19 +277,27 @@ func (e *Engine) rebuildMentions(ctx context.Context, tx *store.Tx, t skills.Ten
 	if err != nil {
 		return err
 	}
-	refs, err := skillmd.FindRefs(v.Body)
-	if err != nil {
-		return public(err)
-	}
-	var ids []skills.SkillID
-	for _, r := range refs {
-		if r.ID != 0 {
-			ids = append(ids, r.ID)
-		}
-	}
-	liveIDs, err := tx.LockMentionTargets(ctx, t, ids)
+	ids, err := liveRefs(ctx, tx, t, v.Body)
 	if err != nil {
 		return err
 	}
-	return tx.SetPublishedMentions(ctx, t, s.ID, liveIDs)
+	return tx.SetPublishedMentions(ctx, t, s.ID, union(ids, links.in(v.Body)...))
+}
+
+// liveRefs returns the live skills that texts in stored form mention, locked
+// against deletion.
+func liveRefs(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]skills.SkillID, error) {
+	var ids []skills.SkillID
+	for _, text := range texts {
+		refs, err := skillmd.FindRefs(text)
+		if err != nil {
+			return nil, public(err)
+		}
+		for _, r := range refs {
+			if r.ID != 0 {
+				ids = union(ids, r.ID)
+			}
+		}
+	}
+	return tx.LockMentionTargets(ctx, t, ids)
 }

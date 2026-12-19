@@ -519,7 +519,29 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 		}
 		out.Results = append(out.Results, res)
 	}
-	return out, nil
+	if slices.ContainsFunc(out.Results, func(r skills.RepoResult) bool { return r.Result != "refused" }) {
+		err = e.st.Tx(parent, func(tx *store.Tx) error { return e.relinkRepo(parent, tx, p.TenantID, repo) })
+	}
+	return out, err
+}
+
+// relinkRepo makes the mention rows of every live skill imported from repo match
+// the skills of that repo, whatever the order they were imported in.
+func (e *Engine) relinkRepo(ctx context.Context, tx *store.Tx, t skills.TenantID, repo string) error {
+	list, err := tx.SkillsBySourceRepo(ctx, t, repo)
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		links, err := importLinksOf(ctx, tx, t, list, s.ID)
+		if err != nil {
+			return err
+		}
+		if err := e.relink(ctx, tx, t, s, links); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // importOne imports one picked skill in the transaction of the caller; an error

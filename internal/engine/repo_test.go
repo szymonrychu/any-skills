@@ -960,3 +960,41 @@ func TestAgentImportShaMustBeWhatTheVersionNamesNow(t *testing.T) {
 		t.Errorf("person: %v", err)
 	}
 }
+
+var shaLinks = strings.Repeat("c", 40)
+
+func TestImportedSkillsLinkEachOther(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		callerText := string(skillMD("caller", "Caller", "# Caller\n\nRun `/target`, then the `helper` skill and up:third.\n"))
+		f, _ := fakeRepo(t, map[string][]entry{shaLinks: {
+			e1("skills/a/caller/SKILL.md", callerText),
+			{Path: "skills/b/target/SKILL.md", Content: skillMD("target", "Target", "# Target\n")},
+			{Path: "skills/b/helper/SKILL.md", Content: skillMD("helper", "Helper", "# Helper\n")},
+			{Path: "skills/c/third/SKILL.md", Content: skillMD("third", "Third", "# Third\n")},
+			{Path: "skills/c/self/SKILL.md", Content: skillMD("self", "Self", "# Self\n\nSee `/self`.\n")},
+		}})
+		useGitHub(e, f)
+		ps := picks("skills/a/caller", "skills/b/target", "skills/b/helper", "skills/c/third", "skills/c/self")
+		ps[2].Name = "helper-x"
+		must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "links", SHA: shaLinks, Category: "all", Skills: ps, Publish: true}))
+		mk(t, e, "native", "all", "# Native\n\nRun `/target`.\n")
+		for _, drafts := range []bool{true, false} {
+			var edges []string
+			for _, ed := range must(e.Graph(ctx, w, drafts)).Edges {
+				edges = append(edges, ed.From+">"+ed.To)
+			}
+			slices.Sort(edges)
+			if want := []string{"caller>helper-x", "caller>target", "caller>third"}; !slices.Equal(edges, want) {
+				t.Errorf("drafts=%v edges = %v, want %v", drafts, edges, want)
+			}
+		}
+		if d := must(e.GetDraft(ctx, w, "target")); len(d.MentionedBy) != 2 || d.MentionedBy[0].Skill != "caller" || d.MentionedBy[1].Skill != "caller" {
+			t.Errorf("mentioned by = %+v", d.MentionedBy)
+		}
+		if got := string(must(e.DraftFile(ctx, w, "caller", "SKILL.md")).Content); !strings.HasSuffix(got, callerText[strings.Index(callerText, "# Caller"):]) {
+			t.Errorf("text changed: %q", got)
+		}
+	})
+}

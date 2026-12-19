@@ -139,7 +139,11 @@ func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal
 	if err != nil {
 		return skills.Version{}, err
 	}
-	if err := tx.SetPublishedMentions(ctx, t, s.ID, live); err != nil {
+	links, err := e.importLinks(ctx, tx, t, *s)
+	if err != nil {
+		return skills.Version{}, err
+	}
+	if err := tx.SetPublishedMentions(ctx, t, s.ID, union(live, links.in(body)...)); err != nil {
 		return skills.Version{}, err
 	}
 	s.PublishedVersion, s.Changed = v.Version, false

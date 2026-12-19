@@ -575,6 +575,10 @@ func (e *Engine) fillDraft(ctx context.Context, tx *store.Tx, t skills.TenantID,
 	if err != nil {
 		return err
 	}
+	links, err := e.importLinks(ctx, tx, t, *s)
+	if err != nil {
+		return err
+	}
 	writes := make([]store.CardWrite, len(cards))
 	ids := make([][]skills.SkillID, len(cards))
 	for i, c := range cards {
@@ -586,12 +590,9 @@ func (e *Engine) fillDraft(ctx context.Context, tx *store.Tx, t skills.TenantID,
 		}
 		writes[i] = store.CardWrite{Card: w, Under: c.parent}
 		for _, m := range mentions[3*i : 3*i+3] {
-			for _, id := range m {
-				if !slices.Contains(ids[i], id) {
-					ids[i] = append(ids[i], id)
-				}
-			}
+			ids[i] = union(ids[i], m...)
 		}
+		ids[i] = union(ids[i], links.in(strings.Join(texts[3*i:3*i+3], "\n"))...)
 	}
 	cardIDs, err := tx.ReplaceCards(ctx, t, s.ID, writes)
 	if err != nil {
