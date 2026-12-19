@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.7.0 - 2026-12-19
+
+- Views listener: `GET /views/home?q=&category=` returns what the home page shows (categories with their skills, search hits for `q`, the 10 latest publishes, and the deleted count for an admin) with the same role rules as the page. The page and the view share one builder and the page is unchanged.
+
 ## v0.6.0 - 2026-12-19
 
 - Views listener for the agents UI: a second HTTP listener (`views.listen`, default `127.0.0.1:8081`; the chart exposes it as port `views`, `service.viewsPort` 8081, and the Ingress still targets only `http`) behind the same authentication, tenant selection (`X-Any-Skills-Tenant`), agent mapping and error writer as `/api/v1`. `GET /views/graph?drafts=` (nodes with a category colour slot, mention edges; `drafts=true` needs a writer and adds the changed flag), `GET /views/skill/{name}` (record, versions, history, mentions in and out) and `GET /views/graph-style` (colour slots as Material 3 role names, mention arrows, fcose options). The pages and the views share one builder each, and the pages are unchanged.
