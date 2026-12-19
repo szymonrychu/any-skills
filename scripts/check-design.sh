@@ -5,7 +5,7 @@ css=internal/web/static/app.css
 fail=0
 
 hex=$(awk '
-  /^[[:space:]]*:root[[:space:]]*\{/ { root = 1; next }
+  /^[[:space:]]*:root(\[[^]]*\])?[[:space:]]*\{/ { root = 1; next }
   root && /^[[:space:]]*\}/ { root = 0; next }
   !root && /#[0-9a-fA-F]{3,8}([^0-9a-zA-Z_-]|$)/ { printf "%d: %s\n", NR, $0 }
 ' "$css")

@@ -64,3 +64,4 @@ Non-obvious decisions, newest last. Each entry: date, decision, why.
 - 2026-12-19: mermaid diagrams use approach C: `mermaid.render` in the browser, the SVG adopted through `adoptedStyleSheets` and `setProperty` (no inline style attributes, no `<style>` element), so the CSP is unchanged.
 - 2026-12-19: `mermaid-init.js` and `mermaid.min.js` (13.0.0) are byte-identical copies of any-sdd's; change them together with any-sdd, any-rag and any-agents.
 - 2026-12-19: the two-week release floor was waived by the owner for mermaid 13.0.0.
+- 2026-12-19: e-paper replaces the high-contrast colours: `prefers-contrast: more` and `:root[data-contrast="epaper"]` carry the same palette and rules at the end of app.css; `theme.js` (blocking, in the layout head) sets the attribute from `?theme=epaper` and the `any.theme.v1` localStorage key; check-design.sh accepts `:root[...] {` token blocks. Browser tests run without mise via the task body when the temp HOME is untrusted.

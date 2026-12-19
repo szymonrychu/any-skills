@@ -381,6 +381,26 @@ async function runDensity(browser) {
     assert.ok(await page.locator(".cat details.catforms form").first().isVisible(), "disclosure opens the forms");
     await ctx.close();
   });
+  await step(L("e-paper: ?theme=epaper sets black on white without transitions, persists, and ?theme=standard clears it"), async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
+    const page = await ctx.newPage();
+    const read = () => page.evaluate(() => {
+      const b = document.querySelector("button");
+      const s = getComputedStyle(document.body);
+      return { contrast: document.documentElement.dataset.contrast, color: s.color, bg: s.backgroundColor, td: b ? getComputedStyle(b).transitionDuration : "" };
+    });
+    await page.goto(base + "/?theme=epaper");
+    const on = await read();
+    assert.equal(on.contrast, "epaper");
+    assert.equal(on.color, "rgb(0, 0, 0)");
+    assert.equal(on.bg, "rgb(255, 255, 255)");
+    assert.equal(on.td, "0s");
+    await page.goto(base + "/graph");
+    assert.equal((await read()).contrast, "epaper", "not persisted");
+    await page.goto(base + "/?theme=standard");
+    assert.equal((await read()).contrast, undefined, "theme=standard left data-contrast");
+    await ctx.close();
+  });
 }
 
 async function run() {
