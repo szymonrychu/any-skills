@@ -309,9 +309,6 @@ async function runSession(browser) {
   await ctx.close();
 }
 
-// runDensity checks the main pages at phone, tablet and desktop widths: no
-// horizontal overflow, a first table row or list row of at most 72px (skill
-// cards are exempt) and inputs of at least 16px at phone width.
 async function runDensity(browser) {
   const L = (s) => `${which}: ${s}`;
   await api("POST", "/skills", { name: "density-gone", description: "Deleted", category: "tools", markdown: "# density-gone\n\nx.\n" });

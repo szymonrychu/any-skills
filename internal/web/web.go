@@ -129,9 +129,6 @@ func assemble(o Options, areas ...func(pageRegistrar)) (http.Handler, []string) 
 	return secure(root), posts
 }
 
-// assetURLs returns the template func that names a static file with a short
-// hash of its bytes in the query, computed once, so a changed file is a new URL
-// and the hour of caching on /static never keeps a deploy from a browser.
 func assetURLs(static fs.FS) func(string) (string, error) {
 	sums := map[string]string{}
 	err := fs.WalkDir(static, ".", func(p string, d fs.DirEntry, err error) error {
