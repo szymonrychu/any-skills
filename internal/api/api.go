@@ -57,12 +57,6 @@ type Options struct {
 	Service skills.Service
 	// Auth derives the principal; required.
 	Auth Authenticator
-	// Identify, when set, derives the principal for GET /api/v1/tenants
-	// without selecting a tenant; Auth is used when it is nil.
-	Identify Authenticator
-	// Tenants, when set, lists the tenants a principal from Identify may
-	// select and the default among them; without it the list is the
-	// principal's own tenant.
 	Tenants func(skills.Principal) ([]skills.TenantID, skills.TenantID)
 	// Resource, when set (token authentication), is served as RFC 9728
 	// protected resource metadata and named in the WWW-Authenticate header

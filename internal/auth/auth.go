@@ -128,9 +128,6 @@ func (v *Verifier) Authenticate(r *http.Request) (skills.Principal, error) {
 	return v.resolve(p), nil
 }
 
-// Identify is Authenticate without the tenant selection: it verifies the
-// bearer token and maps it to a principal whose tenant is still unselected
-// when tenancy.tenants is set.
 func (v *Verifier) Identify(r *http.Request) (skills.Principal, error) {
 	scheme, raw, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" {
@@ -169,9 +166,6 @@ func (v *Verifier) Identify(r *http.Request) (skills.Principal, error) {
 	return p, nil
 }
 
-// Listing is the tenants p may select, in config order (just its own tenant
-// without tenancy.tenants), and tenancy.default_tenant when it is among them,
-// else "".
 func (v *Verifier) Listing(p skills.Principal) ([]skills.TenantID, skills.TenantID) {
 	granted := []skills.TenantID{}
 	if len(v.tenancy.Tenants) == 0 {
