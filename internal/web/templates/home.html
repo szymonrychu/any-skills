@@ -1,8 +1,6 @@
 {{define "marks"}}{{if not .Version}}<span class="badge unpub">unpublished</span>{{else if and .Write .Changed}}<span class="badge changed">changed</span>{{end}}{{if .ManualOnly}}<span class="badge manual">manual</span>{{end}}{{end}}
 {{template "head" .}}
-<h1>any-skills</h1>
 {{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
-<p class="muted">Signed in as <b>{{.Subject}}</b> in tenant <b>{{.Tenant}}</b>{{with .Roles}}, with the roles {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}{{else}}, with no role{{end}}.</p>
 <form method="get" action="/" class="bar" role="search">
 <input type="search" name="q" value="{{.Q}}" placeholder="Search skills" aria-label="Search skills">
 <button type="submit">Search</button>
@@ -24,7 +22,7 @@
 <section class="panel cat" id="cat-{{.Category.Name}}">
 <h2><a href="/?category={{.Category.Name}}">{{.Category.Name}}</a> <span class="muted">{{len .Skills}}</span></h2>
 {{if .Skills}}<ul class="skills">{{range .Skills}}<li><a href="/skills/{{.Name}}">{{.Name}}</a> {{template "marks" .}} <span class="muted">{{.Line}}</span></li>{{end}}</ul>{{else}}<p class="muted">No skills in this category.</p>{{end}}
-{{if $.Write}}<div class="bar catforms">
+{{if $.Write}}<details class="catforms"><summary>Rename or delete</summary><div class="bar">
 <form method="post" action="/categories/{{.Category.Name}}" class="inline">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="rev" value="{{.Category.Rev}}">
 <label>Rename <input type="text" name="new_name" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{.Category.Name}}"></label>
@@ -34,7 +32,7 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="rev" value="{{.Category.Rev}}">
 <button type="submit" class="danger">Delete category</button>
 </form>
-</div>{{end}}
+</div></details>{{end}}
 </section>
 {{else}}<p class="muted">No skills yet.</p>{{end}}
 {{if .Latest}}

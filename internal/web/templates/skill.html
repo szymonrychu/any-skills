@@ -1,8 +1,7 @@
 {{template "head" .}}
 <div class="crumbs"><a href="/">Skills</a>{{with .Skill.Category}} / <a href="{{$.CategoryHref}}">{{.}}</a>{{end}}</div>
 <div class="head"><h1>{{.Skill.Name}}</h1> {{template "marks" .Skill}}</div>
-<p>{{.Skill.Description}}</p>
-{{with .Skill.Trigger}}<p class="muted">Load when: {{.}}</p>{{end}}
+<p>{{.Skill.Description}}{{with .Skill.Trigger}} <span class="muted">Load when: {{.}}</span>{{end}}</p>
 {{with .Flash}}<p class="err flash" role="alert">{{.}}</p>{{end}}
 {{template "source" .}}
 <div class="skill-page">
@@ -14,7 +13,7 @@
 {{range .Cards}}{{template "card" (ctx $ .)}}{{end}}
 </div>
 {{if and .Edit (not .Cards)}}<form method="post" action="/skills/{{.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="parent" value="0"><label>Top card title <input type="text" name="title" required maxlength="200"></label> <button type="submit" class="primary">Add top card</button></form>{{end}}
-{{if .Edit}}<p class="muted ol-keys">Keys on a focused card: up and down arrows move between cards, Enter edits, Ctrl with the arrows moves the card. Drag a card onto the upper or lower half of another to place it before or after, or onto its right third to make it the last child.</p>{{end}}
+{{if .Edit}}<details class="ol-keys"><summary>Keyboard help</summary><p class="muted">Keys on a focused card: up and down arrows move between cards, Enter edits, Ctrl with the arrows moves the card. Drag a card onto the upper or lower half of another to place it before or after, or onto its right third to make it the last child.</p></details>{{end}}
 </section>
 {{template "panel" .}}
 </div>
@@ -39,7 +38,7 @@
 {{if $c.CanJoin}}<form method="post" action="/cards/{{$c.ID}}/join" id="form-join-{{$c.ID}}"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}"><button type="submit">Join into the card before</button></form>{{end}}
 {{if $c.CanExplode}}<form method="post" action="/cards/{{$c.ID}}/explode" id="form-explode-{{$c.ID}}"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}"><button type="submit">Explode headings into cards</button></form>{{end}}
 </div>
-<form method="post" action="/skills/{{$r.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="parent" value="{{$c.ID}}"><label>New child card <input type="text" name="title" required maxlength="200"></label> <button type="submit">Add child</button></form>
+<details class="ol-child"><summary>New child card</summary><form method="post" action="/skills/{{$r.Skill.Name}}/cards" class="bar"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="parent" value="{{$c.ID}}"><label>Title <input type="text" name="title" required maxlength="200"></label> <button type="submit">Add child</button></form></details>
 {{if not $c.Top}}<details class="ol-del"><summary>Delete</summary>
 <form method="post" action="/cards/{{$c.ID}}/delete" id="form-delete-{{$c.ID}}"><input type="hidden" name="csrf" value="{{$r.CSRF}}"><input type="hidden" name="rev" value="{{$c.Rev}}"><button type="submit" class="danger">Delete this card{{if $c.Below}} and the {{$c.Below}} below it{{end}}</button></form></details>{{end}}
 </details>{{end}}

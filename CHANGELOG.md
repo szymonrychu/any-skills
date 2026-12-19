@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Denser web UI: the home page drops the duplicate brand heading and the signed-in line, category Rename and Delete sit behind one disclosure per category, skill rows lose their minimum height, the form and side panel width caps are gone, nested cards indent 12px per level, and on the skill page the keyboard help and the New child card form sit behind disclosures and the description and Load when share one paragraph.
+
 ## v0.8.0 - 2026-12-19
 
 ### Added

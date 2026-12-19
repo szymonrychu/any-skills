@@ -69,15 +69,13 @@ func wantAll(t *testing.T, body string, parts ...string) {
 	}
 }
 
-func TestHomeShowsTheCallerAndItsRoles(t *testing.T) {
+func TestHomeShowsTheCaller(t *testing.T) {
 	f := &fakeService{roles: []skills.Role{skills.RoleRead, skills.RoleWrite}}
 	resp, body := get(t, start(t, f, local())+"/")
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
-	wantAll(t, body, "<b>me</b>", "reader, writer", `href="/static/app.css?v=`)
-	_, body = get(t, start(t, &fakeService{}, local())+"/")
-	wantAll(t, body, "with no role")
+	wantAll(t, body, "<b>me</b>", `href="/static/app.css?v=`)
 }
 
 func TestHomeEscapesTheSubject(t *testing.T) {

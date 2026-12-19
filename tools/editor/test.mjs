@@ -363,6 +363,24 @@ async function runDensity(browser) {
     }
     assert.ok(bad.length === 0, bad.join("; "));
   });
+  await step(L("home: no h1 in main, one-line rows of 36px or less, category Rename and Delete behind a disclosure"), async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await page.goto(base + "/");
+    const m = await page.evaluate(() => ({
+      h1: document.querySelectorAll("main h1").length,
+      row: Math.min(...[...document.querySelectorAll(".skills li")].map((el) => el.getBoundingClientRect().height)),
+      forms: document.querySelectorAll(".cat details.catforms form").length,
+      open: document.querySelectorAll(".cat details.catforms[open]").length,
+    }));
+    assert.equal(m.h1, 0, "h1 in main");
+    assert.ok(m.row <= 36, `row ${m.row}px`);
+    assert.ok(m.forms >= 2 && m.open === 0, "category forms not behind a closed disclosure: " + JSON.stringify(m));
+    assert.ok(!(await page.locator(".cat details.catforms form").first().isVisible()), "forms visible before opening");
+    await page.locator(".cat details.catforms summary").first().click();
+    assert.ok(await page.locator(".cat details.catforms form").first().isVisible(), "disclosure opens the forms");
+    await ctx.close();
+  });
 }
 
 async function run() {
