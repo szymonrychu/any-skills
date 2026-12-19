@@ -58,7 +58,7 @@ type Options struct {
 	// Auth derives the principal; required.
 	Auth     Authenticator
 	Identify Authenticator
-	Tenants func(skills.Principal) ([]skills.TenantID, skills.TenantID)
+	Tenants  func(skills.Principal) ([]skills.TenantID, skills.TenantID)
 	// Resource, when set (token authentication), is served as RFC 9728
 	// protected resource metadata and named in the WWW-Authenticate header
 	// of every 401.
