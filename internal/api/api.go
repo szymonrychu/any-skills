@@ -177,6 +177,10 @@ func (s *Server) authenticated(h http.Handler, res *ProtectedResource) http.Hand
 	})
 }
 
+// Fail writes err as the API does: its status, a JSON error body and, for a 401,
+// the protected resource challenge.
+func (s *Server) Fail(w http.ResponseWriter, r *http.Request, err error) { s.fail(w, r, err) }
+
 // Handler is the root handler.
 func (s *Server) Handler() http.Handler { return s.mux }
 

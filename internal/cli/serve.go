@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -50,6 +52,9 @@ func newServeCmd(deps *rootDeps) *cobra.Command {
 				cfg.Server.Listen = listen
 			}
 			if err := api.CheckBind(cfg.Server.Listen, cfg.Auth.OIDC.Issuer != "", insecure); err != nil {
+				return &ConfigError{Err: err}
+			}
+			if err := api.CheckBind(cfg.Views.Listen, cfg.Auth.OIDC.Issuer != "", insecure); err != nil {
 				return &ConfigError{Err: err}
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -119,6 +124,19 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 	if deps.onListen != nil {
 		deps.onListen(ln.Addr())
 	}
-	log.Info("serving", "addr", ln.Addr().String(), "roles", cfg.Server.Roles)
-	return api.New(o).Serve(ctx, ln)
+	vln, err := net.Listen("tcp", cfg.Views.Listen)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	srv := api.New(o)
+	views := &http.Server{Handler: web.NewViews(web.Options{Service: e, Auth: o.Auth, Log: log}, srv.Fail), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = views.Serve(vln) }()
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = views.Shutdown(sctx)
+	}()
+	log.Info("serving", "addr", ln.Addr().String(), "views", vln.Addr().String(), "roles", cfg.Server.Roles)
+	return srv.Serve(ctx, ln)
 }

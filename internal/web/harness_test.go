@@ -27,11 +27,12 @@ import (
 // w (writer), r (reader), adm (admin), x (no role) of tenant a, and wb (writer)
 // of tenant b.
 type site struct {
-	hist atomic.Int32 // History calls the UI made
-	t    *testing.T
-	e    *engine.Engine
-	st   *store.Store
-	base string
+	hist  atomic.Int32 // History calls the UI made
+	t     *testing.T
+	e     *engine.Engine
+	st    *store.Store
+	base  string
+	views string
 }
 
 const tenantA, tenantB skills.TenantID = "a", "b"
@@ -64,9 +65,13 @@ func newSiteWith(t *testing.T, opts ...engine.Option) *site {
 	}
 	svc := &countingService{Service: e, n: &s.hist}
 	ui := web.New(web.Options{Service: svc, Auth: auth})
-	ts := httptest.NewServer(api.New(api.Options{Service: e, Auth: auth, UI: ui}).Handler())
+	srv := api.New(api.Options{Service: e, Auth: auth, UI: ui})
+	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	s.base = ts.URL
+	vs := httptest.NewServer(web.NewViews(web.Options{Service: svc, Auth: auth}, srv.Fail))
+	t.Cleanup(vs.Close)
+	s.views = vs.URL
 	return s
 }
 

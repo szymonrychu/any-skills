@@ -22,7 +22,7 @@ import (
 // returns its base URL; the command stops when the test ends.
 func startServe(t *testing.T, yaml string, args ...string) string {
 	t.Helper()
-	s := newSession(t, yaml)
+	s := newSession(t, "views:\n  listen: 127.0.0.1:0\n"+yaml)
 	cfg := filepath.Join(t.TempDir(), "cfg.yaml")
 	if err := os.WriteFile(cfg, []byte(s.yaml), 0o600); err != nil {
 		t.Fatal(err)

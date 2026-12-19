@@ -25,12 +25,12 @@ func CheckBind(listen string, authConfigured, insecure bool) error {
 	}
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil {
-		return fmt.Errorf("server.listen %q: %w", listen, err)
+		return fmt.Errorf("listen address %q: %w", listen, err)
 	}
 	if config.Loopback(host) {
 		return nil
 	}
-	return fmt.Errorf("server.listen %q is not a loopback address and authentication is not configured: pass --insecure to serve everyone as the local principal", listen)
+	return fmt.Errorf("listen address %q is not a loopback address and authentication is not configured: pass --insecure to serve everyone as the local principal", listen)
 }
 
 // badRequest is a 400 whose text is shown to the caller.
