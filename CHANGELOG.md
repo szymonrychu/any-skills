@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+
+- Keycloak logout now ends access: the CLI login no longer requests `offline_access`, the protected resource metadata and the 401 `WWW-Authenticate` scope no longer advertise it (an offline token survives logout), and the bearer verifier rejects tokens whose `typ` claim is not `Bearer` (an ID token is not an access token).
+
 ## v0.7.0 - 2026-12-19
 
 - Views listener: `GET /views/home?q=&category=` returns what the home page shows (categories with their skills, search hits for `q`, the 10 latest publishes, and the deleted count for an admin) with the same role rules as the page. The page and the view share one builder and the page is unchanged.

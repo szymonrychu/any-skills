@@ -161,6 +161,10 @@ func (v *Verifier) Identify(r *http.Request) (skills.Principal, error) {
 	if tok.Subject == "" {
 		return skills.Principal{}, unauthenticated("missing subject")
 	}
+	// Keycloak types an access token "Bearer"; ID, Refresh, Logout and Offline tokens are other things.
+	if claims["typ"] != "Bearer" {
+		return skills.Principal{}, unauthenticated("not an access token")
+	}
 	p := v.MapClaims(claims, tok.Subject)
 	v.applyAgent(r, claims, &p)
 	return p, nil
