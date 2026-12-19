@@ -101,7 +101,7 @@ func TestServeRefusesOpenBindWithoutAuth(t *testing.T) {
 
 func TestServeUIRoleServesTheHomePage(t *testing.T) {
 	base := startServe(t, "server: {roles: [api, ui]}\n")
-	if code, body := get(t, base+"/", ""); code != 200 || !strings.Contains(body, "<h1>any-skills</h1>") {
+	if code, body := get(t, base+"/", ""); code != 200 || !strings.Contains(body, `class="brand"`) {
 		t.Fatalf("/ = %d %s", code, body)
 	}
 }

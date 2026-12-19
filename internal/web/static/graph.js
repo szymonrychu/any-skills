@@ -17,18 +17,23 @@
   // the muted colour.
   var PALETTE = {
     light: ["#2f6fdb", "#d9480f", "#2b8a3e", "#ae3ec9", "#c92a2a", "#0b7285", "#b35c00", "#5c7cfa", "#a61e4d", "#5f3dc4"],
-    dark: ["#6ea8fe", "#ff922b", "#69db7c", "#da77f2", "#ff6b6b", "#3bc9db", "#ffd43b", "#91a7ff", "#f783ac", "#b197fc"]
+    dark: ["#6ea8fe", "#ff922b", "#69db7c", "#da77f2", "#ff6b6b", "#3bc9db", "#ffd43b", "#91a7ff", "#f783ac", "#b197fc"],
+    epaper: ["#1f4fbf", "#c41e1e", "#1a7f2e", "#d9530f", "#7a2fa0", "#7a4a1c"]
   };
 
   function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function isDark() { return !!(dark && dark.matches); }
+  function isEpaper() {
+    return document.documentElement.dataset.contrast === "epaper" || !!(window.matchMedia && window.matchMedia("(prefers-contrast: more)").matches);
+  }
   function colorOf(gi) {
-    var p = PALETTE[isDark() ? "dark" : "light"];
+    var p = PALETTE[isEpaper() ? "epaper" : isDark() ? "dark" : "light"];
     return gi >= 0 && gi < p.length ? p[gi] : cssVar("--muted");
   }
 
   function style() {
     var ink = cssVar("--ink"), surface = cssVar("--surface"), edge = cssVar("--edge"), accent = cssVar("--accent"), warn = cssVar("--warn");
+    var epaper = isEpaper();
     return [
       { selector: "node", style: {
         "background-color": function (n) { return colorOf(n.data("gi")); },
@@ -42,14 +47,14 @@
       { selector: "node.draft", style: { "border-style": "dashed", "border-width": 2, "border-color": ink } },
       { selector: "node.lbl, node.hl, node.hov, node.match, node:selected, node.all-labels", style: { label: "data(label)" } },
       { selector: "edge", style: {
-        width: 1, "line-color": edge, opacity: 0.55, "curve-style": "bezier",
+        width: epaper ? 2 : 1, "line-color": edge, opacity: epaper ? 1 : 0.55, "curve-style": "bezier",
         "target-arrow-shape": "triangle", "target-arrow-color": edge, "arrow-scale": 0.7
       } },
       { selector: "node.hl, node.hov", style: { "min-zoomed-font-size": 0, "z-index": 10 } },
       { selector: "edge.hl, edge.hov", style: { opacity: 1, width: 2, "line-color": accent, "target-arrow-color": accent, "z-index": 9 } },
       { selector: "node.match", style: { "border-width": 3, "border-color": warn, "min-zoomed-font-size": 0, "z-index": 11 } },
       { selector: "node:selected", style: { "border-width": 3, "border-color": accent, "font-weight": 600, "z-index": 12 } },
-      { selector: ".faded", style: { opacity: 0.12, "text-opacity": 0 } },
+      { selector: ".faded", style: epaper ? { "background-color": surface, "border-style": "dashed", "border-width": 1, "border-color": ink, "line-style": "dotted", "text-opacity": 0 } : { opacity: 0.12, "text-opacity": 0 } },
       { selector: ".off, .iso", style: { display: "none" } }
     ];
   }
