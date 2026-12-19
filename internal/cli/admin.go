@@ -26,7 +26,7 @@ func newAdminCmd() *cobra.Command {
 		Long: `Commands for the operator of a local database. They open the database directly,
 never a remote, and need a local principal with the admin role in every tenant.`,
 	}
-	cmd.AddCommand(newAdminExportCmd(), newAdminImportCmd(), newTenantPurgeCmd())
+	cmd.AddCommand(newAdminExportCmd(), newAdminImportCmd(), newTenantPurgeCmd(), newAdminReindexCmd())
 	return cmd
 }
 
@@ -155,4 +155,44 @@ Admin only. Stop the server first.`,
 	}
 	cmd.Flags().Bool("replace", false, "wipe the database (every tenant) before restoring")
 	return cmd
+}
+
+func newAdminReindexCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "reindex",
+		Short: "Re-link imported skills and list the ones edited before they became read-only",
+		Long: `Make the links between the skills imported from one repository match their text,
+and list the imported skills whose draft or published version was edited here.
+Admin only. Run it once after upgrading; a second run only re-links.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return adminOpen(cmd, func(ctx context.Context, _ *config.Config, _ string, e *engine.Engine, p skills.Principal) error {
+				rep, err := e.AdminReindex(ctx, p)
+				if err != nil {
+					return err
+				}
+				return printResult(cmd, rep, func(w io.Writer) error {
+					if _, err := fmt.Fprintf(w, "relinked %d\n", rep.Relinked); err != nil {
+						return err
+					}
+					for _, n := range rep.Edited {
+						if _, err := fmt.Fprintf(w, "edited %s\n", n); err != nil {
+							return err
+						}
+					}
+					for _, n := range rep.Copies {
+						if _, err := fmt.Fprintf(w, "copied %s\n", n); err != nil {
+							return err
+						}
+					}
+					for _, n := range rep.Problems {
+						if _, err := fmt.Fprintf(w, "problem %s\n", n); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+			})
+		},
+	}
 }

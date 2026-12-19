@@ -521,28 +521,32 @@ func (e *Engine) RepoImport(ctx context.Context, p skills.Principal, in skills.R
 		out.Results[i] = res
 	}
 	if slices.ContainsFunc(out.Results, func(r skills.RepoResult) bool { return r.Result != "refused" }) {
-		err = e.st.Tx(parent, func(tx *store.Tx) error { return e.relinkRepo(parent, tx, p.TenantID, repo) })
+		err = e.st.Tx(parent, func(tx *store.Tx) error {
+			_, err := e.relinkRepo(parent, tx, p.TenantID, repo)
+			return err
+		})
 	}
 	return out, err
 }
 
 // relinkRepo makes the mention rows of every live skill imported from repo match
-// the skills of that repo, whatever the order they were imported in.
-func (e *Engine) relinkRepo(ctx context.Context, tx *store.Tx, t skills.TenantID, repo string) error {
+// the skills of that repo, whatever the order they were imported in. It returns
+// those skills.
+func (e *Engine) relinkRepo(ctx context.Context, tx *store.Tx, t skills.TenantID, repo string) ([]store.Skill, error) {
 	list, err := tx.SkillsBySourceRepo(ctx, t, repo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, s := range list {
 		links, err := importLinksOf(ctx, tx, t, list, s.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := e.relink(ctx, tx, t, s, links); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return list, nil
 }
 
 // pickOrder is the order to import picks in: a pick whose text names another
