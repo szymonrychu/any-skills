@@ -174,8 +174,8 @@ func (h *handler) viewGraphStyle(_ skills.Principal, w http.ResponseWriter, _ *h
 		},
 		"slots": slots,
 		"selectors": []rule{
-			{"node", map[string]any{"width": "mapData(links, 10, 36)", "height": "mapData(links, 10, 36)", "color": "on-surface", "text-outline-color": "surface"}},
-			{"node[?draft]", map[string]any{"border-style": "dashed", "border-width": 2, "border-color": "on-surface"}},
+			{"node", map[string]any{"width": "mapData(links, 0, 20, 10, 36)", "height": "mapData(links, 0, 20, 10, 36)", "color": "on-surface", "text-outline-color": "surface"}},
+			{"node[!published]", map[string]any{"border-style": "dashed", "border-width": 2, "border-color": "on-surface"}},
 			{"edge", map[string]any{"width": 1, "line-color": "outline-variant", "target-arrow-color": "outline-variant", "target-arrow-shape": "triangle", "opacity": 0.55}},
 			{"edge.hl", map[string]any{"width": 2, "line-color": "primary", "target-arrow-color": "primary", "opacity": 1}},
 		},
