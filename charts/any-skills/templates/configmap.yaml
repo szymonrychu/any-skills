@@ -6,4 +6,4 @@ metadata:
     {{- include "any-skills.labels" . | nindent 4 }}
 data:
   config.yaml: |
-    {{- toYaml .Values.config | nindent 4 }}
+    {{- toYaml (mergeOverwrite (deepCopy .Values.config) (dict "views" (dict "listen" (printf "0.0.0.0:%v" .Values.service.viewsPort)))) | nindent 4 }}

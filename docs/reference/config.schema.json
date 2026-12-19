@@ -117,6 +117,10 @@
           "$ref": "#/$defs/UI",
           "description": "Web UI."
         },
+        "views": {
+          "$ref": "#/$defs/Views",
+          "description": "Views listener."
+        },
         "import": {
           "$ref": "#/$defs/Import",
           "description": "Import from GitHub."
@@ -309,6 +313,17 @@
       "additionalProperties": false,
       "type": "object",
       "description": "UI configures the web UI."
+    },
+    "Views": {
+      "properties": {
+        "listen": {
+          "type": "string",
+          "description": "Listen address of the views, a second listener behind the same authentication and tenant selection as the API; a non-loopback address needs authentication or --insecure like server.listen."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Views configures the second listener that serves the JSON views of the pages."
     }
   }
 }

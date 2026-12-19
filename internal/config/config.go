@@ -20,6 +20,7 @@ type Config struct {
 	Remote   Remote   `koanf:"remote" yaml:"remote"`     // Remote instance.
 	Server   Server   `koanf:"server" yaml:"server"`     // HTTP server.
 	UI       UI       `koanf:"ui" yaml:"ui"`             // Web UI.
+	Views    Views    `koanf:"views" yaml:"views"`       // Views listener.
 	Import   Import   `koanf:"import" yaml:"import"`     // Import from GitHub.
 }
 
@@ -116,6 +117,11 @@ type Server struct {
 	InstructionsLimit int      `koanf:"instructions_limit" yaml:"instructions_limit"` // Most characters of the MCP instructions that list the skills, at least 512.
 }
 
+// Views configures the second listener that serves the JSON views of the pages.
+type Views struct {
+	Listen string `koanf:"listen" yaml:"listen"` // Listen address of the views, a second listener behind the same authentication and tenant selection as the API; a non-loopback address needs authentication or --insecure like server.listen.
+}
+
 // Import configures the import of skills from GitHub.
 type Import struct {
 	AgentRepos []string `koanf:"agent_repos" yaml:"agent_repos"` // Repositories an agent client may scan and import, lower case: owner/name, owner/* (every repository of that owner) or * (any public repository). Empty means agents import from none; people and the owner's own login are not limited.
@@ -139,6 +145,7 @@ func Default() Config {
 		Tenancy:  Tenancy{DefaultTenant: "default"},
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
 		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}, InstructionsLimit: DefaultInstructionsLimit},
+		Views:    Views{Listen: "127.0.0.1:8081"},
 		UI:       UI{SessionKey: varOpen + envSessionKey + "}"},
 	}
 }
