@@ -56,7 +56,8 @@ const metadataPath = "/.well-known/oauth-protected-resource"
 type Options struct {
 	Service skills.Service
 	// Auth derives the principal; required.
-	Auth Authenticator
+	Auth     Authenticator
+	Identify Authenticator
 	Tenants func(skills.Principal) ([]skills.TenantID, skills.TenantID)
 	// Resource, when set (token authentication), is served as RFC 9728
 	// protected resource metadata and named in the WWW-Authenticate header
