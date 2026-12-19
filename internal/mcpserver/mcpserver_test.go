@@ -131,6 +131,7 @@ func TestToolErrorsArePublicMessages(t *testing.T) {
 		{"internal", errors.New(secret), "internal error"},
 		{"wrapped driver error", fmt.Errorf("save card: %w", errors.New(secret)), "internal error"},
 		{"refusal shows its text", skills.Refused(skills.ErrConflict, `a skill named "release" already exists`), `a skill named "release" already exists`},
+		{"imported skill is read-only", skills.Refused(skills.ErrConflict, "a is imported from owner/repo at main; it changes only by importing again"), "a is imported from owner/repo at main; it changes only by importing again"},
 		{"wrapped refusal shows only its text", fmt.Errorf("%s: %w", secret, skills.Refused(skills.ErrForbidden, "this login may read skills, not change them")), "this login may read skills, not change them"},
 		{"unknown skill", &skills.UnknownSkillError{Name: "x", Valid: []string{"b", "a"}}, `no skill is named "x"; valid names: a, b`},
 		{"unknown skill, none", &skills.UnknownSkillError{Name: "x"}, `no skill is named "x"; there are no skills yet`},
