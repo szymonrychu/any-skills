@@ -22,6 +22,10 @@ func (s *Server) handle(pattern string, code int, c call) { s.handleLimit(patter
 
 // handleLimit registers pattern: authenticate, bound the body to limit, run c, write the result.
 func (s *Server) handleLimit(pattern string, code int, limit int64, c call) {
+	s.handleAs(s.o.Auth, pattern, code, limit, c)
+}
+
+func (s *Server) handleAs(auth Authenticator, pattern string, code int, limit int64, c call) {
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		// A web page must not drive the API with the user's loopback or cookie
 		// access: refuse cross-origin writes, whatever their body.
@@ -29,7 +33,7 @@ func (s *Server) handleLimit(pattern string, code int, limit int64, c call) {
 			s.fail(w, r, errCrossOrigin)
 			return
 		}
-		p, err := s.o.Auth(r)
+		p, err := auth(r)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -71,6 +75,24 @@ func (s *Server) routes() {
 			return nil, err
 		}
 		return skills.Whoami{Principal: p, Roles: nonNil(roles)}, nil
+	})
+
+	identify := s.o.Identify
+	if identify == nil {
+		identify = s.o.Auth
+	}
+	s.handleAs(identify, "GET "+v1+"/tenants", http.StatusOK, MaxBody, func(p skills.Principal, _ *http.Request) (any, error) {
+		granted, def := []skills.TenantID{}, skills.TenantID("")
+		switch {
+		case s.o.Tenants != nil:
+			granted, def = s.o.Tenants(p)
+		case p.TenantID != "":
+			granted = []skills.TenantID{p.TenantID}
+		}
+		return struct {
+			Tenants []skills.TenantID `json:"tenants"`
+			Default skills.TenantID   `json:"default"`
+		}{granted, def}, nil
 	})
 
 	// Categories.
