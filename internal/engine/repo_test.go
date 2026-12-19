@@ -21,6 +21,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/ghskills/ghskillstest"
 	"github.com/szymonrychu/any-skills/internal/skillmd"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 )
 
 const repo = "owner/repo"
@@ -268,10 +269,9 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 		ctx, w := t.Context(), writer()
 		importV1(t, e, "skills/eng/beta")
 		publish(t, e, w, "beta", 1)
-		d := must(e.GetDraft(ctx, w, "beta"))
 		name, trig, cat := "beta-local", "when beta is needed", "elsewhere"
 		must(e.CreateCategory(ctx, w, cat))
-		d = must(e.UpdateSkill(ctx, w, "beta", skills.SkillPatch{Rev: d.Rev, Name: &name, Trigger: &trig, Category: &cat}))
+		renameInStore(t, e, "beta", name, trig, cat)
 		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/beta"); st.Status != "update" || st.Skill != "beta-local" {
 			t.Fatalf("after a rename: %+v", st)
 		}
@@ -279,7 +279,7 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 		if x := resultOf(t, r, "skills/eng/beta"); x.Result != "updated" || x.Skill != "beta-local" {
 			t.Fatalf("result = %+v", x)
 		}
-		d = must(e.GetDraft(ctx, w, "beta-local"))
+		d := must(e.GetDraft(ctx, w, "beta-local"))
 		if d.Name != "beta-local" || d.Trigger != trig || d.Category != cat || d.Description != "Beta v2" {
 			t.Errorf("draft = %+v", d.SkillSummary)
 		}
@@ -300,6 +300,35 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 	})
 }
 
+// renameInStore renames a skill, and sets its trigger and category when given,
+// as a change made before imported skills were read-only.
+func renameInStore(t *testing.T, e *engine.Engine, from, to, trigger, category string) {
+	t.Helper()
+	ctx := t.Context()
+	ok(t, e.Store().Tx(ctx, func(tx *store.Tx) error {
+		s, err := tx.SkillByName(ctx, tenantA, from)
+		if err != nil {
+			return err
+		}
+		h, err := skillmd.ReadHeader(s.Header)
+		if err != nil {
+			return err
+		}
+		s.Name, s.Header = to, h.WithName(to)
+		if trigger != "" {
+			s.Trigger = trigger
+		}
+		if category != "" {
+			c, err := tx.CategoryByName(ctx, tenantA, category)
+			if err != nil {
+				return err
+			}
+			s.CategoryID, s.Category = c.ID, c.Name
+		}
+		return tx.UpdateSkillRow(ctx, tenantA, s)
+	}))
+}
+
 func TestSyncReplacesAnEditedImport(t *testing.T) {
 	defer guard(t)
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
@@ -309,14 +338,12 @@ func TestSyncReplacesAnEditedImport(t *testing.T) {
 		importV1(t, e, "skills/eng/gamma")
 		orig := string(must(e.DraftFile(ctx, w, "gamma", "SKILL.md")).Content)
 		// Renaming alone is no edit.
-		d := must(e.GetDraft(ctx, w, "gamma"))
-		nn := "gamma-2"
-		must(e.UpdateSkill(ctx, w, "gamma", skills.SkillPatch{Rev: d.Rev, Name: &nn}))
+		renameInStore(t, e, "gamma", "gamma-2", "", "")
 		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/gamma"); st.Status != "update" {
 			t.Errorf("renamed: %+v", st)
 		}
 		orig = strings.Replace(orig, "name: gamma", "name: gamma-2", 1)
-		ok(t, fill(e, w, "gamma-2", strings.Replace(orig, "One.", "Edited.", 1)))
+		ok(t, e.EditImportedForTest(ctx, w, "gamma-2", strings.Replace(orig, "One.", "Edited.", 1)))
 		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: picks("skills/eng/gamma")}))
 		if x := resultOf(t, r, "skills/eng/gamma"); x.Result != "updated" {
 			t.Fatalf("result = %+v", x)
@@ -522,19 +549,10 @@ func TestSourceIsShown(t *testing.T) {
 			t.Errorf("events = %+v", evs)
 		}
 		// Local edit and publish: modified.
-		putFile(t, e, w, "beta", "extra.txt", []byte("mine"))
+		ok(t, e.EditImportedForTest(ctx, w, "beta", string(must(e.DraftFile(ctx, w, "beta", "SKILL.md")).Content)+"\nMine.\n"))
 		publish(t, e, w, "beta", 2)
 		if doc = must(e.GetSkill(ctx, reader(), "beta", 0)); doc.Source == nil || !doc.Source.Modified {
 			t.Errorf("source after an edit = %+v", doc.Source)
-		}
-		// Restoring version 1 brings its source back.
-		must(e.RepoImport(ctx, ag, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: []skills.RepoPick{{Path: "skills/eng/beta"}}}))
-		if d := must(e.GetDraft(ctx, w, "beta")); d.Source == nil || d.Source.SHA != shaV2 {
-			t.Fatalf("source = %+v", d.Source)
-		}
-		d := must(e.Restore(ctx, w, "beta", 1, rev(t, e, "beta")))
-		if d.Source == nil || d.Source.SHA != shaV1 || d.Source.Version != "v1" {
-			t.Errorf("restored source = %+v", d.Source)
 		}
 	})
 }

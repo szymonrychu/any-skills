@@ -121,8 +121,7 @@ func TestLiveMattpocockSkills(t *testing.T) {
 	if len(d.Cards) == 0 {
 		t.Fatal("grilling has no cards")
 	}
-	last := d.Cards[len(d.Cards)-1]
-	must(e.UpdateCard(ctx, w, last.ID, skills.CardPatch{Rev: last.Rev, Body: &[]string{last.Body + "\nChanged here.\n"}[0]}))
+	ok(t, e.EditImportedForTest(ctx, w, "grilling", string(must(e.DraftFile(ctx, w, "grilling", "SKILL.md")).Content)+"\nChanged here.\n"))
 	var s2 skills.RepoScan
 	timed("scan v1.3.2", func() {
 		s2 = must(e.RepoScan(ctx, w, skills.RepoScanInput{Repo: live, Version: "v1.3.2"}))

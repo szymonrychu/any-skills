@@ -113,9 +113,9 @@ func TestUndeleteNameTaken(t *testing.T) {
 func TestUndeleteSourceTaken(t *testing.T) {
 	defer guard(t)
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
-		ctx, w, adm := t.Context(), writer(), admin()
+		ctx, adm := t.Context(), admin()
 		importAs(t, e, "tdd", "git", "owner/repo", "skills/tdd", "# T\n")
-		ok(t, e.DeleteSkill(ctx, w, "tdd", must(e.GetDraft(ctx, w, "tdd")).Rev))
+		ok(t, e.DeleteSkill(ctx, adm, "tdd", must(e.GetDraft(ctx, adm, "tdd")).Rev))
 		importAs(t, e, "tdd-2", "git", "owner/repo", "skills/tdd", "# T\n")
 
 		_, err := e.UndeleteSkill(ctx, adm, idOf(t, e, "tdd"), skills.UndeleteInput{})

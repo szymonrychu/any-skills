@@ -46,6 +46,23 @@ func (e *Engine) DeleteFileAndDropForTest(ctx context.Context, p skills.Principa
 	return err
 }
 
+// EditImportedForTest writes markdown (editing form) into the draft of a skill,
+// whatever its source, as an edit made before imported skills were read-only.
+func (e *Engine) EditImportedForTest(ctx context.Context, p skills.Principal, name, markdown string) error {
+	return e.write(ctx, p, skills.RoleWrite, func(tx *store.Tx) error {
+		s, err := e.lockedSkill(ctx, tx, p.TenantID, name)
+		if err != nil {
+			return err
+		}
+		if err := e.fillDraft(ctx, tx, p.TenantID, &s, markdown); err != nil {
+			return err
+		}
+		s.DraftRev++
+		s.Changed = true
+		return tx.UpdateSkillRow(ctx, p.TenantID, s)
+	})
+}
+
 // ClearDescriptionForTest empties the description of a skill, which no call can
 // do, so that the refusal of an import without one can be tested.
 func (e *Engine) ClearDescriptionForTest(ctx context.Context, p skills.Principal, name string) error {

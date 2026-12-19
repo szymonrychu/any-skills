@@ -460,7 +460,7 @@ func TestSourceModifiedOnPublish(t *testing.T) {
 	e := newEngine(t)
 	ctx, w := t.Context(), writer()
 	importAs(t, e, "a", "git", "owner/repo", "skills/a", "# A\n")
-	putFile(t, e, w, "a", "notes.txt", []byte("changed here"))
+	ok(t, e.EditImportedForTest(ctx, w, "a", string(must(e.DraftFile(ctx, w, "a", "SKILL.md")).Content)+"\nChanged here.\n"))
 	publish(t, e, w, "a", 1)
 	v := must(e.Versions(ctx, w, "a"))[0]
 	if v.Source == nil || v.Source.Repo != "owner/repo" || !v.Source.Modified {
