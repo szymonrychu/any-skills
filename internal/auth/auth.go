@@ -117,6 +117,21 @@ func unauthenticated(reason string) error { return &skills.Unauthenticated{Reaso
 // *skills.Unauthenticated naming the reason category, a tenant that cannot be
 // selected skills.ErrForbidden. No error carries token or claim values.
 func (v *Verifier) Authenticate(r *http.Request) (skills.Principal, error) {
+	p, err := v.Identify(r)
+	if err != nil {
+		return skills.Principal{}, err
+	}
+	p, err = v.Select(p, r.Header.Get(skills.TenantHeader))
+	if err != nil {
+		return skills.Principal{}, err
+	}
+	return v.resolve(p), nil
+}
+
+// Identify is Authenticate without the tenant selection: it verifies the
+// bearer token and maps it to a principal whose tenant is still unselected
+// when tenancy.tenants is set.
+func (v *Verifier) Identify(r *http.Request) (skills.Principal, error) {
 	scheme, raw, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" {
 		return skills.Principal{}, unauthenticated("missing token")
@@ -151,11 +166,25 @@ func (v *Verifier) Authenticate(r *http.Request) (skills.Principal, error) {
 	}
 	p := v.MapClaims(claims, tok.Subject)
 	v.applyAgent(r, claims, &p)
-	p, err = v.Select(p, r.Header.Get(skills.TenantHeader))
-	if err != nil {
-		return skills.Principal{}, err
+	return p, nil
+}
+
+// Listing is the tenants p may select, in config order (just its own tenant
+// without tenancy.tenants), and tenancy.default_tenant when it is among them,
+// else "".
+func (v *Verifier) Listing(p skills.Principal) ([]skills.TenantID, skills.TenantID) {
+	granted := []skills.TenantID{}
+	if len(v.tenancy.Tenants) == 0 {
+		if p.TenantID != "" {
+			granted = append(granted, p.TenantID)
+		}
+	} else {
+		granted = append(granted, v.Tenants(p.Groups)...)
 	}
-	return v.resolve(p), nil
+	if d := skills.TenantID(v.tenancy.DefaultTenant); slices.Contains(granted, d) {
+		return granted, d
+	}
+	return granted, ""
 }
 
 // agentNameRe is the shape of a valid agent header value (C9).

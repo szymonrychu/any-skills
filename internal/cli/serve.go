@@ -85,7 +85,7 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 		if err != nil {
 			return err
 		}
-		o.Auth = v.Authenticate
+		o.Auth, o.Identify, o.Tenants = v.Authenticate, v.Identify, v.Listing
 		o.Resource = api.NewProtectedResource(cfg.Server.PublicURL, iss)
 		if cfg.Server.Has(config.RoleUI) {
 			login, err = web.NewOIDC(ctx, web.OIDCConfig{
