@@ -589,12 +589,22 @@ async function run() {
   await step(L("light and dark colours come from the page's CSS variables"), async () => {
     await openEditor(page, "notes", notes.id);
     const bg = () => page.evaluate(() => getComputedStyle(document.querySelector(".ed-host").shadowRoot.querySelector(".cm-editor")).backgroundColor);
+    const surface = () => page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--surface)";
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    });
     const light = await bg();
+    const lightSurface = await surface();
     await page.emulateMedia({ colorScheme: "dark" });
     const dark = await bg();
+    const darkSurface = await surface();
     await page.emulateMedia({ colorScheme: "light" });
-    assert.equal(light, "rgb(255, 255, 255)");
-    assert.equal(dark, "rgb(23, 26, 32)");
+    assert.equal(light, lightSurface);
+    assert.equal(dark, darkSurface);
+    assert.notEqual(light, dark);
   });
 
   await step(L("zero CSP violations and console errors on the skill page"), () => clean(page, errors, "skill page"));
