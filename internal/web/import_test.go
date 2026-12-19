@@ -13,6 +13,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/ghskills"
 	"github.com/szymonrychu/any-skills/internal/ghskills/ghskillstest"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/store"
 	"github.com/szymonrychu/any-skills/internal/web"
 )
 
@@ -72,6 +73,33 @@ func (s *site) scanned() {
 		}
 	}
 	s.mk("w", "taken-name", "misc", "# T\n\nText.\n")
+}
+
+// editImported edits an imported skill as before imports were read-only: the
+// source is taken off for the edit and put back.
+func (s *site) editImported(name, text string) {
+	s.t.Helper()
+	ctx := s.t.Context()
+	source := func(src *store.SkillSource) *store.SkillSource {
+		var was *store.SkillSource
+		err := s.st.Tx(ctx, func(tx *store.Tx) error {
+			sk, err := tx.SkillByName(ctx, tenantA, name)
+			if err != nil {
+				return err
+			}
+			was, sk.Source = sk.Source, src
+			return tx.UpdateSkillRow(ctx, tenantA, sk)
+		})
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		return was
+	}
+	was := source(nil)
+	if _, err := s.e.ImportOutline(ctx, s.who("w"), name, "SKILL.md", text, s.draft(name).DraftRev); err != nil {
+		s.t.Fatal(err)
+	}
+	source(was)
 }
 
 func (u *user) scan(repo, version, folder string) (*http.Response, string) {
@@ -312,10 +340,7 @@ func TestSourceOnSkillPage(t *testing.T) {
 	link := `href="https://github.com/` + repoName + `/tree/` + shaV1 + `/engineering/tdd"`
 	wantAll(t, fullMain(body), link, `rel="noopener noreferrer"`, "v1", "aaaaaaa", `href="/import?folder=engineering%2Ftdd&amp;repo=example-org%2Fskills"`)
 	lacks(t, fullMain(body), "changed here")
-	d := s.draft("review")
-	if _, err := s.e.ImportOutline(s.t.Context(), s.who("w"), "review", "SKILL.md", s.text("review")+"\nEdited here.\n", d.DraftRev); err != nil {
-		t.Fatal(err)
-	}
+	s.editImported("review", s.text("review")+"\nEdited here.\n")
 	s.publishReal("w", "review") // the published text differs from the import: modified
 	_, body = u.get("/skills/review")
 	wantAll(t, fullMain(body), "changed here")

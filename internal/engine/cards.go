@@ -82,6 +82,9 @@ func (e *Engine) openCard(ctx context.Context, tx *store.Tx, t skills.TenantID, 
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := readOnlyImport(s); err != nil {
+		return nil, nil, err
+	}
 	if c, err = tx.GetCard(ctx, t, id); err != nil { // read again under the lock
 		return nil, nil, err
 	}
@@ -312,7 +315,7 @@ func (e *Engine) AddCard(ctx context.Context, p skills.Principal, name string, i
 			return err
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}
@@ -359,7 +362,7 @@ func (e *Engine) AddCardTree(ctx context.Context, p skills.Principal, name strin
 			return err
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}

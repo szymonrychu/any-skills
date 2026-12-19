@@ -205,9 +205,6 @@ func TestRestoreMakesADraft(t *testing.T) {
 		}))
 		publish(t, e, w, "a", 1)
 
-		d := must(e.GetDraft(ctx, w, "a"))
-		putFile(t, e, w, "a", "f.txt", []byte("two"))
-		putFile(t, e, w, "a", "g.txt", []byte("g"))
 		ok(t, e.Store().Tx(ctx, func(tx *store.Tx) error {
 			s, err := tx.SkillByName(ctx, tenantA, "a")
 			if err != nil {
@@ -216,6 +213,9 @@ func TestRestoreMakesADraft(t *testing.T) {
 			s.Source = nil
 			return tx.UpdateSkillRow(ctx, tenantA, s)
 		}))
+		d := must(e.GetDraft(ctx, w, "a"))
+		putFile(t, e, w, "a", "f.txt", []byte("two"))
+		putFile(t, e, w, "a", "g.txt", []byte("g"))
 		_ = d
 		ok(t, fill(e, w, "a", "# A\n\nSecond.\n"))
 		publish(t, e, w, "a", 2)

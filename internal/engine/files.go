@@ -158,7 +158,7 @@ func (e *Engine) PutFile(ctx context.Context, p skills.Principal, name string, i
 			return err
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}
@@ -219,7 +219,7 @@ func (e *Engine) DeleteFile(ctx context.Context, p skills.Principal, name, path 
 			return err
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}

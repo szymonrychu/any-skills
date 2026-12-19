@@ -39,7 +39,7 @@ func (e *Engine) ImportOutline(ctx context.Context, p skills.Principal, name, fi
 			return err
 		}
 		t := p.TenantID
-		s, err := e.lockedSkill(ctx, tx, t, name)
+		s, err := e.editableSkill(ctx, tx, t, name)
 		if err != nil {
 			return err
 		}

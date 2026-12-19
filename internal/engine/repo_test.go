@@ -147,7 +147,7 @@ func TestScanChangesNothing(t *testing.T) {
 		f, _ := fakeRepo(t)
 		useGitHub(e, f)
 		importV1(t, e, "skills/eng/alpha", "skills/eng/beta", "skills/eng/gamma", "skills/eng/gone")
-		ok(t, fill(e, writer(), "gamma", "# Gamma\n\nEdited here.\n"))
+		ok(t, e.EditImportedForTest(t.Context(), writer(), "gamma", "# Gamma\n\nEdited here.\n"))
 		mk(t, e, "tk", "eng", "# Tk\n")
 		before := dump(t, e)
 		if before != dump(t, e) || len(before) < 1000 {

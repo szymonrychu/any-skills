@@ -240,7 +240,7 @@ func (e *Engine) putNew(ctx context.Context, tx *store.Tx, p skills.Principal, i
 
 func (e *Engine) putExisting(ctx context.Context, tx *store.Tx, p skills.Principal, in skills.PutInput) (store.Skill, error) {
 	t := p.TenantID
-	s, err := e.lockedSkill(ctx, tx, t, in.Name)
+	s, err := e.editableSkill(ctx, tx, t, in.Name)
 	if err != nil {
 		return store.Skill{}, err
 	}
