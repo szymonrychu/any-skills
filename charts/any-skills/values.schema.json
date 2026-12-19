@@ -73,11 +73,13 @@
       }
     },
     "containerPort": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "viewsContainerPort": {"type": "integer", "minimum": 1, "maximum": 65535},
     "service": {
       "type": "object",
       "properties": {
         "type": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
-        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "viewsPort": {"type": "integer", "minimum": 1, "maximum": 65535}
       }
     },
     "ingress": {
