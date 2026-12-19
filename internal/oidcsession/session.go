@@ -55,10 +55,11 @@ type Store interface {
 // Session is what a request is allowed to act as: the app's identity, as the
 // Map of the Config made it, and the subject of the ID token.
 type Session struct {
-	Subject   string
-	Identity  json.RawMessage
-	ExpiresAt time.Time // until when the identity may be used (a stream tells its client)
-	idToken   *string
+	Subject     string
+	Identity    json.RawMessage
+	ExpiresAt   time.Time // until when the identity may be used (a stream tells its client)
+	idToken     *string
+	accessToken *string
 }
 
 // IDToken is the login's ID token, only from Current, for server-side use; it may
@@ -69,6 +70,16 @@ func (s Session) IDToken() string {
 		return ""
 	}
 	return *s.idToken
+}
+
+// AccessToken is the login's access token, only from Current, for server-side
+// use; it may be past expiry by the skew while the issuer is slow (ExpiresAt
+// tells). Never log it or send it to the browser.
+func (s Session) AccessToken() string {
+	if s.accessToken == nil {
+		return ""
+	}
+	return *s.accessToken
 }
 
 var (

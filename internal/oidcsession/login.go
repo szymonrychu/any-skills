@@ -82,7 +82,7 @@ func (m *Manager) Callback(w http.ResponseWriter, r *http.Request) (Login, error
 		return Login{}, errors.New("identity refused")
 	}
 	now := m.now()
-	pl := payload{Subject: id.Subject, Identity: identity, Refresh: tok.RefreshToken, IDToken: raw}
+	pl := payload{Subject: id.Subject, Identity: identity, Refresh: tok.RefreshToken, IDToken: raw, Access: tok.AccessToken}
 	refreshAt, expiresAt, endsAt := m.times(tok, id, now, tok.RefreshToken != "")
 	cookie, err := randomHandle()
 	if err != nil {

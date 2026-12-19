@@ -106,6 +106,7 @@ func (m *Manager) refresh(ctx context.Context, rec Record, p payload, now time.T
 	if tok.RefreshToken != "" {
 		p.Refresh = tok.RefreshToken
 	}
+	p.Access = tok.AccessToken
 	// Every refresh must prove the identity again. An answer without an ID token
 	// proves nothing, so it ends the session like a refused refresh.
 	raw, _ := tok.Extra("id_token").(string)
