@@ -2,3 +2,7 @@ title = "any-skills gitleaks config"
 
 [extend]
 useDefault = true
+
+[[allowlists]]
+description = "vendored mermaid bundle, sha256 in mermaid.VERSION"
+paths = ['''^internal/web/static/mermaid\.min\.js$''']

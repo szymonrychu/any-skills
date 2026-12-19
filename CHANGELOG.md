@@ -4,6 +4,9 @@
 
 ## v0.7.0 - 2026-12-19
 
+### Added
+
+- Diagrams on the skill page and the version page: a mermaid code fence in a card is drawn as an SVG diagram in the browser, from the mermaid file served by any-skills itself (no CDN, under the same Content-Security-Policy). The fence text stays in the stored markdown.
 - Views listener: `GET /views/home?q=&category=` returns what the home page shows (categories with their skills, search hits for `q`, the 10 latest publishes, and the deleted count for an admin) with the same role rules as the page. The page and the view share one builder and the page is unchanged.
 
 ## v0.6.0 - 2026-12-19

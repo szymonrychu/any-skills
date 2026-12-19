@@ -659,3 +659,5 @@ pre.current { white-space: pre-wrap; overflow-wrap: anywhere; }
   .side-panel { min-width: 0; }
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=submit]), select, textarea, .ce-body { font-size: 1rem; }
 }
+
+figure.mermaid { overflow: auto; max-width: 100%; margin: var(--app-space-4) 0; }

@@ -97,6 +97,7 @@ async function seed() {
   await api("POST", "/skills", { name: "bytes", description: "Exact bytes", category: "tools", markdown: BYTES_MD });
   await api("POST", "/skills", { name: "xss-probe", description: HOSTILE, category: "tools", markdown: "# xss-probe\n\nProbe.\n" });
   await api("POST", "/skills", { name: "notes", description: "Notes", category: "tools", markdown: "# Notes\n\nTop.\n\n## Scratch\n\nx\n" });
+  await api("POST", "/skills", { name: "diagram", description: "Diagram", category: "tools", markdown: "# Diagram\n\nTop.\n\n## Flow\n\n```mermaid\nflowchart TD\n  A-->B\n```\n" });
   await api("POST", "/skills", { name: "splitme", description: "Split", category: "tools", markdown: "# Splitme\n\nTop.\n\n## Part\r\n\r\na\u{1F600}b\r\nfirstsecond\r\n" });
 }
 const draft = (name) => api("GET", `/skills/${name}/draft`);
@@ -604,6 +605,18 @@ async function run() {
     assert.equal(light, lightSurface);
     assert.equal(dark, darkSurface);
     assert.notEqual(light, dark);
+  });
+
+  await step(L("a mermaid fence is drawn on the skill page and the version page, under the CSP"), async () => {
+    await publish("diagram");
+    const p = await ctx.newPage();
+    const errs = await watch(p);
+    for (const u of ["/skills/diagram", "/skills/diagram/versions/1"]) {
+      await p.goto(base + u);
+      await p.waitForSelector("figure.mermaid svg");
+      await clean(p, errs, u);
+    }
+    await p.close();
   });
 
   await step(L("zero CSP violations and console errors on the skill page"), () => clean(page, errors, "skill page"));

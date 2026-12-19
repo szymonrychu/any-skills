@@ -6,4 +6,5 @@
 <p>{{.Doc.Description}}</p>
 {{if .Doc.Files}}<section class="panel"><h2>Files</h2><ul>{{range .Doc.Files}}<li><a href="{{fileURL $.Name .Path}}?version={{$.N}}">{{.Path}}</a> <span class="muted">{{.Size}} bytes</span></li>{{end}}</ul></section>{{end}}
 <div id="outline" class="outline">{{range .Cards}}<article class="ol-card lvl-{{.Depth}}"><h2 class="ct">{{.Title}}</h2><div class="ol-body">{{.BodyHTML}}</div></article>{{end}}</div>
+<script defer src="{{asset "mermaid-init.js"}}" data-mermaid="{{asset "mermaid.min.js"}}"></script>
 {{template "foot" .}}
