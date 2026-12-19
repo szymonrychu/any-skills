@@ -151,7 +151,7 @@ func TestUnauthenticatedGets401WithResourceMetadataAndScope(t *testing.T) {
 		o.Resource = api.NewProtectedResource("https://skills.example/", "https://idp.example")
 		o.MCP = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("MCP reached without auth") })
 	})
-	const scope = `scope="openid profile offline_access"`
+	const scope = `scope="openid profile"`
 	for path, want := range map[string]string{
 		"/api/v1/whoami": `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource", ` + scope,
 		"/mcp":           `Bearer resource_metadata="https://skills.example/.well-known/oauth-protected-resource/mcp", ` + scope,
@@ -163,7 +163,7 @@ func TestUnauthenticatedGets401WithResourceMetadataAndScope(t *testing.T) {
 	}
 	code, body, _ := do(t, "GET", ts.URL+"/.well-known/oauth-protected-resource", "")
 	if code != 200 || !strings.Contains(body, `"authorization_servers":["https://idp.example"]`) ||
-		!strings.Contains(body, `"scopes_supported":["openid","profile","offline_access"]`) {
+		!strings.Contains(body, `"scopes_supported":["openid","profile"]`) {
 		t.Errorf("metadata = %d %s", code, body)
 	}
 }
@@ -176,7 +176,7 @@ func TestMCPHasItsOwnPathSuffixedResourceMetadata(t *testing.T) {
 		o.MCP = http.NotFoundHandler()
 	})
 	code, body, _ := do(t, "GET", ts.URL+"/.well-known/oauth-protected-resource/mcp", "")
-	want := `{"resource":"https://skills.example/mcp","authorization_servers":["https://idp.example"],"bearer_methods_supported":["header"],"scopes_supported":["openid","profile","offline_access"]}`
+	want := `{"resource":"https://skills.example/mcp","authorization_servers":["https://idp.example"],"bearer_methods_supported":["header"],"scopes_supported":["openid","profile"]}`
 	if code != 200 || strings.TrimSpace(body) != want {
 		t.Errorf("mcp metadata = %d %s, want %s", code, body, want)
 	}
