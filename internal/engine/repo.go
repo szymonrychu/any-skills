@@ -628,13 +628,10 @@ func (e *Engine) importOne(ctx context.Context, tx *store.Tx, p skills.Principal
 		if err != nil {
 			return res, err
 		}
-		switch {
-		case cur == up:
+		if cur == up {
 			result = statusUnchanged
-		case cur == s.Source.Digest || pick.Overwrite:
+		} else {
 			result = "updated"
-		default:
-			return res, skills.Refused(skills.ErrConflict, fmt.Sprintf("%s was changed here since version %s was imported; pass overwrite to replace it", s.Name, s.Source.Version))
 		}
 		if err := e.importUpdate(ctx, tx, p, &s, c, pick, result); err != nil {
 			return res, err

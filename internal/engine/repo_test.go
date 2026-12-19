@@ -300,7 +300,7 @@ func TestUpdateFollowsRepoAndPath(t *testing.T) {
 	})
 }
 
-func TestEditedIsRefused(t *testing.T) {
+func TestSyncReplacesAnEditedImport(t *testing.T) {
 	defer guard(t)
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		f, _ := fakeRepo(t)
@@ -308,12 +308,6 @@ func TestEditedIsRefused(t *testing.T) {
 		ctx, w := t.Context(), writer()
 		importV1(t, e, "skills/eng/gamma")
 		orig := string(must(e.DraftFile(ctx, w, "gamma", "SKILL.md")).Content)
-		import2 := func(overwrite bool) skills.RepoResult {
-			p := picks("skills/eng/gamma")
-			p[0].Overwrite = overwrite
-			r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: p}))
-			return resultOf(t, r, "skills/eng/gamma")
-		}
 		// Renaming alone is no edit.
 		d := must(e.GetDraft(ctx, w, "gamma"))
 		nn := "gamma-2"
@@ -321,21 +315,11 @@ func TestEditedIsRefused(t *testing.T) {
 		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/gamma"); st.Status != "update" {
 			t.Errorf("renamed: %+v", st)
 		}
-		// An edit is one; undoing it is none.
 		orig = strings.Replace(orig, "name: gamma", "name: gamma-2", 1)
 		ok(t, fill(e, w, "gamma-2", strings.Replace(orig, "One.", "Edited.", 1)))
-		x := import2(false)
-		const text = "gamma-2 was changed here since version v1 was imported; pass overwrite to replace it"
-		if x.Result != "refused" || x.Reason != text {
+		r := must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: repo, Version: "v2", SHA: shaV2, Skills: picks("skills/eng/gamma")}))
+		if x := resultOf(t, r, "skills/eng/gamma"); x.Result != "updated" {
 			t.Fatalf("result = %+v", x)
-		}
-		ok(t, fill(e, w, "gamma-2", orig))
-		if st := statusOf(t, scanOf(t, e, "v2"), "skills/eng/gamma"); st.Status != "update" {
-			t.Errorf("edit undone: %+v", st)
-		}
-		ok(t, fill(e, w, "gamma-2", strings.Replace(orig, "One.", "Edited again.", 1)))
-		if x := import2(true); x.Result != "updated" {
-			t.Fatalf("overwrite: %+v", x)
 		}
 		if got := string(must(e.DraftFile(ctx, w, "gamma-2", "SKILL.md")).Content); !strings.Contains(got, "Two.") || strings.Contains(got, "Edited") {
 			t.Errorf("text = %q", got)

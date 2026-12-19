@@ -142,23 +142,10 @@ func TestLiveMattpocockSkills(t *testing.T) {
 	timed("import v1.3.2", func() {
 		imp = must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: live, Version: "v1.3.2", SHA: s2.SHA, Skills: picks(paths...)}))
 	})
-	refused := 0
 	for _, r := range imp.Results {
 		if r.Result == "refused" {
-			refused++
-			if r.Skill != "" && r.Skill != "grilling" || !strings.Contains(r.Reason, "grilling was changed here") {
-				t.Errorf("refused: %+v", r)
-			}
+			t.Errorf("refused: %+v", r)
 		}
-	}
-	if refused != 1 {
-		t.Errorf("%d refused", refused)
-	}
-	over := picks(pathOf(s2, "grilling"))
-	over[0].Overwrite = true
-	imp = must(e.RepoImport(ctx, w, skills.RepoImportInput{Repo: live, Version: "v1.3.2", SHA: s2.SHA, Skills: over}))
-	if imp.Results[0].Result != "updated" {
-		t.Errorf("overwrite = %+v", imp.Results[0])
 	}
 
 	_, err := e.RepoScan(ctx, w, skills.RepoScanInput{Repo: live, Version: "v9.9.9"})

@@ -227,15 +227,6 @@ func TestPerSkillFields(t *testing.T) {
 	if got := s.text("review"); strings.Contains(got, "Edited here") || !strings.Contains(got, "Look twice") {
 		t.Errorf("overwrite did not replace review:\n%s", got)
 	}
-	// without overwrite the edited one is refused and named
-	s2, _, _ := importSite(t)
-	s2.scanned()
-	resp, body = s2.as("w").importForm(shaV2, url.Values{"pick": {"engineering/review", "misc/notes"}})
-	wantStatus(t, resp, body, 200)
-	wantAll(t, fullMain(body), "refused", "was changed here since", "imported")
-	if got := s2.text("review"); !strings.Contains(got, "Edited here") {
-		t.Errorf("a refused skill was changed")
-	}
 }
 
 func TestResultPage(t *testing.T) {
