@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Skills imported from one GitHub repository link to each other: a mention in the upstream text (`/name`, a `name` skill, `prefix:name`, a link to `name/SKILL.md`, `[[skill:name]]`) becomes a link in the graph and the mention lists whatever order the skills were imported in; the text is not changed.
+- Imported skills are read-only: writers cannot edit, rename, move, restore or change the files of one (the refusal says to import again); Publish stays, and only an admin can delete one.
+- Breaking: `overwrite` is removed from the import API, the MCP `repo_import` tool, the CLI and the web form. A sync always replaces local edits.
+- New `any-skills admin reindex`: re-links imported skills, lists imports edited before this change and keeps each as `<name>-local`.
+
 ## v0.3.0 - 2026-12-19
 
 - Web UI: restyled to the material-you-compact standard of any-agents. Compact space, shape and type tokens, Material 3 colour roles (light, dark, high contrast) from the default seed `#1F6F78`, and Google Sans Flex and Google Sans Code as self-hosted fonts replace Inter and JetBrains Mono. Below 600px the sidebar stacks, tables scroll in their own box, the skill page side panel no longer forces a width and inputs are at least 16px, so a 360px phone shows no horizontal overflow and iOS does not zoom. The editor theme reads its font size, radius and padding from the same tokens. Static files are linked with a content hash (`?v=`), so a changed file is never served stale from the one hour cache. `mise run test:browser` checks no overflow, first row height of 72px or less and input size at 360, 768 and 1280 pixels, and `mise run lint` runs `scripts/check-design.sh` (no hex colour outside `:root`, no px font size in `app.css`).
