@@ -232,7 +232,12 @@ func quoted(s string) string {
 // adapted is the SKILL.md of c with the header naming the skill name; every
 // other byte is as found.
 func adapted(c candidate, name string) (string, error) {
-	doc, err := skillmd.Parse(string(c.found.Markdown), name)
+	return renamed(string(c.found.Markdown), name)
+}
+
+// renamed is the text with the name in its header, if it has one, set to name.
+func renamed(markdown, name string) (string, error) {
+	doc, err := skillmd.Parse(markdown, name)
 	if err != nil {
 		return "", public(err)
 	}
