@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.5.0 - 2026-12-19
+
 - Skills imported from one GitHub repository link to each other: a mention in the upstream text (`/name`, a `name` skill, `prefix:name`, a link to `name/SKILL.md`, `[[skill:name]]`) becomes a link in the graph and the mention lists whatever order the skills were imported in; the text is not changed.
 - Imported skills are read-only: writers cannot edit, rename, move, restore or change the files of one (the refusal says to import again); Publish stays, and only an admin can delete one.
 - Breaking: `overwrite` is removed from the import API, the MCP `repo_import` tool, the CLI and the web form. A sync always replaces local edits.
