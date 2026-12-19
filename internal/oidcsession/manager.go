@@ -170,6 +170,7 @@ type payload struct {
 	Identity json.RawMessage `json:"p"`
 	Refresh  string          `json:"r,omitempty"`
 	IDToken  string          `json:"i,omitempty"` // the id_token_hint of the logout
+	Access   string          `json:"a,omitempty"`
 }
 
 func (p payload) session(expiresAt time.Time) Session {
@@ -179,6 +180,7 @@ func (p payload) session(expiresAt time.Time) Session {
 func (p payload) currentSession(expiresAt time.Time) Session {
 	s := p.session(expiresAt)
 	s.idToken = &p.IDToken
+	s.accessToken = &p.Access
 	return s
 }
 

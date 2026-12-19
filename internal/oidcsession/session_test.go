@@ -463,3 +463,55 @@ func TestIDTokenIsOnlyOnCurrentAndNeverPrinted(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrentGivesTheAccessTokenAndARefreshReplacesIt(t *testing.T) {
+	r := newRig(t)
+	r.login("/")
+	req := func() *http.Request {
+		q := httptest.NewRequest(http.MethodGet, "/", nil)
+		q.AddCookie(&http.Cookie{Name: "app_session", Value: r.cookie("app_session")})
+		return q
+	}
+	stored := func() string {
+		rec, _, _ := r.store.Get(t.Context(), idOf(t, r))
+		var p struct {
+			A string `json:"a"`
+		}
+		_ = json.Unmarshal([]byte(openData(t, r, rec)), &p)
+		return p.A
+	}
+	s, err := r.mgrs[0].Current(req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := s.AccessToken()
+	if first == "" || first != stored() {
+		t.Fatalf("Current token %q, stored %q", first, stored())
+	}
+	r.clock.Add(50 * time.Second)
+	s, err = r.mgrs[0].Current(req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := s.AccessToken()
+	if second == "" || second == first || second != stored() {
+		t.Fatalf("after refresh token %q (first %q, stored %q)", second, first, stored())
+	}
+	if p, err := r.mgrs[0].Peek(req()); err != nil || p.AccessToken() != "" {
+		t.Errorf("Peek gave a token (%v)", err)
+	}
+	if o, ok := originOf(r); !ok || o.AccessToken() != "" {
+		t.Errorf("Origin gave a token (ok %v)", ok)
+	}
+	j, _ := json.Marshal(s)
+	for name, out := range map[string]string{
+		"%+v": fmt.Sprintf("%+v", s), "%#v": fmt.Sprintf("%#v", s), "json": string(j), "logs": r.logs.String(),
+	} {
+		if strings.Contains(out, second) || strings.Contains(out, first) {
+			t.Errorf("%s shows an access token", name)
+		}
+	}
+	if n := len(r.cookie("app_session")); n > 128 {
+		t.Errorf("session cookie is %d characters, want at most 128", n)
+	}
+}
