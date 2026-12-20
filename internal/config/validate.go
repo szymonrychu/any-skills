@@ -131,6 +131,7 @@ func (c Config) Validate() error {
 		}
 		t.Access.validate(&p, path+".access")
 	}
+	c.validateFeed(&p)
 	c.Access.validate(&p, "access")
 	if c.Remote.URL != "" && !httpURL(c.Remote.URL) {
 		p.add("remote.url: must be an http or https URL")
@@ -188,4 +189,37 @@ func (c Config) ValidateServe() error {
 		}
 	}
 	return p.err()
+}
+
+func (c Config) validateFeed(p *problems) {
+	f := c.Tenancy.Feed
+	for i, id := range f.Reserved {
+		if !tenantRe.MatchString(id) {
+			p.add("tenancy.feed.reserved[%d]: %q must match %s", i, id, tenantRe)
+		}
+	}
+	if f.URL == "" {
+		return
+	}
+	if !httpURL(f.URL) {
+		p.add("tenancy.feed.url: %q must be an http or https URL", f.URL)
+	}
+	if f.TokenFile == "" {
+		p.add("tenancy.feed.token_file: required when tenancy.feed.url is set")
+	}
+	if len(c.Tenancy.Tenants) == 0 {
+		p.add("tenancy.feed.url: needs at least one declared tenant in tenancy.tenants")
+	}
+	if f.Every < time.Second {
+		p.add("tenancy.feed.every: %s is below the least, 1s", f.Every)
+	}
+	if f.Stale <= f.Every {
+		p.add("tenancy.feed.stale: %s must be more than tenancy.feed.every", f.Stale)
+	}
+	if len(f.Groups) == 0 {
+		p.add("tenancy.feed.groups: at least one group required when tenancy.feed.url is set")
+	}
+	if slices.Contains(f.Groups, wildcardGroup) {
+		p.add("tenancy.feed.groups: group %q is reserved for local.principal.groups", wildcardGroup)
+	}
 }

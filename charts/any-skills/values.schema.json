@@ -17,6 +17,13 @@
     },
     "global": {"type": "object"},
     "replicaCount": {"type": "integer", "minimum": 1},
+    "feed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "audience": {"type": "string", "minLength": 1}
+      }
+    },
     "insecure": {"type": "boolean"},
     "config": {
       "type": "object",

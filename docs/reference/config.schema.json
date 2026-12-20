@@ -324,6 +324,10 @@
           },
           "type": "array",
           "description": "Tenants declared in config, merged by name across layers; a caller selects one of those its groups admit; enabled: false removes one."
+        },
+        "feed": {
+          "$ref": "#/$defs/TenantFeed",
+          "description": "Console projects pulled from the projects feed and admitted as tenants on top of the declared ones; off when feed.url is empty."
         }
       },
       "additionalProperties": false,
@@ -351,6 +355,42 @@
       "additionalProperties": false,
       "type": "object",
       "description": "TenantConfig declares one tenant and the groups admitted to it."
+    },
+    "TenantFeed": {
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Projects feed URL, for example http://feed.example.com:8088/projects; empty turns the feed off, and it needs at least one declared tenant."
+        },
+        "token_file": {
+          "type": "string",
+          "description": "File holding the bearer token sent to the feed, read at each poll; required with url."
+        },
+        "every": {
+          "type": "integer",
+          "description": "How often the feed is polled, at least 1s."
+        },
+        "stale": {
+          "type": "integer",
+          "description": "How long polls may fail before the feed tenants are dropped and only the declared ones stay, more than every."
+        },
+        "groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Token groups admitted to every feed tenant; at least one with url, never *."
+        },
+        "reserved": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Ids the feed may never add, each a valid tenant name."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
     },
     "UI": {
       "properties": {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/szymonrychu/any-skills/internal/config"
@@ -21,6 +22,7 @@ type Engine struct {
 	cfg    *config.Config
 	st     *store.Store
 	tenant skills.TenantID // the local tenant, "" when opened for every tenant
+	live   atomic.Pointer[[]config.TenantConfig]
 
 	gh         *ghskills.Client
 	agentRepos []string         // import.agent_repos, lower case
@@ -65,6 +67,18 @@ func New(ctx context.Context, cfg *config.Config, tenant string, opts ...Option)
 	return e, nil
 }
 
+func (e *Engine) SetTenants(list []config.TenantConfig) {
+	list = slices.Clone(list)
+	e.live.Store(&list)
+}
+
+func (e *Engine) tenants() []config.TenantConfig {
+	if l := e.live.Load(); l != nil {
+		return *l
+	}
+	return e.cfg.Tenancy.Tenants
+}
+
 // Close closes the store.
 func (e *Engine) Close() error { return e.st.Close() }
 
@@ -102,7 +116,7 @@ func (e *Engine) Tenants() []skills.TenantID {
 		return []skills.TenantID{e.tenant}
 	}
 	var out []skills.TenantID
-	for _, tc := range e.cfg.Tenancy.Tenants {
+	for _, tc := range e.tenants() {
 		out = append(out, skills.TenantID(tc.Name))
 	}
 	if out == nil {
@@ -114,7 +128,7 @@ func (e *Engine) Tenants() []skills.TenantID {
 // access is the tenant's own access block when non-empty, else the top-level one.
 func (e *Engine) access(t skills.TenantID) skills.Access {
 	a := e.cfg.Access
-	for _, tc := range e.cfg.Tenancy.Tenants {
+	for _, tc := range e.tenants() {
 		if skills.TenantID(tc.Name) == t && !tc.Access.IsZero() {
 			a = tc.Access
 		}

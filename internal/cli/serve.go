@@ -22,6 +22,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/mcpserver"
 	"github.com/szymonrychu/any-skills/internal/ociexport"
 	"github.com/szymonrychu/any-skills/internal/skills"
+	"github.com/szymonrychu/any-skills/internal/tenancyfeed"
 	"github.com/szymonrychu/any-skills/internal/web"
 )
 
@@ -96,6 +97,18 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 		}
 		o.Auth, o.Identify, o.Tenants = v.Authenticate, v.Identify, v.Listing
 		o.Resource = api.NewProtectedResource(cfg.Server.PublicURL, iss)
+		if f := cfg.Tenancy.Feed; f.URL != "" {
+			follower := tenancyfeed.New(tenancyfeed.Options{
+				URL: f.URL, TokenFile: f.TokenFile, Every: f.Every, Stale: f.Stale, Groups: f.Groups, Reserved: f.Reserved,
+				Declared: cfg.Tenancy.Tenants, Log: log,
+				Swap: func(list []config.TenantConfig) { v.SetTenants(list); e.SetTenants(list) },
+			})
+			fctx, stop := context.WithCancel(ctx)
+			done := make(chan struct{})
+			defer func() { <-done }()
+			defer stop()
+			go func() { defer close(done); follower.Run(fctx) }()
+		}
 		if cfg.Server.Has(config.RoleUI) {
 			login, err = web.NewOIDC(ctx, web.OIDCConfig{
 				Issuer: iss, ClientID: cfg.Auth.OIDC.ClientID, RedirectURL: strings.TrimRight(cfg.Server.PublicURL, "/") + "/auth/callback",
