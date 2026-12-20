@@ -234,6 +234,7 @@ func (t tools) public(err error) (msg, result string) {
 		ment    *skills.MentionedError
 		unknown *skills.UnknownSkillError
 		check   *skills.CheckError
+		unpub   *skills.UnpublishedDependencyError
 		subject *skills.SubjectError
 	)
 	switch {
@@ -247,6 +248,8 @@ func (t tools) public(err error) (msg, result string) {
 		return unknown.Error(), "not_found"
 	case errors.As(err, &check):
 		return check.Error(), "invalid"
+	case errors.As(err, &unpub):
+		return unpub.Error(), "invalid"
 	case errors.As(err, &refusal) && refusal.Kind != nil:
 		return refusal.Text, kindName(refusal.Kind)
 	case errors.As(err, &subject) && (errors.Is(subject, skills.ErrNotFound) || errors.Is(subject, skills.ErrExists)):

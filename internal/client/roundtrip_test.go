@@ -154,6 +154,7 @@ func TestTypedErrorsSurvive(t *testing.T) {
 		&skills.UnknownSkillError{Name: "git-workflw", Valid: []string{"code-review", "git-workflow"}},
 		&skills.UnknownSkillError{Name: "x"},
 		&skills.CheckError{Findings: []skills.Finding{{File: "SKILL.md", Line: 14, Kind: "GitHub token"}}},
+		&skills.UnpublishedDependencyError{Names: []string{"b", "c"}},
 	} {
 		f := &skillstest.Fake{DeleteSkillFunc: func(context.Context, skills.Principal, string, int) error { return fmt.Errorf("wrapped: %w", want) }}
 		ts := httptest.NewServer(api.New(api.Options{Service: f, Auth: api.Local(princ)}).Handler())

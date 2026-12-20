@@ -6,7 +6,7 @@
 
 **Cards.** The text of a skill is a tree of cards, one per markdown heading, with the text before the first heading in the top card. The tree is compiled into `SKILL.md` and read back byte for byte, so editing one card never reformats another. A card can be added, changed, moved, split, joined with the card before it, exploded into child cards, and deleted. Cards nest at most six levels deep.
 
-**References.** `[[skill:name]]` in a card mentions another skill. It is stored by id, so a rename does not break it. Agents and exports receive the current name in backticks. Code blocks, inline code and raw HTML are never read as references. The graph is made of these mentions.
+**References.** `[[skill:name]]` in a card mentions another skill. It is stored by id, so a rename does not break it. Agents and exports receive the current name in backticks. Code blocks, inline code and raw HTML are never read as references. The graph is made of these mentions. Mentions are dependencies: the closure of a skill is every published skill it mentions, transitively, dependencies first, each with the bundle image and path that hold it (`GET /api/v1/closure`, MCP `skill_closure`). A closure that reaches a skill without a published version is refused, naming all of them.
 
 **Draft and versions.** Editing changes the draft. **Publish** makes the next numbered version of the whole skill (text, files, description, trigger line). Agents read only published versions. Old versions stay and can be loaded into the draft again with restore. A skill without a published version is invisible to readers. Name and category are not versioned: they change for everybody at once.
 

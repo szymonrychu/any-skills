@@ -23,9 +23,9 @@ import (
 )
 
 var (
-	readerTools = []string{"category_list", "skill_list", "skill_search", "skill_get", "file_get", "graph", "history"}
+	readerTools = []string{"category_list", "skill_list", "skill_search", "skill_get", "file_get", "graph", "skill_closure", "history"}
 	writerTools = []string{
-		"category_list", "skill_list", "skill_search", "skill_get", "file_get", "graph", "history",
+		"category_list", "skill_list", "skill_search", "skill_get", "file_get", "graph", "skill_closure", "history",
 		"skill_create", "skill_update", "skill_delete", "skill_put",
 		"card_add", "card_tree_add", "card_update", "card_move", "card_split", "card_join", "card_explode", "card_delete",
 		"outline_get", "outline_import", "outline_publish", "file_put", "file_delete",
@@ -356,6 +356,38 @@ func TestHistoryByAndOrder(t *testing.T) {
 	}
 }
 
+func TestClosureToolAnswersDependenciesFirst(t *testing.T) {
+	svc := writerSvc()
+	svc.ClosureFunc = func(_ context.Context, _ skills.Principal, names []string) (skills.Closure, error) {
+		if len(names) != 1 || names[0] != "a" {
+			t.Errorf("names = %v", names)
+		}
+		return skills.Closure{Skills: []skills.ClosureSkill{
+			{Name: "b", Category: "git", Version: 2, Artifact: "reg/b@sha256:b", ArtifactPath: "b", RequiredBy: []string{"a"}},
+			{Name: "a", Category: "git", Version: 1, Requested: true, RequiredBy: []string{}},
+		}}, nil
+	}
+	srv := New(context.Background(), svc, Fixed(skills.Principal{}), quiet, Options{})
+	res := callTool(t, srv, "skill_closure", map[string]any{"names": []any{"a"}})
+	list := res.StructuredContent.(map[string]any)["skills"].([]any)
+	first, second := list[0].(map[string]any), list[1].(map[string]any)
+	if first["name"] != "b" || first["artifact"] != "reg/b@sha256:b" || second["name"] != "a" || second["requested"] != true {
+		t.Errorf("skills = %v", list)
+	}
+}
+
+func TestClosureToolShowsUnpublishedNames(t *testing.T) {
+	svc := writerSvc()
+	svc.ClosureFunc = func(context.Context, skills.Principal, []string) (skills.Closure, error) {
+		return skills.Closure{}, fmt.Errorf("wrapped: %w", &skills.UnpublishedDependencyError{Names: []string{"c"}})
+	}
+	srv := New(context.Background(), svc, Fixed(skills.Principal{}), quiet, Options{})
+	res := callTool(t, srv, "skill_closure", map[string]any{"names": []any{"a"}})
+	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "c have no published version") {
+		t.Errorf("result = %+v", res)
+	}
+}
+
 // TestEveryToolRuns calls every tool of the writer list once: the schemas of
 // inputs and outputs must accept what the tool itself produces.
 func TestEveryToolRuns(t *testing.T) {
@@ -436,6 +468,9 @@ func TestEveryToolRuns(t *testing.T) {
 	svc.GetFileFunc = func(context.Context, skills.Principal, string, string, int) (skills.File, error) {
 		return skills.File{}, nil
 	}
+	svc.ClosureFunc = func(context.Context, skills.Principal, []string) (skills.Closure, error) {
+		return skills.Closure{}, nil
+	}
 
 	srv := New(context.Background(), svc, Fixed(skills.Principal{}), quiet, Options{})
 	calls := toolArgs()
@@ -476,7 +511,7 @@ func toolArgs() map[string]map[string]any {
 	node := []any{map[string]any{"title": "t", "children": []any{map[string]any{"title": "u"}}}}
 	return map[string]map[string]any{
 		"category_list": nil, "skill_list": nil, "skill_search": {"query": "q"}, "skill_get": {"name": "a"},
-		"file_get": {"name": "a", "path": "f"}, "graph": nil, "history": nil,
+		"file_get": {"name": "a", "path": "f"}, "graph": nil, "skill_closure": {"names": []any{"a"}}, "history": nil,
 		"skill_create": {"name": "a", "description": "d", "category": "c"}, "skill_update": {"name": "a", "rev": 1, "new_name": "b"},
 		"skill_delete": {"name": "a", "rev": 1}, "skill_put": {"name": "a", "markdown": "m"},
 		"card_add": {"skill": "a", "title": "t"}, "card_tree_add": {"skill": "a", "nodes": node},

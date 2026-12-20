@@ -23,6 +23,7 @@ type Fake struct {
 	GetFileFunc        func(context.Context, skills.Principal, string, string, int) (skills.File, error)
 	VersionsFunc       func(context.Context, skills.Principal, string) ([]skills.Version, error)
 	GraphFunc          func(context.Context, skills.Principal, bool) (skills.Graph, error)
+	ClosureFunc        func(context.Context, skills.Principal, []string) (skills.Closure, error)
 	HistoryFunc        func(context.Context, skills.Principal, skills.HistoryFilter) ([]skills.Event, error)
 	CreateSkillFunc    func(context.Context, skills.Principal, skills.SkillInput) (skills.Draft, error)
 	UpdateSkillFunc    func(context.Context, skills.Principal, string, skills.SkillPatch) (skills.Draft, error)
@@ -139,6 +140,14 @@ func (s *Fake) Graph(ctx context.Context, p skills.Principal, drafts bool) (skil
 		return s.Unimplemented.Graph(ctx, p, drafts)
 	}
 	return s.GraphFunc(ctx, p, drafts)
+}
+
+// Closure calls ClosureFunc.
+func (s *Fake) Closure(ctx context.Context, p skills.Principal, names []string) (skills.Closure, error) {
+	if s.ClosureFunc == nil {
+		return s.Unimplemented.Closure(ctx, p, names)
+	}
+	return s.ClosureFunc(ctx, p, names)
 }
 
 // History calls HistoryFunc.
