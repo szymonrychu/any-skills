@@ -183,7 +183,20 @@ func TestBundlesPerCategory(t *testing.T) {
 	}
 	down.Store(false)
 	pass()
-	if got := summaryOf(t, e, "b").Artifact; got == b2.Artifact {
-		t.Fatalf("not exported after the registry came back: %q", got)
+	b3 := summaryOf(t, e, "b")
+	if b3.Artifact == "" || b3.Artifact == b2.Artifact || summaryOf(t, e, "a").Artifact != b3.Artifact || filesOf(t, b3.Artifact)["b/extra.txt"] != "three" {
+		t.Fatalf("not exported after the registry came back: %q", b3.Artifact)
+	}
+
+	ctx, p := t.Context(), e.LocalPrincipal()
+	ops := "ops"
+	must(e.UpdateSkill(ctx, p, "b", skills.SkillPatch{Rev: must(e.GetDraft(ctx, p, "b")).Rev, Category: &ops}))
+	pass()
+	a4, b4 := summaryOf(t, e, "a"), summaryOf(t, e, "b")
+	if !strings.Contains(b4.Artifact, "/categories/ops@") || b4.ArtifactPath != "b" || filesOf(t, b4.Artifact)["b/extra.txt"] != "three" {
+		t.Fatalf("moved skill: %q %q", b4.Artifact, b4.ArtifactPath)
+	}
+	if files := filesOf(t, a4.Artifact); a4.Artifact == b3.Artifact || files["b/SKILL.md"] != "" || files["a/SKILL.md"] == "" {
+		t.Fatalf("old category still holds the moved skill: %q %v", a4.Artifact, files)
 	}
 }

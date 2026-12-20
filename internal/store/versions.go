@@ -112,6 +112,16 @@ func (tx *Tx) UnexportedVersions(ctx context.Context) ([]VersionRef, error) {
 		WHERE s.deleted_at IS NULL AND v.artifact IS NULL ORDER BY s.tenant_id, s.name`)
 }
 
+// ClearCategoryArtifacts clears the artifact of the current version of every
+// live skill in category and of the skill skill, so the exporter bundles both
+// categories again. Call it after a skill leaves category.
+func (tx *Tx) ClearCategoryArtifacts(ctx context.Context, t skills.TenantID, category int64, skill skills.SkillID) error {
+	_, err := tx.exec(ctx, `UPDATE skill_versions SET artifact = NULL WHERE tenant_id = ? AND artifact IS NOT NULL AND EXISTS (
+		SELECT 1 FROM skills s WHERE s.tenant_id = skill_versions.tenant_id AND s.id = skill_versions.skill_id
+		AND s.published_version = skill_versions.version AND s.deleted_at IS NULL AND (s.category_id = ? OR s.id = ?))`, t, category, skill)
+	return err
+}
+
 // SetArtifact records the exported image of a version of a live skill, else skills.ErrNotFound.
 func (tx *Tx) SetArtifact(ctx context.Context, t skills.TenantID, skill skills.SkillID, version int, ref string) error {
 	n, err := tx.exec(ctx, `UPDATE skill_versions SET artifact = ? WHERE tenant_id = ? AND skill_id = ? AND version = ?`, ref, t, skill, version)

@@ -310,6 +310,11 @@ func (e *Engine) UpdateSkill(ctx context.Context, p skills.Principal, name strin
 			}
 			return err
 		}
+		if s.CategoryID != old.CategoryID {
+			if err := tx.ClearCategoryArtifacts(ctx, t, old.CategoryID, s.ID); err != nil {
+				return err
+			}
+		}
 		if s.Name != old.Name {
 			if err := e.event(ctx, tx, p, &s.ID, "skill_renamed", map[string]any{"from": old.Name, "to": s.Name, "rev": s.Rev}); err != nil {
 				return err
