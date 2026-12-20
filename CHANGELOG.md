@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.0 - 2026-12-20
+
 ### Added
 
 - A Fullscreen button on the graph page: the graph fills the window, Escape leaves it.
