@@ -4,11 +4,8 @@
 
 ### Changed
 
-<<<<<<< HEAD
 - OCI export builds one image per (tenant, category) at `<registry>/<repository>/<tenant>/categories/<category>:d-<12 hex>`, with a directory per current published skill, instead of one image per skill. `artifact` is the bundle reference and the new `artifact_path` is the skill's directory in it. The `SKILL.md` header in the image is normalized to the Agent Skills spec (other keys move into `metadata`), and a skill that cannot be normalized is left out with a warning. A migration clears the stored artifacts so every category is bundled on the first pass; backups are schema 4. See [OCI export](docs/guides/oci-export.md).
-=======
 - A caller granted several tenants and sending no tenant header now lands in `default_tenant` when it is among the granted ones; without it the request is still refused.
->>>>>>> origin/main
 
 ## v0.11.0 - 2026-12-20
 
