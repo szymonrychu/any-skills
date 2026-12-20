@@ -49,6 +49,7 @@ func (e *Engine) ToolSync(ctx context.Context, p skills.Principal, server string
 		}
 		var adds []skills.ToolIn
 		var updates []store.Tool
+		var shown []skills.ToolID
 		for _, in := range tools {
 			t, found := find(false, in.Name)
 			if !found {
@@ -62,6 +63,9 @@ func (e *Engine) ToolSync(ctx context.Context, p skills.Principal, server string
 				continue
 			}
 			claimed[t.ID] = true
+			if t.Name != in.Name || !t.GoneAt.IsZero() {
+				shown = append(shown, t.ID)
+			}
 			t.Name, t.Description = in.Name, in.Description
 			updates = append(updates, t)
 		}
@@ -70,10 +74,16 @@ func (e *Engine) ToolSync(ctx context.Context, p skills.Principal, server string
 				if err := tx.MarkToolGone(ctx, t.ID); err != nil {
 					return err
 				}
+				shown = append(shown, t.ID)
 			}
 		}
 		for _, t := range updates {
 			if err := tx.UpdateTool(ctx, t.ID, t.Name, t.Description); err != nil {
+				return err
+			}
+		}
+		for _, id := range shown {
+			if err := tx.ClearToolArtifacts(ctx, id); err != nil {
 				return err
 			}
 		}
@@ -98,7 +108,10 @@ func (e *Engine) ToolRename(ctx context.Context, p skills.Principal, server, fro
 		}
 		for _, t := range list {
 			if t.Name == from && t.GoneAt.IsZero() {
-				return tx.UpdateTool(ctx, t.ID, to, t.Description)
+				if err := tx.UpdateTool(ctx, t.ID, to, t.Description); err != nil {
+					return err
+				}
+				return tx.ClearToolArtifacts(ctx, t.ID)
 			}
 		}
 		return skills.NotFound("tool %s/%s", server, from)

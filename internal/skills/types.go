@@ -290,7 +290,7 @@ type ToolIn struct {
 }
 
 // Tool is a tool of a tool server. GoneAt is set once a sync no longer lists
-// it; UsedBy names the published skills of the caller's tenant that name it.
+// it; UsedBy names the skills, by draft or published version, of the caller's tenant that name it.
 type Tool struct {
 	ID          ToolID    `json:"id"`
 	Server      string    `json:"server"`
