@@ -24,7 +24,8 @@ type Version struct {
 	Override       bool
 	Source         *SkillSource
 	SourceModified bool
-	Artifact       string // reference of the exported image, empty until exported
+	Artifact       string // reference of the bundle image that holds the version, empty until exported
+	ArtifactPath   string // directory of the skill in the bundle
 	Actor          string
 	ActorName      string
 	Agent          string
@@ -32,14 +33,14 @@ type Version struct {
 }
 
 const versionSelect = `SELECT v.skill_id, v.version, v.name, v.category, v.description, v.trigger_line, v.header, v.body, v.manual_only, v.note, v.override,
-	v.source_repo, v.source_path, v.source_version, v.source_sha, v.source_digest, v.source_modified, COALESCE(v.artifact, ''), v.actor, v.actor_name, v.agent, v.created_at
+	v.source_repo, v.source_path, v.source_version, v.source_sha, v.source_digest, v.source_modified, COALESCE(v.artifact, ''), COALESCE(v.artifact_path, ''), v.actor, v.actor_name, v.agent, v.created_at
 	FROM skill_versions v JOIN skills s ON s.tenant_id = v.tenant_id AND s.id = v.skill_id AND s.deleted_at IS NULL WHERE v.tenant_id = ?`
 
 func scanVersion(r scanner) (Version, error) {
 	var v Version
 	var repo, path, ver, sha, digest sql.NullString
 	err := r.Scan(&v.Skill, &v.Version, &v.Name, &v.Category, &v.Description, &v.Trigger, &v.Header, &v.Body, &v.ManualOnly, &v.Note, &v.Override,
-		&repo, &path, &ver, &sha, &digest, &v.SourceModified, &v.Artifact, &v.Actor, &v.ActorName, &v.Agent, ts{&v.At})
+		&repo, &path, &ver, &sha, &digest, &v.SourceModified, &v.Artifact, &v.ArtifactPath, &v.Actor, &v.ActorName, &v.Agent, ts{&v.At})
 	if repo.Valid {
 		v.Source = &SkillSource{repo.String, path.String, ver.String, sha.String, digest.String}
 	}
@@ -93,38 +94,32 @@ func (tx *Tx) VersionFiles(ctx context.Context, t skills.TenantID, skill skills.
 		WHERE f.tenant_id = ? AND f.skill_id = ? AND f.version = ? ORDER BY f.path`, t, skill, version)
 }
 
-// VersionRef names a published version across tenants.
+// VersionRef names the current published version of a live skill with where it
+// was last exported.
 type VersionRef struct {
-	Tenant   skills.TenantID
-	Skill    string
-	Version  int
-	Category string // the skill's current category
+	Tenant       skills.TenantID
+	Skill        string
+	Version      int
+	Category     string // the skill's current category
+	Artifact     string // bundle reference recorded on the version, empty until exported
+	ArtifactPath string // directory of the skill in that bundle
 }
 
-// UnexportedVersions returns the current published version of every live skill
-// of every tenant that has no artifact yet.
-func (tx *Tx) UnexportedVersions(ctx context.Context) ([]VersionRef, error) {
+// CurrentVersions returns the current published version of every live skill of
+// every tenant.
+func (tx *Tx) CurrentVersions(ctx context.Context) ([]VersionRef, error) {
 	return collect(ctx, tx, func(r scanner) (v VersionRef, err error) {
-		return v, r.Scan(&v.Tenant, &v.Skill, &v.Version, &v.Category)
-	}, `SELECT s.tenant_id, s.name, v.version, COALESCE(c.name, '') FROM skills s
+		return v, r.Scan(&v.Tenant, &v.Skill, &v.Version, &v.Category, &v.Artifact, &v.ArtifactPath)
+	}, `SELECT s.tenant_id, s.name, v.version, COALESCE(c.name, ''), COALESCE(v.artifact, ''), COALESCE(v.artifact_path, '') FROM skills s
 		JOIN skill_versions v ON v.tenant_id = s.tenant_id AND v.skill_id = s.id AND v.version = s.published_version
 		LEFT JOIN categories c ON c.tenant_id = s.tenant_id AND c.id = s.category_id
-		WHERE s.deleted_at IS NULL AND v.artifact IS NULL ORDER BY s.tenant_id, s.name`)
+		WHERE s.deleted_at IS NULL ORDER BY s.tenant_id, s.name`)
 }
 
-// ClearCategoryArtifacts clears the artifact of the current version of every
-// live skill in category and of the skill skill, so the exporter bundles both
-// categories again. Call it after a skill leaves category.
-func (tx *Tx) ClearCategoryArtifacts(ctx context.Context, t skills.TenantID, category int64, skill skills.SkillID) error {
-	_, err := tx.exec(ctx, `UPDATE skill_versions SET artifact = NULL WHERE tenant_id = ? AND artifact IS NOT NULL AND EXISTS (
-		SELECT 1 FROM skills s WHERE s.tenant_id = skill_versions.tenant_id AND s.id = skill_versions.skill_id
-		AND s.published_version = skill_versions.version AND s.deleted_at IS NULL AND (s.category_id = ? OR s.id = ?))`, t, category, skill)
-	return err
-}
-
-// SetArtifact records the exported image of a version of a live skill, else skills.ErrNotFound.
-func (tx *Tx) SetArtifact(ctx context.Context, t skills.TenantID, skill skills.SkillID, version int, ref string) error {
-	n, err := tx.exec(ctx, `UPDATE skill_versions SET artifact = ? WHERE tenant_id = ? AND skill_id = ? AND version = ?`, ref, t, skill, version)
+// SetArtifact records the bundle image that holds a version of a live skill and
+// the skill's directory in it, else skills.ErrNotFound.
+func (tx *Tx) SetArtifact(ctx context.Context, t skills.TenantID, skill skills.SkillID, version int, ref, dir string) error {
+	n, err := tx.exec(ctx, `UPDATE skill_versions SET artifact = ?, artifact_path = ? WHERE tenant_id = ? AND skill_id = ? AND version = ?`, ref, dir, t, skill, version)
 	if err == nil && n == 0 {
 		return skills.NotFound("version %d", version)
 	}

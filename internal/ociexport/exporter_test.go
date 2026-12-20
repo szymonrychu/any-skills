@@ -107,32 +107,47 @@ func (b badName) GetSkill(ctx context.Context, p skills.Principal, n string, v i
 	return d, err
 }
 
-func TestBundlesPerCategory(t *testing.T) {
-	defer guard(t)
-	e := newEngine(t)
+type fixture struct {
+	e      *engine.Engine
+	host   string
+	down   atomic.Bool
+	pushes atomic.Int32
+	x      *ociexport.Exporter
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{e: newEngine(t)}
 	reg := registry.New()
-	var down atomic.Bool
-	var pushes atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if down.Load() {
+		if f.down.Load() {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
 		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/") {
-			pushes.Add(1)
+			f.pushes.Add(1)
 		}
 		reg.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	host := strings.TrimPrefix(srv.URL, "http://")
-	x := &ociexport.Exporter{Engine: badName{e}, Registry: host, Repository: "skills", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	pass := func() {
-		t.Helper()
-		pushes.Store(0)
-		if err := x.Pass(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+	f.host = strings.TrimPrefix(srv.URL, "http://")
+	f.x = &ociexport.Exporter{Engine: badName{f.e}, Registry: f.host, Repository: "skills", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return f
+}
+
+func (f *fixture) pass(t *testing.T) {
+	t.Helper()
+	f.pushes.Store(0)
+	if err := f.x.Pass(t.Context()); err != nil {
+		t.Fatal(err)
 	}
+}
+
+func TestBundlesPerCategory(t *testing.T) {
+	defer guard(t)
+	f := newFixture(t)
+	e, host, down, pushes := f.e, f.host, &f.down, &f.pushes
+	pass := func() { t.Helper(); f.pass(t) }
 
 	publishSkill(t, e, "a", "eng-tools", "one")
 	publishSkill(t, e, "b", "eng-tools", "bee")
@@ -187,23 +202,52 @@ func TestBundlesPerCategory(t *testing.T) {
 	if b3.Artifact == "" || b3.Artifact == b2.Artifact || summaryOf(t, e, "a").Artifact != b3.Artifact || filesOf(t, b3.Artifact)["b/extra.txt"] != "three" {
 		t.Fatalf("not exported after the registry came back: %q", b3.Artifact)
 	}
+}
 
-	ctx, p := t.Context(), e.LocalPrincipal()
-	ops := "ops"
-	must(e.UpdateSkill(ctx, p, "b", skills.SkillPatch{Rev: must(e.GetDraft(ctx, p, "b")).Rev, Category: &ops}))
-	pass()
-	a4, b4 := summaryOf(t, e, "a"), summaryOf(t, e, "b")
-	if !strings.Contains(b4.Artifact, "/categories/ops@") || b4.ArtifactPath != "b" || filesOf(t, b4.Artifact)["b/extra.txt"] != "three" {
-		t.Fatalf("moved skill: %q %q", b4.Artifact, b4.ArtifactPath)
+func TestBundleFollowsTheSkill(t *testing.T) {
+	defer guard(t)
+	ops, bb := "ops", "bb"
+	cases := []struct {
+		name     string
+		change   func(ctx context.Context, e *engine.Engine, p skills.Principal)
+		skill    string // the skill after the change
+		dir      string // its directory in the bundle
+		category string
+		old      string // a skill in the category it left; its bundle must not hold the old directory
+		gone     string // the directory that is no longer there
+	}{
+		{"move", func(ctx context.Context, e *engine.Engine, p skills.Principal) {
+			must(e.UpdateSkill(ctx, p, "b", skills.SkillPatch{Rev: must(e.GetDraft(ctx, p, "b")).Rev, Category: &ops}))
+		}, "b", "b", "ops", "a", "b/SKILL.md"},
+		{"rename", func(ctx context.Context, e *engine.Engine, p skills.Principal) {
+			n := "ay"
+			must(e.UpdateSkill(ctx, p, "a", skills.SkillPatch{Rev: must(e.GetDraft(ctx, p, "a")).Rev, Name: &n}))
+		}, "ay", "ay", "eng-tools", "b", "a/SKILL.md"},
+		{"undelete under a new name and category", func(ctx context.Context, e *engine.Engine, p skills.Principal) {
+			if err := e.DeleteSkill(ctx, p, "b", must(e.GetDraft(ctx, p, "b")).Rev); err != nil {
+				panic(failure{err})
+			}
+			d := must(e.DeletedSkills(ctx, p))
+			must(e.UndeleteSkill(ctx, p, d[0].ID, skills.UndeleteInput{Name: bb, Category: ops}))
+		}, "bb", "bb", "ops", "a", "b/SKILL.md"},
 	}
-	if files := filesOf(t, a4.Artifact); a4.Artifact == b3.Artifact || files["b/SKILL.md"] != "" || files["a/SKILL.md"] == "" {
-		t.Fatalf("old category still holds the moved skill: %q %v", a4.Artifact, files)
-	}
-
-	renamed := "ay"
-	must(e.UpdateSkill(ctx, p, "a", skills.SkillPatch{Rev: must(e.GetDraft(ctx, p, "a")).Rev, Name: &renamed}))
-	pass()
-	if r := summaryOf(t, e, "ay"); r.ArtifactPath != "ay" || filesOf(t, r.Artifact)["ay/extra.txt"] != "two" || filesOf(t, r.Artifact)["a/SKILL.md"] != "" {
-		t.Fatalf("renamed skill: %q %q", r.Artifact, r.ArtifactPath)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defer guard(t)
+			f := newFixture(t)
+			publishSkill(t, f.e, "a", "eng-tools", "one")
+			publishSkill(t, f.e, "b", "eng-tools", "bee")
+			publishSkill(t, f.e, "c", "ops", "see")
+			f.pass(t)
+			c.change(t.Context(), f.e, f.e.LocalPrincipal())
+			f.pass(t)
+			s, left := summaryOf(t, f.e, c.skill), summaryOf(t, f.e, c.old)
+			if !strings.Contains(s.Artifact, "/categories/"+c.category+"@") || s.ArtifactPath != c.dir || filesOf(t, s.Artifact)[c.dir+"/SKILL.md"] == "" {
+				t.Fatalf("%s: artifact %q path %q", c.skill, s.Artifact, s.ArtifactPath)
+			}
+			if files := filesOf(t, left.Artifact); files[c.gone] != "" {
+				t.Fatalf("the bundle of %s still holds %s", c.old, c.gone)
+			}
+		})
 	}
 }

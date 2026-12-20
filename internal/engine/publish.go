@@ -33,10 +33,7 @@ func (e *Engine) findings(ctx context.Context, tx *store.Tx, t skills.TenantID, 
 }
 
 func versionOf(name string, v store.Version) skills.Version {
-	out := skills.Version{Skill: name, Version: v.Version, Note: v.Note, By: byOf(v.Actor, v.ActorName, v.Agent), At: v.At, Override: v.Override, Artifact: v.Artifact}
-	if v.Artifact != "" {
-		out.ArtifactPath = name
-	}
+	out := skills.Version{Skill: name, Version: v.Version, Note: v.Note, By: byOf(v.Actor, v.ActorName, v.Agent), At: v.At, Override: v.Override, Artifact: v.Artifact, ArtifactPath: v.ArtifactPath}
 	if v.Source != nil {
 		out.Source = &skills.Source{Repo: v.Source.Repo, Path: v.Source.Path, Version: v.Source.Version, SHA: v.Source.SHA, Modified: v.SourceModified}
 	}

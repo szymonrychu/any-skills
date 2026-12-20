@@ -43,9 +43,7 @@ func summaryOf(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Ski
 	if s.PublishedVersion > 0 {
 		out.PublishedAt = s.PublishedAt
 		out.PublishedBy = byOf(s.PublishedActor, s.PublishedActorName, s.PublishedAgent)
-		if out.Artifact = s.PublishedArtifact; out.Artifact != "" {
-			out.ArtifactPath = s.Name
-		}
+		out.Artifact, out.ArtifactPath = s.PublishedArtifact, s.PublishedArtifactPath
 		if published {
 			v, err := tx.GetVersion(ctx, t, s.ID, s.PublishedVersion)
 			if err != nil {
@@ -309,11 +307,6 @@ func (e *Engine) UpdateSkill(ctx context.Context, p skills.Principal, name strin
 				return nameInUse(s.Name)
 			}
 			return err
-		}
-		if s.CategoryID != old.CategoryID || s.Name != old.Name {
-			if err := tx.ClearCategoryArtifacts(ctx, t, old.CategoryID, s.ID); err != nil {
-				return err
-			}
 		}
 		if s.Name != old.Name {
 			if err := e.event(ctx, tx, p, &s.ID, "skill_renamed", map[string]any{"from": old.Name, "to": s.Name, "rev": s.Rev}); err != nil {
