@@ -584,7 +584,14 @@ func (e *Engine) SplitCard(ctx context.Context, p skills.Principal, id skills.Ca
 		if err != nil {
 			return err
 		}
+		tools, err := toolsOf(ctx, tx, []string{n.Body})
+		if err != nil {
+			return err
+		}
 		shown := func(r skillmd.Ref) string {
+			if r.Tool && r.ToolID != 0 {
+				return editingTool(tools[r.ToolID])
+			}
 			if s := found[r.ID]; s.Name != "" && s.DeletedAt.IsZero() {
 				return "[[skill:" + s.Name + "]]"
 			}

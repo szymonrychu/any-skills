@@ -350,6 +350,14 @@ func (e *Engine) toPlain(ctx context.Context, tx *store.Tx, t skills.TenantID, t
 	return convert(ctx, tx, t, styled, false)
 }
 
+// editingTool is the editing form of a stored tool reference.
+func editingTool(tl store.Tool) string {
+	if tl.Name == "" || !tl.GoneAt.IsZero() {
+		return goneTool(tl)
+	}
+	return "[[tool:" + tl.Server + "/" + tl.Name + "]]"
+}
+
 func goneTool(tl store.Tool) string {
 	if tl.Name == "" {
 		return "unknown (gone)"

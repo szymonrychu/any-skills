@@ -78,3 +78,19 @@ func TestClosureCarriesToolRefs(t *testing.T) {
 		}
 	})
 }
+
+func TestSplitCardAfterAToolRef(t *testing.T) {
+	defer guard(t)
+	onBoth(t, func(t *testing.T, e *engine.Engine) {
+		ctx, w := t.Context(), writer()
+		syncTools(t, e, "t1")
+		body := "Use [[tool:any-agents/t1]] then more text here."
+		d := mk(t, e, "a", "git", "# A\r\n\r\n## B\r\n\r\n"+body+"\r\n")
+		c := d.Cards[1]
+		offset := len("Use [[tool:any-agents/t1]]")
+		got := must(e.SplitCard(ctx, w, c.ID, c.Rev, offset, "Second"))
+		if len(got) != 2 || !strings.HasPrefix(strings.TrimSpace(got[0].Body), "Use [[tool:any-agents/t1]]") || !strings.Contains(got[1].Body, "then more text here.") {
+			t.Fatalf("split = %+v", got)
+		}
+	})
+}
