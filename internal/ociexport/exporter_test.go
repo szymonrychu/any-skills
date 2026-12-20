@@ -199,4 +199,11 @@ func TestBundlesPerCategory(t *testing.T) {
 	if files := filesOf(t, a4.Artifact); a4.Artifact == b3.Artifact || files["b/SKILL.md"] != "" || files["a/SKILL.md"] == "" {
 		t.Fatalf("old category still holds the moved skill: %q %v", a4.Artifact, files)
 	}
+
+	renamed := "ay"
+	must(e.UpdateSkill(ctx, p, "a", skills.SkillPatch{Rev: must(e.GetDraft(ctx, p, "a")).Rev, Name: &renamed}))
+	pass()
+	if r := summaryOf(t, e, "ay"); r.ArtifactPath != "ay" || filesOf(t, r.Artifact)["ay/extra.txt"] != "two" || filesOf(t, r.Artifact)["a/SKILL.md"] != "" {
+		t.Fatalf("renamed skill: %q %q", r.Artifact, r.ArtifactPath)
+	}
 }

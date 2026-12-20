@@ -310,7 +310,7 @@ func (e *Engine) UpdateSkill(ctx context.Context, p skills.Principal, name strin
 			}
 			return err
 		}
-		if s.CategoryID != old.CategoryID {
+		if s.CategoryID != old.CategoryID || s.Name != old.Name {
 			if err := tx.ClearCategoryArtifacts(ctx, t, old.CategoryID, s.ID); err != nil {
 				return err
 			}
