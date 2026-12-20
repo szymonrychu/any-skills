@@ -2,7 +2,10 @@
 
 A server with the API role can export every published version as a one-layer OCI image in a registry, so a system that mounts skills from images can use them without reading the API. The export is off until `export.oci.registry` is set.
 
-```yaml
+```sh ci
+export ANY_SKILLS_DATABASE__URL="file:$PWD/oci.db"
+mkdir -p .any-skills
+cat >.any-skills/config.yaml <<'YAML'
 export:
   oci:
     registry: registry.example.com
@@ -10,6 +13,9 @@ export:
     username_env: SKILLS_REGISTRY_USER
     password_env: SKILLS_REGISTRY_PASSWORD
     interval: 30s
+YAML
+any-skills config validate
+rm -rf .any-skills
 ```
 
 `registry` and `repository` are required together. `username_env` and `password_env` name the environment variables that hold the registry login; leave both empty for a registry that needs none. `interval` defaults to 30 seconds and is at least one second.
