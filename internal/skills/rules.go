@@ -2,6 +2,7 @@ package skills
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -367,3 +368,34 @@ func (f HistoryFilter) Validate() error {
 	}
 	return nil
 }
+
+// ExportPathOK reports whether p may be written below an export folder or
+// placed in an exported image.
+func ExportPathOK(p string) bool {
+	if !ValidFilePath(p) && p != "SKILL.md" {
+		return false
+	}
+	local := filepath.FromSlash(p)
+	if !filepath.IsLocal(local) {
+		return false
+	}
+	// Names that mean something else on Windows are refused everywhere, so an
+	// exported folder is the same on every system: "C:x" is a drive-relative
+	// path, "a:b" a stream, "nul" a device, "a." and "a " lose their end.
+	segs := strings.Split(p, "/")
+	for i, seg := range segs {
+		if i < len(segs)-1 && strings.EqualFold(seg, "SKILL.md") {
+			return false
+		}
+		base, _, _ := strings.Cut(seg, ".")
+		base = strings.TrimRight(base, " ")
+		if strings.ContainsAny(seg, ":<>\"|?*") || strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") || windowsDevice[strings.ToLower(base)] {
+			return false
+		}
+	}
+	return true
+}
+
+var windowsDevice = map[string]bool{"conin$": true, "conout$": true, "con": true, "prn": true, "aux": true, "nul": true,
+	"com1": true, "com2": true, "com3": true, "com4": true, "com5": true, "com6": true, "com7": true, "com8": true, "com9": true,
+	"lpt1": true, "lpt2": true, "lpt3": true, "lpt4": true, "lpt5": true, "lpt6": true, "lpt7": true, "lpt8": true, "lpt9": true}

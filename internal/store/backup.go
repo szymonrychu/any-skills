@@ -87,7 +87,7 @@ var BackupTables = []BackupTable{
 		cols(Bool, "executable"), cols(Time, "created_at"))},
 	{Name: "skill_versions", OrderBy: "tenant_id, skill_id, version", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "version"),
 		cols(Text, "name", "category", "description", "trigger_line", "header", "body"), cols(Bool, "manual_only"), cols(Text, "note"), cols(Bool, "override"),
-		cols(NullText, "source_repo", "source_path", "source_version", "source_sha", "source_digest"), cols(Bool, "source_modified"),
+		cols(NullText, "source_repo", "source_path", "source_version", "source_sha", "source_digest"), cols(Bool, "source_modified"), cols(NullText, "artifact"),
 		cols(Text, "actor", "actor_name", "agent"), cols(Time, "created_at"))},
 	{Name: "version_files", OrderBy: "tenant_id, skill_id, version, path", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "version"),
 		cols(Text, "path", "sha256"), cols(Bool, "executable"), cols(Time, "created_at"))},

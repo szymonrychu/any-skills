@@ -122,6 +122,7 @@ type SkillSummary struct {
 	PublishedAt time.Time `json:"published_at,omitzero"`
 	PublishedBy string    `json:"published_by"`
 	Source      *Source   `json:"source,omitempty"`
+	Artifact    string    `json:"artifact,omitempty"` // exported image of the version, empty until exported
 }
 
 // MaxLine is the length of a trigger line, and of the description cut that
@@ -206,6 +207,7 @@ type Version struct {
 	At       time.Time `json:"at"`
 	Override bool      `json:"override"`
 	Source   *Source   `json:"source,omitempty"`
+	Artifact string    `json:"artifact,omitempty"`
 }
 
 // DeletedSkill is a soft-deleted skill, for the admin page and call that bring it back.

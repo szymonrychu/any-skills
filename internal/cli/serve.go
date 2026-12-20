@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/spf13/cobra"
 
 	"github.com/szymonrychu/any-skills/internal/api"
@@ -19,6 +20,7 @@ import (
 	"github.com/szymonrychu/any-skills/internal/engine"
 	"github.com/szymonrychu/any-skills/internal/ghskills"
 	"github.com/szymonrychu/any-skills/internal/mcpserver"
+	"github.com/szymonrychu/any-skills/internal/ociexport"
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/web"
 )
@@ -135,6 +137,15 @@ func runServe(ctx context.Context, cmd *cobra.Command, cfg *config.Config, deps 
 			return err
 		}
 		viewsAddr = vln.Addr().String()
+		if o := cfg.Export.OCI; o.Registry != "" {
+			x := &ociexport.Exporter{Engine: e, Registry: o.Registry, Repository: o.Repository, Interval: o.Interval, Log: log,
+				Auth: authn.FromConfig(authn.AuthConfig{Username: os.Getenv(o.UsernameEnv), Password: os.Getenv(o.PasswordEnv)})}
+			xctx, stop := context.WithCancel(ctx)
+			done := make(chan struct{})
+			defer func() { <-done }()
+			defer stop()
+			go func() { defer close(done); x.Run(xctx) }()
+		}
 		views := &http.Server{Handler: web.NewViews(web.Options{Service: e, Auth: o.Auth, Log: log}, srv.Fail), ReadHeaderTimeout: 10 * time.Second}
 		go func() { _ = views.Serve(vln) }()
 		defer func() {

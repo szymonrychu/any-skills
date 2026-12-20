@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // roles are the valid server roles.
@@ -94,6 +95,14 @@ func (c Config) Validate() error {
 	for i, r := range c.Import.AgentRepos {
 		if !agentRepoRe.MatchString(r) || strings.HasSuffix(r, "/.") || strings.HasSuffix(r, "/..") {
 			p.add("import.agent_repos[%d]: %q must be lower case owner/name, owner/* or *", i, r)
+		}
+	}
+	if o := c.Export.OCI; o.Registry != "" {
+		if o.Repository == "" {
+			p.add("export.oci.repository: required when export.oci.registry is set")
+		}
+		if o.Interval < time.Second {
+			p.add("export.oci.interval: %s is below the least, 1s", o.Interval)
 		}
 	}
 	if !tenantRe.MatchString(c.Tenancy.DefaultTenant) {

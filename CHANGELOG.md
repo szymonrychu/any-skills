@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- OCI export: with `export.oci.registry` and `export.oci.repository` set, the server pushes the current published version of every skill as a one-layer image to `<registry>/<repository>/<tenant>/<skill>:v<version>` and stores the digest reference as `artifact` on the version. It is shown on the skill summary and on versions in the API JSON. See [OCI export](docs/guides/oci-export.md). A migration adds `skill_versions.artifact`, so backups are schema 3.
+
 ## v0.10.0 - 2026-12-20
 
 ### Added

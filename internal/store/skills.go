@@ -38,6 +38,7 @@ type Skill struct {
 	PublishedActorName string
 	PublishedAgent     string
 	SourceModified     bool
+	PublishedArtifact  string
 }
 
 // SkillFilter narrows ListSkills; zero means every live skill.
@@ -49,7 +50,7 @@ type SkillFilter struct {
 const skillSelect = `SELECT s.id, COALESCE(s.category_id, 0), COALESCE(c.name, ''), s.name, s.description, s.trigger_line, s.header,
 	s.manual_only, s.rev, s.draft_rev, s.changed, COALESCE(s.published_version, 0), s.created_by, s.created_at, s.updated_at, s.deleted_at,
 	s.source_repo, s.source_path, s.source_version, s.source_sha, s.source_digest,
-	v.created_at, COALESCE(v.actor, ''), COALESCE(v.actor_name, ''), COALESCE(v.agent, ''), COALESCE(v.source_modified, false)
+	v.created_at, COALESCE(v.actor, ''), COALESCE(v.actor_name, ''), COALESCE(v.agent, ''), COALESCE(v.source_modified, false), COALESCE(v.artifact, '')
 	FROM skills s
 	LEFT JOIN categories c ON c.tenant_id = s.tenant_id AND c.id = s.category_id
 	LEFT JOIN skill_versions v ON v.tenant_id = s.tenant_id AND v.skill_id = s.id AND v.version = s.published_version
@@ -62,7 +63,7 @@ func scanSkill(r scanner) (Skill, error) {
 	err := r.Scan(&s.ID, &s.CategoryID, &s.Category, &s.Name, &s.Description, &s.Trigger, &s.Header,
 		&s.ManualOnly, &s.Rev, &s.DraftRev, &s.Changed, &s.PublishedVersion, &s.CreatedBy, ts{&s.CreatedAt}, ts{&s.UpdatedAt}, nts{&s.DeletedAt},
 		&repo, &path, &ver, &sha, &digest,
-		nts{&s.PublishedAt}, &s.PublishedActor, &s.PublishedActorName, &s.PublishedAgent, &modified)
+		nts{&s.PublishedAt}, &s.PublishedActor, &s.PublishedActorName, &s.PublishedAgent, &modified, &s.PublishedArtifact)
 	if err != nil {
 		return s, err
 	}

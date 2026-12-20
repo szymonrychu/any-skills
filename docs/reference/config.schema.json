@@ -124,6 +124,10 @@
         "import": {
           "$ref": "#/$defs/Import",
           "description": "Import from GitHub."
+        },
+        "export": {
+          "$ref": "#/$defs/Export",
+          "description": "Export of published versions."
         }
       },
       "additionalProperties": false,
@@ -144,6 +148,44 @@
       "additionalProperties": false,
       "type": "object",
       "description": "Database selects the store: sqlite or postgres."
+    },
+    "Export": {
+      "properties": {
+        "oci": {
+          "$ref": "#/$defs/ExportOCI",
+          "description": "Export as OCI images in a registry."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Export configures where published versions are exported to."
+    },
+    "ExportOCI": {
+      "properties": {
+        "registry": {
+          "type": "string",
+          "description": "Registry host, for example registry.example.com; empty turns the export off."
+        },
+        "repository": {
+          "type": "string",
+          "description": "Repository prefix, required with a registry: an image is \u003cregistry\u003e/\u003crepository\u003e/\u003ctenant\u003e/\u003cskill\u003e:v\u003cversion\u003e."
+        },
+        "username_env": {
+          "type": "string",
+          "description": "Name of the environment variable that holds the registry user name; empty with password_env empty means anonymous."
+        },
+        "password_env": {
+          "type": "string",
+          "description": "Name of the environment variable that holds the registry password."
+        },
+        "interval": {
+          "type": "integer",
+          "description": "How often versions without an image are exported, at least 1s."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "ExportOCI configures the export of every published version as a one-layer OCI image."
     },
     "Import": {
       "properties": {

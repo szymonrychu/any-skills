@@ -25,6 +25,7 @@ func TestValidateRejects(t *testing.T) {
 		{"wildcard in tenant access", "tenancy: {tenants: [{name: a, groups: [g], access: {admins: ['*']}}]}", "tenancy.tenants[0].access.admins"},
 		{"http issuer", "auth: {oidc: {issuer: 'http://idp.example.com'}}", "auth.oidc.issuer"},
 		{"bad remote url", "remote: {url: 'ftp://x'}", "remote.url"},
+		{"export registry without repository", "export: {oci: {registry: registry.example.com}}", "export.oci.repository"},
 		{"bad log level", "log: {level: loud}", "log.level"},
 		{"removed session_ttl", "ui: {session_ttl: 8h}", "session_ttl"},
 	}
