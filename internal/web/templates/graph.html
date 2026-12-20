@@ -1,11 +1,13 @@
 {{template "head" .}}
 <div class="head"><h1>Graph</h1><span class="muted push">An arrow points from a skill to a skill it mentions. Click a node to focus its neighbours, double-click to open it.{{if .Write}} Drafts are included.{{else}} Published skills only.{{end}}</span></div>
+<div class="gwrap" id="gwrap">
 <div class="gbar">
 <input type="search" id="gfind" placeholder="Find skill" aria-label="Find skill" autocomplete="off">
 <label class="chk"><input type="checkbox" id="glabels"> all labels</label>
 <label class="chk"><input type="checkbox" id="gisolated"> hide unlinked</label>
 <button type="button" id="gfit">Fit</button>
 <button type="button" id="grelayout">Re-layout</button>
+<button type="button" id="gfull" aria-pressed="false">Fullscreen</button>
 <span class="muted push" id="gstat" aria-live="polite"></span>
 </div>
 {{/* cytoscape adds an inline style element unless one with this id exists; the CSP forbids it, and app.css holds its one rule */}}
@@ -14,6 +16,7 @@
 <div id="graph" data-src="{{.Src}}" aria-label="skill graph"></div>
 <div id="glegend" class="glegend" hidden></div>
 <aside id="ginfo" class="ginfo" hidden aria-live="polite"></aside>
+</div>
 </div>
 <script src="{{asset "cytoscape.min.js"}}"></script>
 <script src="{{asset "layout-base.js"}}"></script>
