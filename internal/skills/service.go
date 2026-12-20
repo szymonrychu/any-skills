@@ -34,6 +34,8 @@ type Service interface {
 	Versions(ctx context.Context, p Principal, name string) ([]Version, error)
 	// Graph with drafts: live skills and draft mentions, needs writer; else published only.
 	Graph(ctx context.Context, p Principal, drafts bool) (Graph, error)
+	// Closure is the published skills the named ones mention, transitively, dependencies first.
+	Closure(ctx context.Context, p Principal, names []string) (Closure, error)
 	History(ctx context.Context, p Principal, f HistoryFilter) ([]Event, error)
 
 	CreateSkill(ctx context.Context, p Principal, in SkillInput) (Draft, error)

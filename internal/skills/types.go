@@ -257,6 +257,23 @@ type GraphEdge struct {
 	To   string `json:"to"`
 }
 
+// Closure is the skills a set of skills needs, dependencies first.
+type Closure struct {
+	Skills []ClosureSkill `json:"skills"`
+}
+
+// ClosureSkill is one skill of a closure. Requested is true for a skill the
+// caller asked for; RequiredBy names the skills of the closure that mention it.
+type ClosureSkill struct {
+	Name         string   `json:"name"`
+	Category     string   `json:"category"`
+	Version      int      `json:"version"`
+	Artifact     string   `json:"artifact,omitempty"`
+	ArtifactPath string   `json:"artifact_path,omitempty"`
+	Requested    bool     `json:"requested"`
+	RequiredBy   []string `json:"required_by"`
+}
+
 // Finding is one thing the publish check refused. Kind comes from C10 and is
 // never the text itself.
 type Finding struct {

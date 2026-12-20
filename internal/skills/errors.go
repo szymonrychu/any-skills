@@ -268,3 +268,18 @@ func (e *CheckError) Error() string {
 
 // Is reports whether target is ErrInvalid.
 func (e *CheckError) Is(target error) bool { return target == ErrInvalid }
+
+// UnpublishedDependencyError refuses a closure because Names have no published
+// version. It is an ErrInvalid.
+type UnpublishedDependencyError struct {
+	Names []string `json:"names"`
+}
+
+func (e *UnpublishedDependencyError) Error() string {
+	names := slices.Clone(e.Names)
+	sort.Strings(names)
+	return "not all skills are published: " + joinAnd(names) + " have no published version"
+}
+
+// Is reports whether target is ErrInvalid.
+func (e *UnpublishedDependencyError) Is(target error) bool { return target == ErrInvalid }

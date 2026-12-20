@@ -127,3 +127,13 @@ func (tx *Tx) GraphRows(ctx context.Context, t skills.TenantID, drafts bool) ([]
 	edges, err := collect(ctx, tx, func(r scanner) (e GraphEdge, err error) { return e, r.Scan(&e.From, &e.To) }, q, t)
 	return list, edges, err
 }
+
+// PublishedMentionEdges returns the mentions of the published versions of live
+// skills, to any live skill whether published or not, by name.
+func (tx *Tx) PublishedMentionEdges(ctx context.Context, t skills.TenantID) ([]GraphEdge, error) {
+	return collect(ctx, tx, func(r scanner) (e GraphEdge, err error) { return e, r.Scan(&e.From, &e.To) },
+		`SELECT DISTINCT a.name, b.name FROM published_mentions m
+		JOIN skills a ON a.tenant_id = m.tenant_id AND a.id = m.skill_id AND a.deleted_at IS NULL AND a.published_version IS NOT NULL
+		JOIN skills b ON b.tenant_id = m.tenant_id AND b.id = m.target_id AND b.deleted_at IS NULL
+		WHERE m.tenant_id = ? ORDER BY 1, 2`, t)
+}

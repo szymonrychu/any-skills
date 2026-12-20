@@ -172,6 +172,11 @@ func (s *Service) Graph(ctx context.Context, _ skills.Principal, drafts bool) (s
 	return getJSON[skills.Graph](s, ctx, http.MethodGet, "/graph", q, nil)
 }
 
+// Closure implements skills.Service.
+func (s *Service) Closure(ctx context.Context, _ skills.Principal, names []string) (skills.Closure, error) {
+	return getJSON[skills.Closure](s, ctx, http.MethodGet, "/closure", url.Values{"skill": names}, nil)
+}
+
 // History implements skills.Service. Newest first; with After and no Before,
 // the oldest Limit events above After, to poll forward without gaps.
 func (s *Service) History(ctx context.Context, _ skills.Principal, f skills.HistoryFilter) ([]skills.Event, error) {

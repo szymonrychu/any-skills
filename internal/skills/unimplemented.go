@@ -59,6 +59,11 @@ func (Unimplemented) Versions(_ context.Context, _ Principal, _ string) ([]Versi
 	return nil, ErrNotImplemented
 }
 
+// Closure returns ErrNotImplemented.
+func (Unimplemented) Closure(_ context.Context, _ Principal, _ []string) (Closure, error) {
+	return Closure{}, ErrNotImplemented
+}
+
 // Graph returns ErrNotImplemented.
 func (Unimplemented) Graph(_ context.Context, _ Principal, _ bool) (Graph, error) {
 	return Graph{}, ErrNotImplemented
