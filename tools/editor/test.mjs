@@ -776,6 +776,20 @@ async function run() {
     await clean(page, errors, "graph page");
   });
 
+  await step(L("the graph goes fullscreen and Escape leaves it"), async () => {
+    await page.goto(base + "/graph");
+    await page.locator("#gstat").filter({ hasText: /skills/ }).waitFor({ timeout: 10000 });
+    const btn = page.getByRole("button", { name: "Fullscreen" });
+    await btn.click();
+    assert.equal(await btn.getAttribute("aria-pressed"), "true");
+    assert.ok(await page.locator("#gwrap.is-full").count());
+    const vp = page.viewportSize();
+    const r = await page.locator("#graph").boundingBox();
+    assert.ok(r.width >= vp.width - 1 && r.height >= vp.height * 0.7, "graph fills the overlay: " + JSON.stringify(r));
+    await page.keyboard.press("Escape");
+    assert.equal(await btn.getAttribute("aria-pressed"), "false");
+  });
+
   await ctx.close();
 
   // Scripts off: the text area is the editor and a save keeps the bytes.

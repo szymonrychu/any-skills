@@ -226,7 +226,19 @@
       box.title = n.data("label");
     });
     cy.on("mouseout", "node", function (ev) { ev.target.removeClass("hov"); ev.target.connectedEdges().removeClass("hov"); box.removeAttribute("title"); });
-    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && focused) clearFocus(); });
+    var wrap = $("gwrap"), fullBtn = $("gfull");
+    function setFull(on) {
+      wrap.classList.toggle("is-full", on);
+      fullBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      cy.resize();
+      fitAll(true);
+    }
+    fullBtn.addEventListener("click", function () { setFull(!wrap.classList.contains("is-full")); });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape") return;
+      if (wrap.classList.contains("is-full")) setFull(false);
+      else if (focused) clearFocus();
+    });
 
     // Find: highlight skills whose name contains the text; Enter focuses the
     // first match.
