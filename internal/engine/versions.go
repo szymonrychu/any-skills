@@ -72,7 +72,7 @@ func (e *Engine) GetSkill(ctx context.Context, p skills.Principal, name string, 
 			}
 		}
 		sum := skills.SkillSummary{Name: s.Name, Description: v.Description, Trigger: v.Trigger, Category: s.Category, Version: v.Version,
-			Changed: s.Changed && v.Version == s.PublishedVersion, ManualOnly: v.ManualOnly, PublishedAt: v.At, PublishedBy: byOf(v.Actor, v.ActorName, v.Agent), Artifact: v.Artifact}
+			Changed: s.Changed && v.Version == s.PublishedVersion, ManualOnly: v.ManualOnly, PublishedAt: v.At, PublishedBy: byOf(v.Actor, v.ActorName, v.Agent), Artifact: v.Artifact, ArtifactPath: v.ArtifactPath}
 		if vs := versionOf(s.Name, v); vs.Source != nil {
 			sum.Source = vs.Source
 		}
@@ -242,24 +242,24 @@ func (e *Engine) Restore(ctx context.Context, p skills.Principal, name string, v
 // VersionRef names a published version of a tenant's skill.
 type VersionRef = store.VersionRef
 
-// UnexportedVersions lists the current published version of every live skill of
-// every tenant that has no artifact yet. It is for the exporter, not a caller.
-func (e *Engine) UnexportedVersions(ctx context.Context) (out []VersionRef, err error) {
+// CurrentVersions lists the current published version of every live skill of
+// every tenant with its artifact. It is for the exporter, not a caller.
+func (e *Engine) CurrentVersions(ctx context.Context) (out []VersionRef, err error) {
 	err = e.st.Read(ctx, func(tx *store.Tx) (err error) {
-		out, err = tx.UnexportedVersions(ctx)
+		out, err = tx.CurrentVersions(ctx)
 		return err
 	})
 	return out, err
 }
 
-// SetArtifact records the reference of the exported image of a version. It is
-// for the exporter, not a caller.
-func (e *Engine) SetArtifact(ctx context.Context, t skills.TenantID, skill string, version int, ref string) error {
+// SetArtifact records the bundle reference of a version and the skill's
+// directory in it. It is for the exporter, not a caller.
+func (e *Engine) SetArtifact(ctx context.Context, t skills.TenantID, skill string, version int, ref, dir string) error {
 	return e.st.Tx(ctx, func(tx *store.Tx) error {
 		s, err := skillNamed(ctx, tx, t, skill, true)
 		if err != nil {
 			return err
 		}
-		return tx.SetArtifact(ctx, t, s.ID, version, ref)
+		return tx.SetArtifact(ctx, t, s.ID, version, ref, dir)
 	})
 }

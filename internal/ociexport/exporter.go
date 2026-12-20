@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -13,15 +15,17 @@ import (
 
 // Source is what the exporter reads and records through; *engine.Engine is one.
 type Source interface {
-	UnexportedVersions(ctx context.Context) ([]engine.VersionRef, error)
-	SetArtifact(ctx context.Context, t skills.TenantID, skill string, version int, ref string) error
+	CurrentVersions(ctx context.Context) ([]engine.VersionRef, error)
+	SetArtifact(ctx context.Context, t skills.TenantID, skill string, version int, ref, dir string) error
+	Skills(ctx context.Context, p skills.Principal, f skills.SkillFilter) ([]skills.SkillSummary, error)
 	GetSkill(ctx context.Context, p skills.Principal, name string, version int) (skills.SkillDoc, error)
 	GetFile(ctx context.Context, p skills.Principal, name, path string, version int) (skills.File, error)
 }
 
-// Exporter pushes the current published version of every skill that has no
-// artifact to <Registry>/<Repository>/<tenant>/<skill>:v<version> and records
-// the digest reference.
+// Exporter pushes, for every category that has a current published version
+// without an artifact, one image of all its current published skills to
+// <Registry>/<Repository>/<tenant>/categories/<category>:d-<digest> and records
+// the digest reference on each of them.
 type Exporter struct {
 	Engine     Source
 	Registry   string
@@ -47,42 +51,104 @@ func (x *Exporter) Run(ctx context.Context) {
 	}
 }
 
-// Pass exports every version still without an artifact. A version that fails is
-// logged and left for the next pass; only a failure to list them is an error.
+type group struct {
+	tenant   skills.TenantID
+	category string
+}
+
+// Pass exports the bundle of every category that holds a current version that
+// is stale: never exported, exported under another name, or exported in the
+// bundle of another category. The category it left is bundled again too, since
+// its bundle still holds the skill. A bundle that fails is logged and left for
+// the next pass; only a failure to list the versions is an error.
 func (x *Exporter) Pass(ctx context.Context) error {
-	refs, err := x.Engine.UnexportedVersions(ctx)
+	refs, err := x.Engine.CurrentVersions(ctx)
 	if err != nil {
 		return err
 	}
+	var groups []group
+	add := func(g group) {
+		if g.category != "" && !slices.Contains(groups, g) {
+			groups = append(groups, g)
+		}
+	}
 	for _, r := range refs {
-		if err := x.export(ctx, r); err != nil {
-			x.Log.Warn("oci export skipped", "tenant", r.Tenant, "skill", r.Skill, "version", r.Version, "err", err)
+		base := fmt.Sprintf("%s/%s/%s/categories/", x.Registry, x.Repository, r.Tenant)
+		if r.Artifact != "" && r.ArtifactPath == r.Skill && strings.HasPrefix(r.Artifact, base+r.Category+"@") {
+			continue
+		}
+		add(group{r.Tenant, r.Category})
+		if left, ok := strings.CutPrefix(r.Artifact, base); ok {
+			add(group{r.Tenant, strings.SplitN(left, "@", 2)[0]})
+		}
+	}
+	for _, g := range groups {
+		if err := x.bundle(ctx, g); err != nil {
+			x.Log.Warn("oci export skipped", "tenant", g.tenant, "category", g.category, "err", err)
 		}
 	}
 	return nil
 }
 
-func (x *Exporter) export(ctx context.Context, r engine.VersionRef) error {
-	p := skills.Principal{Subject: "exporter", TenantID: r.Tenant, AllGroups: true}
-	doc, err := x.Engine.GetSkill(ctx, p, r.Skill, r.Version)
+// bundle pushes one image with a directory per current published skill of the
+// category and records it on each of them.
+func (x *Exporter) bundle(ctx context.Context, g group) error {
+	p := skills.Principal{Subject: "exporter", TenantID: g.tenant, AllGroups: true}
+	list, err := x.Engine.Skills(ctx, p, skills.SkillFilter{Category: g.category})
 	if err != nil {
 		return err
 	}
-	files := []File{{Path: "SKILL.md", Content: []byte(doc.Markdown)}}
-	for _, fi := range doc.Files {
-		f, err := x.Engine.GetFile(ctx, p, r.Skill, fi.Path, r.Version)
+	var files []File
+	var members []skills.SkillSummary
+	for _, s := range list {
+		fs, err := x.skillFiles(ctx, p, s)
 		if err != nil {
-			return err
+			x.Log.Warn("oci export left a skill out of its bundle", "tenant", g.tenant, "skill", s.Name, "err", err)
+			continue
 		}
-		files = append(files, File{Path: fi.Path, Content: f.Content, Executable: fi.Executable})
+		files, members = append(files, fs...), append(members, s)
+	}
+	if len(members) == 0 {
+		return nil
 	}
 	img, err := Build(files)
 	if err != nil {
 		return err
 	}
-	ref, err := Push(ctx, img, fmt.Sprintf("%s/%s/%s/%s:v%d", x.Registry, x.Repository, r.Tenant, r.Skill, r.Version), x.Auth)
+	d, err := img.Digest()
 	if err != nil {
 		return err
 	}
-	return x.Engine.SetArtifact(ctx, r.Tenant, r.Skill, r.Version, ref)
+	ref, err := Push(ctx, img, fmt.Sprintf("%s/%s/%s/categories/%s:d-%s", x.Registry, x.Repository, g.tenant, g.category, d.Hex[:12]), x.Auth)
+	if err != nil {
+		return err
+	}
+	for _, s := range members {
+		if err := x.Engine.SetArtifact(ctx, g.tenant, s.Name, s.Version, ref, s.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// skillFiles is the files of the current version of s under the directory s.Name,
+// with the header of SKILL.md normalized.
+func (x *Exporter) skillFiles(ctx context.Context, p skills.Principal, s skills.SkillSummary) ([]File, error) {
+	doc, err := x.Engine.GetSkill(ctx, p, s.Name, s.Version)
+	if err != nil {
+		return nil, err
+	}
+	md, err := Normalize([]byte(doc.Markdown))
+	if err != nil {
+		return nil, err
+	}
+	files := []File{{Path: s.Name + "/SKILL.md", Content: md}}
+	for _, fi := range doc.Files {
+		f, err := x.Engine.GetFile(ctx, p, s.Name, fi.Path, s.Version)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, File{Path: s.Name + "/" + fi.Path, Content: f.Content, Executable: fi.Executable})
+	}
+	return files, nil
 }

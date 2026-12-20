@@ -27,9 +27,12 @@ func TestArtifactShownOnSkillAndVersions(t *testing.T) {
 		if got := summaryNamed(t, e, "a").Artifact; got != "" {
 			t.Fatalf("artifact before export = %q", got)
 		}
-		ok(t, e.SetArtifact(ctx, tenantA, "a", 1, "reg/x/a@sha256:one"))
+		ok(t, e.SetArtifact(ctx, tenantA, "a", 1, "reg/x/a@sha256:one", "a"))
 		if got := summaryNamed(t, e, "a").Artifact; got != "reg/x/a@sha256:one" {
 			t.Errorf("list artifact = %q", got)
+		}
+		if got := summaryNamed(t, e, "a").ArtifactPath; got != "a" {
+			t.Errorf("list artifact path = %q", got)
 		}
 		if got := must(e.GetSkill(ctx, reader(), "a", 0)).Artifact; got != "reg/x/a@sha256:one" {
 			t.Errorf("get artifact = %q", got)
@@ -43,14 +46,14 @@ func TestArtifactShownOnSkillAndVersions(t *testing.T) {
 		if vs[0].Artifact != "" || vs[1].Artifact != "reg/x/a@sha256:one" {
 			t.Errorf("versions = %+v", vs)
 		}
-		ok(t, e.SetArtifact(ctx, tenantA, "a", 2, "reg/x/a@sha256:two"))
+		ok(t, e.SetArtifact(ctx, tenantA, "a", 2, "reg/x/a@sha256:two", "a"))
 		if got := summaryNamed(t, e, "a").Artifact; got != "reg/x/a@sha256:two" {
 			t.Errorf("v2 artifact = %q", got)
 		}
 	})
 }
 
-func TestUnexportedCurrentVersions(t *testing.T) {
+func TestCurrentVersionsWithArtifacts(t *testing.T) {
 	defer guard(t)
 	onBoth(t, func(t *testing.T, e *engine.Engine) {
 		ctx, w := t.Context(), writer()
@@ -61,10 +64,11 @@ func TestUnexportedCurrentVersions(t *testing.T) {
 		publish(t, e, w, "b", 1)
 		putFile(t, e, w, "b", "extra.txt", []byte("x"))
 		publish(t, e, w, "b", 2)
-		ok(t, e.SetArtifact(ctx, tenantA, "a", 1, "reg/a@sha256:one"))
-		got := must(e.UnexportedVersions(ctx))
-		if len(got) != 1 || got[0] != (engine.VersionRef{Tenant: tenantA, Skill: "b", Version: 2}) {
-			t.Fatalf("unexported = %+v", got)
+		ok(t, e.SetArtifact(ctx, tenantA, "a", 1, "reg/a@sha256:one", "a"))
+		got := must(e.CurrentVersions(ctx))
+		if len(got) != 2 || got[0] != (engine.VersionRef{Tenant: tenantA, Skill: "a", Version: 1, Category: "git", Artifact: "reg/a@sha256:one", ArtifactPath: "a"}) ||
+			got[1] != (engine.VersionRef{Tenant: tenantA, Skill: "b", Version: 2, Category: "git"}) {
+			t.Fatalf("current = %+v", got)
 		}
 	})
 }
