@@ -73,6 +73,9 @@ func (e *Engine) GetSkill(ctx context.Context, p skills.Principal, name string, 
 		}
 		sum := skills.SkillSummary{Name: s.Name, Description: v.Description, Trigger: v.Trigger, Category: s.Category, Version: v.Version,
 			Changed: s.Changed && v.Version == s.PublishedVersion, ManualOnly: v.ManualOnly, PublishedAt: v.At, PublishedBy: byOf(v.Actor, v.ActorName, v.Agent), Artifact: v.Artifact}
+		if v.Artifact != "" {
+			sum.ArtifactPath = s.Name
+		}
 		if vs := versionOf(s.Name, v); vs.Source != nil {
 			sum.Source = vs.Source
 		}

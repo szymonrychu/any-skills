@@ -112,17 +112,18 @@ func (s Source) URL() string {
 
 // SkillSummary is the list form of a skill.
 type SkillSummary struct {
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Trigger     string    `json:"trigger"` // as set; Line applies the fallback
-	Category    string    `json:"category"`
-	Version     int       `json:"version"`     // published version, 0 when none
-	Changed     bool      `json:"changed"`     // the draft differs from the published version
-	ManualOnly  bool      `json:"manual_only"` // header key disable-model-invocation: true
-	PublishedAt time.Time `json:"published_at,omitzero"`
-	PublishedBy string    `json:"published_by"`
-	Source      *Source   `json:"source,omitempty"`
-	Artifact    string    `json:"artifact,omitempty"` // exported image of the version, empty until exported
+	Name         string    `json:"name"`
+	Description  string    `json:"description"`
+	Trigger      string    `json:"trigger"` // as set; Line applies the fallback
+	Category     string    `json:"category"`
+	Version      int       `json:"version"`     // published version, 0 when none
+	Changed      bool      `json:"changed"`     // the draft differs from the published version
+	ManualOnly   bool      `json:"manual_only"` // header key disable-model-invocation: true
+	PublishedAt  time.Time `json:"published_at,omitzero"`
+	PublishedBy  string    `json:"published_by"`
+	Source       *Source   `json:"source,omitempty"`
+	Artifact     string    `json:"artifact,omitempty"`      // bundle image that holds the version, empty until exported
+	ArtifactPath string    `json:"artifact_path,omitempty"` // directory of the skill in the bundle
 }
 
 // MaxLine is the length of a trigger line, and of the description cut that
@@ -200,14 +201,15 @@ type Mention struct {
 
 // Version is one published version of a skill.
 type Version struct {
-	Skill    string    `json:"skill"`
-	Version  int       `json:"version"`
-	Note     string    `json:"note"`
-	By       string    `json:"by"`
-	At       time.Time `json:"at"`
-	Override bool      `json:"override"`
-	Source   *Source   `json:"source,omitempty"`
-	Artifact string    `json:"artifact,omitempty"`
+	Skill        string    `json:"skill"`
+	Version      int       `json:"version"`
+	Note         string    `json:"note"`
+	By           string    `json:"by"`
+	At           time.Time `json:"at"`
+	Override     bool      `json:"override"`
+	Source       *Source   `json:"source,omitempty"`
+	Artifact     string    `json:"artifact,omitempty"`
+	ArtifactPath string    `json:"artifact_path,omitempty"`
 }
 
 // DeletedSkill is a soft-deleted skill, for the admin page and call that bring it back.

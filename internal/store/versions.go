@@ -95,18 +95,20 @@ func (tx *Tx) VersionFiles(ctx context.Context, t skills.TenantID, skill skills.
 
 // VersionRef names a published version across tenants.
 type VersionRef struct {
-	Tenant  skills.TenantID
-	Skill   string
-	Version int
+	Tenant   skills.TenantID
+	Skill    string
+	Version  int
+	Category string // the skill's current category
 }
 
 // UnexportedVersions returns the current published version of every live skill
 // of every tenant that has no artifact yet.
 func (tx *Tx) UnexportedVersions(ctx context.Context) ([]VersionRef, error) {
 	return collect(ctx, tx, func(r scanner) (v VersionRef, err error) {
-		return v, r.Scan(&v.Tenant, &v.Skill, &v.Version)
-	}, `SELECT s.tenant_id, s.name, v.version FROM skills s
+		return v, r.Scan(&v.Tenant, &v.Skill, &v.Version, &v.Category)
+	}, `SELECT s.tenant_id, s.name, v.version, COALESCE(c.name, '') FROM skills s
 		JOIN skill_versions v ON v.tenant_id = s.tenant_id AND v.skill_id = s.id AND v.version = s.published_version
+		LEFT JOIN categories c ON c.tenant_id = s.tenant_id AND c.id = s.category_id
 		WHERE s.deleted_at IS NULL AND v.artifact IS NULL ORDER BY s.tenant_id, s.name`)
 }
 

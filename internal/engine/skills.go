@@ -43,7 +43,9 @@ func summaryOf(ctx context.Context, tx *store.Tx, t skills.TenantID, s store.Ski
 	if s.PublishedVersion > 0 {
 		out.PublishedAt = s.PublishedAt
 		out.PublishedBy = byOf(s.PublishedActor, s.PublishedActorName, s.PublishedAgent)
-		out.Artifact = s.PublishedArtifact
+		if out.Artifact = s.PublishedArtifact; out.Artifact != "" {
+			out.ArtifactPath = s.Name
+		}
 		if published {
 			v, err := tx.GetVersion(ctx, t, s.ID, s.PublishedVersion)
 			if err != nil {

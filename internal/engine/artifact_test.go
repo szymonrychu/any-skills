@@ -31,6 +31,9 @@ func TestArtifactShownOnSkillAndVersions(t *testing.T) {
 		if got := summaryNamed(t, e, "a").Artifact; got != "reg/x/a@sha256:one" {
 			t.Errorf("list artifact = %q", got)
 		}
+		if got := summaryNamed(t, e, "a").ArtifactPath; got != "a" {
+			t.Errorf("list artifact path = %q", got)
+		}
 		if got := must(e.GetSkill(ctx, reader(), "a", 0)).Artifact; got != "reg/x/a@sha256:one" {
 			t.Errorf("get artifact = %q", got)
 		}
@@ -63,7 +66,7 @@ func TestUnexportedCurrentVersions(t *testing.T) {
 		publish(t, e, w, "b", 2)
 		ok(t, e.SetArtifact(ctx, tenantA, "a", 1, "reg/a@sha256:one"))
 		got := must(e.UnexportedVersions(ctx))
-		if len(got) != 1 || got[0] != (engine.VersionRef{Tenant: tenantA, Skill: "b", Version: 2}) {
+		if len(got) != 1 || got[0] != (engine.VersionRef{Tenant: tenantA, Skill: "b", Version: 2, Category: "git"}) {
 			t.Fatalf("unexported = %+v", got)
 		}
 	})
