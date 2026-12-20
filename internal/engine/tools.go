@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
 	"github.com/szymonrychu/any-skills/internal/store"
@@ -121,4 +123,27 @@ func (e *Engine) ToolList(ctx context.Context, p skills.Principal, server string
 		return nil
 	})
 	return out, err
+}
+
+// refuseGoneTools refuses publishing a body in stored form that names a tool
+// that is gone, naming every one.
+func refuseGoneTools(ctx context.Context, tx *store.Tx, body string) error {
+	ids, err := toolIDsOf(body)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	list, err := tx.ListTools(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for _, tl := range list {
+		if !tl.GoneAt.IsZero() && slices.Contains(ids, tl.ID) {
+			gone = append(gone, tl.Server+"/"+tl.Name)
+		}
+	}
+	if len(gone) > 0 {
+		return invalidf("not published: it names tools that are gone: %s. Remove them or use the tool's new name", strings.Join(gone, ", "))
+	}
+	return nil
 }

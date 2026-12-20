@@ -18,8 +18,8 @@ type Tool struct {
 }
 
 // ListTools returns the tools of server ("" for every server), live and gone,
-// by server and name, each with the names of the published skills of tenant
-// that name it. Gone tools come after the live one of their name.
+// by server and name, each with the names of the skills of tenant whose
+// draft or published version names it. Gone tools come after the live one of their name.
 func (tx *Tx) ListTools(ctx context.Context, t skills.TenantID, server string) ([]Tool, error) {
 	q := `SELECT id, server, name, description, gone_at FROM tools`
 	var args []any
@@ -38,7 +38,9 @@ func (tx *Tx) ListTools(ctx context.Context, t skills.TenantID, server string) (
 		name string
 	}
 	uses, err := collect(ctx, tx, func(r scanner) (u use, err error) { return u, r.Scan(&u.tool, &u.name) },
-		`SELECT r.tool_id, s.name FROM published_tool_refs r
+		`SELECT r.tool_id, s.name FROM (
+			SELECT tenant_id, skill_id, tool_id FROM published_tool_refs
+			UNION SELECT tenant_id, skill_id, tool_id FROM draft_tool_refs) r
 		JOIN skills s ON s.tenant_id = r.tenant_id AND s.id = r.skill_id AND s.deleted_at IS NULL
 		WHERE r.tenant_id = ? ORDER BY s.name`, t)
 	if err != nil {
