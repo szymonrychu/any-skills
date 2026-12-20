@@ -390,8 +390,7 @@
         }
       },
       "additionalProperties": false,
-      "type": "object",
-      "description": "TenantFeed configures the follower of the projects feed."
+      "type": "object"
     },
     "UI": {
       "properties": {

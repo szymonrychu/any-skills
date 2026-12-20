@@ -8,6 +8,6 @@ data:
   config.yaml: |
     {{- $extra := dict "views" (dict "listen" (printf "0.0.0.0:%v" .Values.service.viewsPort)) -}}
     {{- if .Values.config.tenancy.feed.url -}}
-    {{- $_ := set $extra "tenancy" (dict "feed" (dict "token_file" "/var/run/secrets/feed/token")) -}}
+    {{- $_ := set $extra "tenancy" (dict "feed" (dict "token_file" "/var/run/secrets/any-agents-projects/token")) -}}
     {{- end }}
     {{- toYaml (mergeOverwrite (deepCopy .Values.config) $extra) | nindent 4 }}

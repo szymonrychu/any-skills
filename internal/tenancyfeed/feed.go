@@ -1,5 +1,3 @@
-// Package tenancyfeed follows the projects feed of any-agents and swaps the
-// console projects in as tenants on top of the declared ones.
 package tenancyfeed
 
 import (

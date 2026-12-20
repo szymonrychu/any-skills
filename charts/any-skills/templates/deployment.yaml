@@ -22,8 +22,10 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      {{- if .Values.config.tenancy.feed.url }}
       serviceAccountName: {{ include "any-skills.fullname" . }}
       automountServiceAccountToken: false
+      {{- end }}
       enableServiceLinks: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -92,7 +94,7 @@ spec:
               mountPath: /tmp
             {{- if .Values.config.tenancy.feed.url }}
             - name: feed-token
-              mountPath: /var/run/secrets/feed
+              mountPath: /var/run/secrets/any-agents-projects
               readOnly: true
             {{- end }}
             {{- if include "any-skills.usesSqlite" . }}

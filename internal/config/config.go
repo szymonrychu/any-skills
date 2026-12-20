@@ -77,7 +77,6 @@ type Tenancy struct {
 	Feed          TenantFeed     `koanf:"feed" yaml:"feed"`                     // Console projects pulled from the projects feed and admitted as tenants on top of the declared ones; off when feed.url is empty.
 }
 
-// TenantFeed configures the follower of the projects feed.
 type TenantFeed struct {
 	URL       string        `koanf:"url" yaml:"url"`               // Projects feed URL, for example http://any-agents.any-agents.svc:8088/projects; empty turns the feed off, and it needs at least one declared tenant.
 	TokenFile string        `koanf:"token_file" yaml:"token_file"` // File holding the bearer token sent to the feed, read at each poll; required with url.
