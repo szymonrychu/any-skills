@@ -43,6 +43,9 @@ type Principal struct {
 	Groups      []string `json:"groups"`
 	Admin       bool     `json:"admin"`
 	AllGroups   bool     `json:"-"` // set only by the local principal loader from "*"
+	// ToolSync is true when the token's azp is listed in auth.tool_sync_clients:
+	// the caller may sync the tool registry without being an admin.
+	ToolSync bool `json:"-"`
 }
 
 // By is how the caller is named in versions and events: "agents
@@ -272,6 +275,28 @@ type ClosureSkill struct {
 	ArtifactPath string   `json:"artifact_path,omitempty"`
 	Requested    bool     `json:"requested"`
 	RequiredBy   []string `json:"required_by"`
+}
+
+// ToolID identifies a tool; it stays when the tool is renamed.
+type ToolID int64
+
+// ToolIn is one tool a tool server offers. Formerly lists the names it had
+// before, so a renamed tool keeps its id and the skills that name it.
+type ToolIn struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Formerly    []string `json:"formerly,omitempty"`
+}
+
+// Tool is a tool of a tool server. GoneAt is set once a sync no longer lists
+// it; UsedBy names the published skills of the caller's tenant that name it.
+type Tool struct {
+	ID          ToolID    `json:"id"`
+	Server      string    `json:"server"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	GoneAt      time.Time `json:"gone_at,omitzero"`
+	UsedBy      []string  `json:"used_by"`
 }
 
 // Finding is one thing the publish check refused. Kind comes from C10 and is

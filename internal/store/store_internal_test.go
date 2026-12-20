@@ -93,6 +93,9 @@ func fill(t *testing.T, s *Store) {
 		"INSERT INTO cards (tenant_id, skill_id, parent_id, position, title) VALUES ('a', 4, NULL, 0, 'Deleted skill card')",
 		"INSERT INTO draft_mentions (tenant_id, skill_id, card_id, target_id) VALUES ('a', 1, 2, 2)",
 		"INSERT INTO published_mentions (tenant_id, skill_id, target_id) VALUES ('a', 1, 2)",
+		"INSERT INTO tools (server, name, description, gone_at) VALUES ('any-agents', 'session_search', 'Search', NULL), ('any-agents', 'old', '', {now})",
+		"INSERT INTO draft_tool_refs (tenant_id, skill_id, tool_id) VALUES ('a', 1, 1)",
+		"INSERT INTO published_tool_refs (tenant_id, skill_id, tool_id) VALUES ('a', 1, 1), ('a', 1, 2)",
 		"INSERT INTO skill_versions (tenant_id, skill_id, version, name, category, description, body, actor, override, source_repo, source_digest, source_modified) VALUES ('a', 1, 1, 'release', 'git', 'd', 'body', 'alice', true, 'owner/repo', 'dig', true)",
 		"INSERT INTO skill_versions (tenant_id, skill_id, version, name, category, description, actor, agent) VALUES ('a', 2, 1, 'tdd', 'ops', 'd', 'agent-1', 'implementor')",
 	)

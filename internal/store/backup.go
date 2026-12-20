@@ -47,11 +47,13 @@ type Column struct {
 }
 
 // BackupTable is one table: its columns, the order rows are read in and the
-// identity column Postgres must override on insert and restart after.
+// identity column Postgres must override on insert and restart after. A Global
+// table has no tenant_id: a tenant purge leaves it alone.
 type BackupTable struct {
 	Name     string
 	OrderBy  string
 	Identity string
+	Global   bool
 	Columns  []Column
 }
 
@@ -93,6 +95,9 @@ var BackupTables = []BackupTable{
 		cols(Text, "path", "sha256"), cols(Bool, "executable"), cols(Time, "created_at"))},
 	{Name: "draft_mentions", OrderBy: "tenant_id, card_id, target_id", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "card_id", "target_id"), cols(Time, "created_at"))},
 	{Name: "published_mentions", OrderBy: "tenant_id, skill_id, target_id", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "target_id"), cols(Time, "created_at"))},
+	{Name: "tools", OrderBy: "id", Identity: "id", Global: true, Columns: join(cols(Int, "id"), cols(Text, "server", "name", "description"), cols(NullTime, "gone_at"), cols(Time, "created_at"))},
+	{Name: "draft_tool_refs", OrderBy: "tenant_id, skill_id, tool_id", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "tool_id"), cols(Time, "created_at"))},
+	{Name: "published_tool_refs", OrderBy: "tenant_id, skill_id, tool_id", Columns: join(cols(Text, "tenant_id"), cols(Int, "skill_id", "tool_id"), cols(Time, "created_at"))},
 	{Name: "events", OrderBy: "seq", Identity: "seq", Columns: join(cols(Int, "seq"), cols(Text, "tenant_id"), cols(NullInt, "skill_id"),
 		cols(Text, "action", "actor", "actor_name", "agent", "data"), cols(Time, "created_at"))},
 }
