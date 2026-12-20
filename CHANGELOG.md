@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.14.0 - 2026-12-20
+
+### Added
+
+- Tenancy follows the any-agents projects feed: console projects become live tenants without a restart. Chart: feed token, with the service account only when the feed is on.
+
 ## v0.13.0 - 2026-12-20
 
 ### Added
