@@ -250,6 +250,26 @@ func (e *UnknownSkillError) Error() string {
 // Is reports whether target is ErrNotFound.
 func (e *UnknownSkillError) Is(target error) bool { return target == ErrNotFound }
 
+// UnknownToolError is a reference naming a tool that is not live. Valid lists
+// the live tools of the server by name. It is an ErrNotFound.
+type UnknownToolError struct {
+	Server string   `json:"server"`
+	Name   string   `json:"name"`
+	Valid  []string `json:"valid"`
+}
+
+func (e *UnknownToolError) Error() string {
+	if len(e.Valid) == 0 {
+		return fmt.Sprintf("no tool %s/%s; the server has no tools yet", e.Server, e.Name)
+	}
+	valid := slices.Clone(e.Valid)
+	sort.Strings(valid)
+	return fmt.Sprintf("no tool %s/%s; valid names on %s: %s", e.Server, e.Name, e.Server, strings.Join(valid, ", "))
+}
+
+// Is reports whether target is ErrNotFound.
+func (e *UnknownToolError) Is(target error) bool { return target == ErrNotFound }
+
 // CheckError is a refused publish: the check found Findings. It is an ErrInvalid.
 type CheckError struct {
 	Findings []Finding `json:"findings"`

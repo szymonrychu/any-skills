@@ -275,6 +275,7 @@ type ClosureSkill struct {
 	ArtifactPath string   `json:"artifact_path,omitempty"`
 	Requested    bool     `json:"requested"`
 	RequiredBy   []string `json:"required_by"`
+	Tools        []string `json:"tools"`
 }
 
 // ToolID identifies a tool; it stays when the tool is renamed.

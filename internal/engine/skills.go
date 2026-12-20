@@ -628,6 +628,9 @@ func (e *Engine) fillDraft(ctx context.Context, tx *store.Tx, t skills.TenantID,
 			}
 		}
 	}
+	if err := syncDraftToolRefs(ctx, tx, t, s.ID); err != nil {
+		return err
+	}
 	s.Header, s.ManualOnly = doc.Header, h.ManualOnly
 	return nil
 }

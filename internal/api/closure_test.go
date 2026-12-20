@@ -18,7 +18,7 @@ func TestClosureRoute(t *testing.T) {
 			return skills.Closure{}, &skills.UnpublishedDependencyError{Names: []string{"c"}}
 		}
 		return skills.Closure{Skills: []skills.ClosureSkill{
-			{Name: "b", Category: "git", Version: 2, Artifact: "reg/b@sha256:b", ArtifactPath: "b", RequiredBy: []string{"a"}},
+			{Name: "b", Category: "git", Version: 2, Artifact: "reg/b@sha256:b", ArtifactPath: "b", RequiredBy: []string{"a"}, Tools: []string{"any-agents/t1"}},
 			{Name: "a", Category: "git", Version: 1, Requested: true, RequiredBy: []string{}},
 		}}, nil
 	}}
@@ -28,7 +28,7 @@ func TestClosureRoute(t *testing.T) {
 	if code != 200 || !reflect.DeepEqual(asked, []string{"a", "x"}) {
 		t.Fatalf("closure = %d %s, asked %v", code, body, asked)
 	}
-	if !strings.HasPrefix(body, `{"skills":[{"name":"b","category":"git","version":2,"artifact":"reg/b@sha256:b","artifact_path":"b","requested":false,"required_by":["a"]},{"name":"a"`) {
+	if !strings.HasPrefix(body, `{"skills":[{"name":"b","category":"git","version":2,"artifact":"reg/b@sha256:b","artifact_path":"b","requested":false,"required_by":["a"],"tools":["any-agents/t1"]},{"name":"a"`) {
 		t.Errorf("body = %s", body)
 	}
 

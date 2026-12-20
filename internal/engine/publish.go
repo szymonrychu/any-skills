@@ -146,6 +146,13 @@ func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal
 	if err := tx.SetPublishedMentions(ctx, t, s.ID, union(live, links.in(body)...)); err != nil {
 		return skills.Version{}, err
 	}
+	toolIDs, err := toolIDsOf(body)
+	if err != nil {
+		return skills.Version{}, err
+	}
+	if err := tx.SetToolRefs(ctx, t, s.ID, true, toolIDs); err != nil {
+		return skills.Version{}, err
+	}
 	s.PublishedVersion, s.Changed = v.Version, false
 	if err := tx.UpdateSkillRow(ctx, t, *s); err != nil {
 		return skills.Version{}, err

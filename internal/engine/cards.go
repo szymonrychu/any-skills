@@ -220,6 +220,9 @@ func (ed *cardEdit) commit(ctx context.Context, p skills.Principal, action strin
 			return err
 		}
 	}
+	if err := syncDraftToolRefs(ctx, ed.tx, ed.t, ed.s.ID); err != nil {
+		return err
+	}
 	ed.s.DraftRev++
 	ed.s.Changed = true
 	if err := ed.tx.UpdateSkillRow(ctx, ed.t, ed.s); err != nil {

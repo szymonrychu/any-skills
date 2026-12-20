@@ -270,3 +270,27 @@ func TestFindImportRefs(t *testing.T) {
 		})
 	}
 }
+
+func TestFindRefsTool(t *testing.T) {
+	refs := refSlice(t, "use [[tool:any-agents/session.search_x-1]] and [[tool:@7]] and [[skill:a]]")
+	if len(refs) != 3 {
+		t.Fatalf("refs = %+v", refs)
+	}
+	if r := refs[0]; !r.Tool || r.ToolServer != "any-agents" || r.ToolName != "session.search_x-1" || r.ToolID != 0 {
+		t.Errorf("named = %+v", r)
+	}
+	if r := refs[1]; !r.Tool || r.ToolID != 7 || r.ToolName != "" {
+		t.Errorf("stored = %+v", r)
+	}
+	if r := refs[2]; r.Tool || r.Name != "a" {
+		t.Errorf("skill = %+v", r)
+	}
+	for _, bad := range []string{"[[tool:nope]]", "[[tool:/x]]", "[[tool:s/]]", "[[tool:s/a b]]", "[[tool:@0]]"} {
+		if _, err := FindRefs(bad); !errors.Is(err, skills.ErrInvalid) {
+			t.Errorf("FindRefs(%q) = %v", bad, err)
+		}
+	}
+	if _, err := FindUserRefs("[[tool:@7]]"); !errors.Is(err, skills.ErrInvalid) {
+		t.Errorf("FindUserRefs stored form = %v", err)
+	}
+}

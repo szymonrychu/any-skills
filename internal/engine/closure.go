@@ -32,6 +32,10 @@ func (e *Engine) Closure(ctx context.Context, p skills.Principal, names []string
 		for _, s := range list {
 			byName[s.Name] = s
 		}
+		toolsOf, err := tx.PublishedToolNames(ctx, p.TenantID)
+		if err != nil {
+			return err
+		}
 		needs := map[string][]string{}
 		for _, ed := range edges {
 			needs[ed.From] = append(needs[ed.From], ed.To)
@@ -86,10 +90,14 @@ func (e *Engine) Closure(ctx context.Context, p skills.Principal, names []string
 			if by == nil {
 				by = []string{}
 			}
+			tools := toolsOf[n]
+			if tools == nil {
+				tools = []string{}
+			}
 			out.Skills = append(out.Skills, skills.ClosureSkill{
 				Name: n, Category: s.Category, Version: s.PublishedVersion,
 				Artifact: s.PublishedArtifact, ArtifactPath: s.PublishedArtifactPath,
-				Requested: slices.Contains(names, n), RequiredBy: by,
+				Requested: slices.Contains(names, n), RequiredBy: by, Tools: tools,
 			})
 		}
 		if len(unpublished) > 0 {
