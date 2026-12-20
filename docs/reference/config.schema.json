@@ -360,7 +360,7 @@
       "properties": {
         "url": {
           "type": "string",
-          "description": "Projects feed URL, for example http://any-agents.any-agents.svc:8088/projects; empty turns the feed off, and it needs at least one declared tenant."
+          "description": "Projects feed URL, for example http://feed.example.com:8088/projects; empty turns the feed off, and it needs at least one declared tenant."
         },
         "token_file": {
           "type": "string",

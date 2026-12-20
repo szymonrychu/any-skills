@@ -78,7 +78,7 @@ type Tenancy struct {
 }
 
 type TenantFeed struct {
-	URL       string        `koanf:"url" yaml:"url"`               // Projects feed URL, for example http://any-agents.any-agents.svc:8088/projects; empty turns the feed off, and it needs at least one declared tenant.
+	URL       string        `koanf:"url" yaml:"url"`               // Projects feed URL, for example http://feed.example.com:8088/projects; empty turns the feed off, and it needs at least one declared tenant.
 	TokenFile string        `koanf:"token_file" yaml:"token_file"` // File holding the bearer token sent to the feed, read at each poll; required with url.
 	Every     time.Duration `koanf:"every" yaml:"every"`           // How often the feed is polled, at least 1s.
 	Stale     time.Duration `koanf:"stale" yaml:"stale"`           // How long polls may fail before the feed tenants are dropped and only the declared ones stay, more than every.

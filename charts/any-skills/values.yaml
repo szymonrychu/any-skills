@@ -39,7 +39,7 @@ config:
   #     agent-login-client: agents
   tenancy:
     feed:
-      # Projects feed of any-agents, for example http://any-agents.any-agents.svc:8088/projects.
+      # Projects feed of any-agents, for example http://feed.example.com:8088/projects.
       # Empty turns the feed off; set it only with at least one tenant in config.tenancy.tenants and
       # config.tenancy.feed.groups. The chart mounts the token and sets token_file.
       url: ""
