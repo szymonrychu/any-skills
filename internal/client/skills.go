@@ -172,6 +172,42 @@ func (s *Service) Graph(ctx context.Context, _ skills.Principal, drafts bool) (s
 	return getJSON[skills.Graph](s, ctx, http.MethodGet, "/graph", q, nil)
 }
 
+// Closure implements skills.Service.
+func (s *Service) Closure(ctx context.Context, _ skills.Principal, names []string) (skills.Closure, error) {
+	return getJSON[skills.Closure](s, ctx, http.MethodGet, "/closure", url.Values{"skill": names}, nil)
+}
+
+// ToolSync implements skills.Service.
+func (s *Service) ToolSync(ctx context.Context, _ skills.Principal, server string, tools []skills.ToolIn) error {
+	sv, err := seg("server", server)
+	if err != nil {
+		return err
+	}
+	return s.call(ctx, http.MethodPut, "/tools/"+sv, nil, map[string]any{"tools": tools}, nil)
+}
+
+// ToolRename implements skills.Service.
+func (s *Service) ToolRename(ctx context.Context, _ skills.Principal, server, from, to string) error {
+	sv, err := seg("server", server)
+	if err != nil {
+		return err
+	}
+	n, err := seg("tool name", from)
+	if err != nil {
+		return err
+	}
+	return s.call(ctx, http.MethodPost, "/tools/"+sv+"/"+n+"/rename", nil, map[string]string{"to": to}, nil)
+}
+
+// ToolList implements skills.Service.
+func (s *Service) ToolList(ctx context.Context, _ skills.Principal, server string) ([]skills.Tool, error) {
+	q := url.Values{}
+	if server != "" {
+		q.Set("server", server)
+	}
+	return getJSON[[]skills.Tool](s, ctx, http.MethodGet, "/tools", q, nil)
+}
+
 // History implements skills.Service. Newest first; with After and no Before,
 // the oldest Limit events above After, to poll forward without gaps.
 func (s *Service) History(ctx context.Context, _ skills.Principal, f skills.HistoryFilter) ([]skills.Event, error) {

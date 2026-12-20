@@ -99,6 +99,9 @@ func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal
 	if strings.TrimSpace(s.Description) == "" {
 		return skills.Version{}, invalidf("not published: %s has no description; give it one first", s.Name)
 	}
+	if err := refuseGoneTools(ctx, tx, body); err != nil {
+		return skills.Version{}, err
+	}
 	editing, err := e.editingText(ctx, tx, t, doc)
 	if err != nil {
 		return skills.Version{}, err
@@ -144,6 +147,13 @@ func (e *Engine) publishTx(ctx context.Context, tx *store.Tx, p skills.Principal
 		return skills.Version{}, err
 	}
 	if err := tx.SetPublishedMentions(ctx, t, s.ID, union(live, links.in(body)...)); err != nil {
+		return skills.Version{}, err
+	}
+	toolIDs, err := toolIDsOf(body)
+	if err != nil {
+		return skills.Version{}, err
+	}
+	if err := tx.SetToolRefs(ctx, t, s.ID, true, toolIDs); err != nil {
 		return skills.Version{}, err
 	}
 	s.PublishedVersion, s.Changed = v.Version, false

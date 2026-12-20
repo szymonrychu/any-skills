@@ -43,6 +43,9 @@ type Principal struct {
 	Groups      []string `json:"groups"`
 	Admin       bool     `json:"admin"`
 	AllGroups   bool     `json:"-"` // set only by the local principal loader from "*"
+	// ToolSync is true when the token's azp is listed in auth.tool_sync_clients:
+	// the caller may sync the tool registry without being an admin.
+	ToolSync bool `json:"-"`
 }
 
 // By is how the caller is named in versions and events: "agents
@@ -255,6 +258,46 @@ type GraphNode struct {
 type GraphEdge struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+}
+
+// Closure is the skills a set of skills needs, dependencies first.
+type Closure struct {
+	Skills []ClosureSkill `json:"skills"`
+}
+
+// ClosureSkill is one skill of a closure. Requested is true for a skill the
+// caller asked for; RequiredBy names the skills of the closure that mention it.
+type ClosureSkill struct {
+	Name         string   `json:"name"`
+	Category     string   `json:"category"`
+	Version      int      `json:"version"`
+	Artifact     string   `json:"artifact,omitempty"`
+	ArtifactPath string   `json:"artifact_path,omitempty"`
+	Requested    bool     `json:"requested"`
+	RequiredBy   []string `json:"required_by"`
+	Tools        []string `json:"tools"`
+}
+
+// ToolID identifies a tool; it stays when the tool is renamed.
+type ToolID int64
+
+// ToolIn is one tool a tool server offers. Formerly lists the names it had
+// before, so a renamed tool keeps its id and the skills that name it.
+type ToolIn struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Formerly    []string `json:"formerly,omitempty"`
+}
+
+// Tool is a tool of a tool server. GoneAt is set once a sync no longer lists
+// it; UsedBy names the skills, by draft or published version, of the caller's tenant that name it.
+type Tool struct {
+	ID          ToolID    `json:"id"`
+	Server      string    `json:"server"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	GoneAt      time.Time `json:"gone_at,omitzero"`
+	UsedBy      []string  `json:"used_by"`
 }
 
 // Finding is one thing the publish check refused. Kind comes from C10 and is

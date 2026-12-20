@@ -546,6 +546,9 @@ func purgeTenant(t *testing.T, s *store.Store) {
 	// Tenant b has a second blob only it uses and an event about no skill.
 	all := dump(t, s)
 	for _, tb := range store.BackupTables {
+		if tb.Global {
+			continue
+		}
 		if len(rowsOf(all, tb.Name, "a")) == 0 || len(rowsOf(all, tb.Name, "b")) == 0 {
 			t.Fatalf("Fill left table %s empty for a tenant: the test would prove nothing", tb.Name)
 		}
@@ -557,7 +560,15 @@ func purgeTenant(t *testing.T, s *store.Store) {
 		return err
 	})
 	after := dump(t, s)
+	global := 0
 	for _, tb := range store.BackupTables {
+		if tb.Global {
+			global++
+			if !reflect.DeepEqual(before[tb.Name], after[tb.Name]) || len(after[tb.Name]) == 0 {
+				t.Errorf("%s: a tenant purge changed a global table", tb.Name)
+			}
+			continue
+		}
 		if r := rowsOf(after, tb.Name, "b"); len(r) != 0 {
 			t.Errorf("%s still holds %d rows of tenant b", tb.Name, len(r))
 		}
@@ -568,8 +579,8 @@ func purgeTenant(t *testing.T, s *store.Store) {
 			t.Errorf("%s: rows of tenant a changed", tb.Name)
 		}
 	}
-	if len(counts) != len(store.BackupTables) {
-		t.Errorf("counts for %d tables, want %d", len(counts), len(store.BackupTables))
+	if len(counts) != len(store.BackupTables)-global {
+		t.Errorf("counts for %d tables, want %d", len(counts), len(store.BackupTables)-global)
 	}
 	// Purging again removes nothing, and an empty tenant is refused.
 	write(t, s, func(ctx context.Context, tx *store.Tx) error {

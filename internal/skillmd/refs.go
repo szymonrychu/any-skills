@@ -18,30 +18,41 @@ import (
 	"github.com/szymonrychu/any-skills/internal/skills"
 )
 
-// Ref is one skill reference in card text: [[skill:NAME]] as written, or
+// Ref is one reference in card text: [[skill:NAME]] as written, or
 // [[skill:@ID]] as stored. Start and Stop are byte offsets in the text, Stop
-// exclusive. Exactly one of Name and ID is set.
+// exclusive. For a skill exactly one of Name and ID is set. A tool reference
+// has Tool set and is [[tool:SERVER/NAME]] as written (ToolServer and ToolName)
+// or [[tool:@ID]] as stored (ToolID). Mermaid is set for a reference inside a
+// mermaid fence, where the text replacing it is a label, not markdown.
 type Ref struct {
 	Start, Stop int
 	Name        string
 	ID          skills.SkillID
+	Tool        bool
+	Mermaid     bool
+	ToolServer  string
+	ToolName    string
+	ToolID      skills.ToolID
 }
 
 const (
 	refOpen        = "[[skill:"
+	toolOpen       = "[[tool:"
 	refClose       = "]]"
 	refShownMax    = 64  // characters of a refused name shown in the error
 	refPriority    = 150 // before links (200), so a reference is not read as a link
 	refNameHelp    = "use lowercase letters, digits and single hyphens"
 	refInvalidName = "%q is not a skill name: " + refNameHelp
+	refInvalidTool = "%q is not a tool reference: write [[tool:server/name]], the names holding letters, digits, dots, hyphens and underscores"
 )
 
 // refNode is the AST node of one reference. bad is the text of a reference
 // whose name is not valid.
 type refNode struct {
 	ast.BaseInline
-	ref Ref
-	bad string
+	ref     Ref
+	bad     string
+	badTool bool
 }
 
 var refKind = ast.NewNodeKind("SkillRef")
@@ -58,23 +69,41 @@ func (refParser) Trigger() []byte { return []byte{'['} }
 
 func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node {
 	line, seg := block.PeekLine()
-	if !bytes.HasPrefix(line, refOpenB) {
+	opener := refOpenB
+	isTool := bytes.HasPrefix(line, toolOpenB)
+	if isTool {
+		opener = toolOpenB
+	} else if !bytes.HasPrefix(line, refOpenB) {
 		return nil
 	}
 	// The closing brackets are searched only up to the next opener, so every
 	// byte of a line is searched once however many openers are unclosed.
-	rest := line[len(refOpenB):]
+	rest := line[len(opener):]
 	window := rest
-	if next := bytes.Index(rest, refOpenB); next >= 0 {
-		window = rest[:next]
+	for _, o := range [][]byte{refOpenB, toolOpenB} {
+		if next := bytes.Index(window, o); next >= 0 {
+			window = window[:next]
+		}
 	}
 	end := bytes.Index(window, refCloseB)
 	if end < 0 {
 		return nil
 	}
 	body := string(rest[:end])
-	total := len(refOpenB) + end + len(refCloseB)
-	n := &refNode{ref: Ref{Start: seg.Start, Stop: seg.Start + total}}
+	total := len(opener) + end + len(refCloseB)
+	n := &refNode{ref: Ref{Start: seg.Start, Stop: seg.Start + total, Tool: isTool}}
+	parseRefBody(n, body)
+	block.Advance(total)
+	return n
+}
+
+// parseRefBody reads the inside of a reference, the text between the opener and
+// the closing brackets, into n.
+func parseRefBody(n *refNode, body string) {
+	if n.ref.Tool {
+		parseToolBody(n, body)
+		return
+	}
 	switch {
 	case strings.HasPrefix(body, "@"):
 		id, err := strconv.ParseInt(body[1:], 10, 64)
@@ -88,12 +117,32 @@ func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node
 	default:
 		n.bad = refShown(body)
 	}
-	block.Advance(total)
-	return n
+}
+
+var toolWord = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// parseToolBody reads the inside of a tool reference into n.
+func parseToolBody(n *refNode, body string) {
+	if rest, ok := strings.CutPrefix(body, "@"); ok {
+		id, err := strconv.ParseInt(rest, 10, 64)
+		if err != nil || id <= 0 || rest[0] == '+' || rest[0] == '0' {
+			n.bad, n.badTool = refShownAs(toolOpen, body), true
+			return
+		}
+		n.ref.ToolID = skills.ToolID(id)
+		return
+	}
+	server, name, found := strings.Cut(body, "/")
+	if !found || !toolWord.MatchString(server) || !toolWord.MatchString(name) {
+		n.bad, n.badTool = refShownAs(toolOpen, body), true
+		return
+	}
+	n.ref.ToolServer, n.ref.ToolName = server, name
 }
 
 var (
 	refOpenB  = []byte(refOpen)
+	toolOpenB = []byte(toolOpen)
 	refCloseB = []byte(refClose)
 )
 
@@ -103,17 +152,19 @@ var refMarkdown = goldmark.New(goldmark.WithParserOptions(
 
 // refShown is the reference as shown in an error: the name is cut to refShownMax
 // characters, on a character boundary, and "..." marks the cut.
-func refShown(body string) string {
+func refShown(body string) string { return refShownAs(refOpen, body) }
+
+func refShownAs(open, body string) string {
 	if r := []rune(body); len(r) > refShownMax {
 		body = string(r[:refShownMax]) + "..."
 	}
-	return refOpen + body + refClose
+	return open + body + refClose
 }
 
-// refScan finds every reference outside code, in text order, and the first
+// refScan finds every reference outside code, and inside mermaid fences, in text order, and the first
 // invalid one as an error.
 func refScan(src string) ([]Ref, error) {
-	if !strings.Contains(src, refOpen) {
+	if !strings.Contains(src, refOpen) && !strings.Contains(src, toolOpen) {
 		return nil, nil
 	}
 	b := []byte(src)
@@ -121,9 +172,21 @@ func refScan(src string) ([]Ref, error) {
 	var refs []Ref
 	var err error
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if f, ok := n.(*ast.FencedCodeBlock); ok && entering && isMermaid(f, b) {
+			found, ferr := mermaidRefs(f, b)
+			if ferr != nil {
+				err = ferr
+				return ast.WalkStop, nil
+			}
+			refs = append(refs, found...)
+		}
 		if r, ok := n.(*refNode); ok && entering {
 			if r.bad != "" {
-				err = fmt.Errorf("%w: "+refInvalidName, skills.ErrInvalid, r.bad)
+				format := refInvalidName
+				if r.badTool {
+					format = refInvalidTool
+				}
+				err = fmt.Errorf("%w: "+format, skills.ErrInvalid, r.bad)
 				return ast.WalkStop, nil
 			}
 			refs = append(refs, r.ref)
@@ -133,6 +196,7 @@ func refScan(src string) ([]Ref, error) {
 	if err != nil {
 		return nil, err
 	}
+	sort.SliceStable(refs, func(i, j int) bool { return refs[i].Start < refs[j].Start })
 	return refs, nil
 }
 
@@ -148,8 +212,12 @@ func FindUserRefs(src string) ([]Ref, error) {
 		return nil, err
 	}
 	for _, r := range refs {
-		if r.ID != 0 {
-			return nil, fmt.Errorf("%w: "+refInvalidName, skills.ErrInvalid, src[r.Start:r.Stop])
+		if r.ID != 0 || r.ToolID != 0 {
+			format := refInvalidName
+			if r.Tool {
+				format = refInvalidTool
+			}
+			return nil, fmt.Errorf("%w: "+format, skills.ErrInvalid, src[r.Start:r.Stop])
 		}
 	}
 	return refs, nil

@@ -34,7 +34,18 @@ type Service interface {
 	Versions(ctx context.Context, p Principal, name string) ([]Version, error)
 	// Graph with drafts: live skills and draft mentions, needs writer; else published only.
 	Graph(ctx context.Context, p Principal, drafts bool) (Graph, error)
+	// Closure is the published skills the named ones mention, transitively, dependencies first.
+	Closure(ctx context.Context, p Principal, names []string) (Closure, error)
 	History(ctx context.Context, p Principal, f HistoryFilter) ([]Event, error)
+
+	// ToolSync makes tools the live tools of server: matched by name, then by
+	// Formerly (the id stays), new ones added, the rest marked gone. It needs
+	// admin or a tool sync client.
+	ToolSync(ctx context.Context, p Principal, server string, tools []ToolIn) error
+	// ToolRename renames a live tool and keeps its id; admin.
+	ToolRename(ctx context.Context, p Principal, server, from, to string) error
+	// ToolList lists the tools of server, gone ones too; "" lists every server.
+	ToolList(ctx context.Context, p Principal, server string) ([]Tool, error)
 
 	CreateSkill(ctx context.Context, p Principal, in SkillInput) (Draft, error)
 	UpdateSkill(ctx context.Context, p Principal, name string, in SkillPatch) (Draft, error)

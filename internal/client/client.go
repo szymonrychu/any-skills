@@ -158,6 +158,8 @@ func statusErr(code int, b errorBody) error {
 			typed = decodeDetail[skills.MentionedError](b.Detail)
 		case "unknown_skill":
 			typed = decodeDetail[skills.UnknownSkillError](b.Detail)
+		case "unpublished":
+			typed = decodeDetail[skills.UnpublishedDependencyError](b.Detail)
 		case "check":
 			typed = decodeDetail[skills.CheckError](b.Detail)
 		case "refused":

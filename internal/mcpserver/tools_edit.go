@@ -107,6 +107,11 @@ type (
 		Rev     int    `json:"rev"`
 		NewName string `json:"new_name"`
 	}
+	toolRenameIn struct {
+		Server  string `json:"server"`
+		Name    string `json:"name" jsonschema:"the current name of the tool"`
+		NewName string `json:"new_name"`
+	}
 	categoryDeleteIn struct {
 		Name string `json:"name"`
 		Rev  int    `json:"rev"`
@@ -138,6 +143,10 @@ type (
 	versionOut struct {
 		Name    string `json:"name"`
 		Version int    `json:"version"`
+	}
+	toolRenameOut struct {
+		Server string `json:"server"`
+		Name   string `json:"name"`
 	}
 	deletedOut[T any] struct {
 		Deleted T `json:"deleted"`
@@ -335,6 +344,10 @@ func registerEdit(s *mcp.Server, t tools) {
 	add(s, t, rw("category_update", "Rename a category. rev is the category's rev from category_list."),
 		func(ctx context.Context, p skills.Principal, in categoryUpdateIn) (skills.Category, error) {
 			return svc.UpdateCategory(ctx, p, in.Name, in.NewName, in.Rev)
+		})
+	add(s, t, rw("tool_rename", "Rename a tool of a tool server and keep the skills that name it (admin). Use it when the server renamed the tool and its sync did not say so."),
+		func(ctx context.Context, p skills.Principal, in toolRenameIn) (toolRenameOut, error) {
+			return toolRenameOut{Server: in.Server, Name: in.NewName}, svc.ToolRename(ctx, p, in.Server, in.Name, in.NewName)
 		})
 	add(s, t, del("category_delete", "Delete an empty category. rev is the category's rev from category_list."),
 		func(ctx context.Context, p skills.Principal, in categoryDeleteIn) (deletedOut[string], error) {

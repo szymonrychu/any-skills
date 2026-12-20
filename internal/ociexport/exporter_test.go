@@ -251,3 +251,29 @@ func TestBundleFollowsTheSkill(t *testing.T) {
 		})
 	}
 }
+
+func TestToolRenameReExportsTheBundle(t *testing.T) {
+	defer guard(t)
+	f := newFixture(t)
+	ctx, p := t.Context(), f.e.LocalPrincipal()
+	if err := f.e.ToolSync(ctx, p, "any-agents", []skills.ToolIn{{Name: "old-name"}}); err != nil {
+		t.Fatal(err)
+	}
+	must(f.e.CreateCategory(ctx, p, "eng-tools"))
+	must(f.e.CreateSkill(ctx, p, skills.SkillInput{Name: "a", Description: "About a", Category: "eng-tools", Markdown: "# a\n\nUse [[tool:any-agents/old-name]].\n"}))
+	must(f.e.Publish(ctx, p, "a", skills.PublishInput{DraftRev: must(f.e.GetDraft(ctx, p, "a")).DraftRev}))
+	f.pass(t)
+	before := summaryOf(t, f.e, "a")
+	if !strings.Contains(filesOf(t, before.Artifact)["a/SKILL.md"], "`old-name` (any-agents)") {
+		t.Fatalf("first bundle = %q", filesOf(t, before.Artifact)["a/SKILL.md"])
+	}
+
+	if err := f.e.ToolRename(ctx, p, "any-agents", "old-name", "new-name"); err != nil {
+		t.Fatal(err)
+	}
+	f.pass(t)
+	after := summaryOf(t, f.e, "a")
+	if after.Artifact == before.Artifact || !strings.Contains(filesOf(t, after.Artifact)["a/SKILL.md"], "`new-name` (any-agents)") {
+		t.Fatalf("after rename: %q, %q", after.Artifact, filesOf(t, after.Artifact)["a/SKILL.md"])
+	}
+}

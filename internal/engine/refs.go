@@ -87,7 +87,7 @@ func (e *Engine) storedForms(ctx context.Context, tx *store.Tx, t skills.TenantI
 		}
 		refs[i] = r
 		for _, ref := range r {
-			if !slices.Contains(names, ref.Name) {
+			if !ref.Tool && !slices.Contains(names, ref.Name) {
 				names = append(names, ref.Name)
 			}
 		}
@@ -116,21 +116,125 @@ func (e *Engine) storedForms(ctx context.Context, tx *store.Tx, t skills.TenantI
 			}
 		}
 	}
+	toolIDs, err := liveToolIDs(ctx, tx, refs)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := make([]string, len(texts))
 	mentions := make([][]skills.SkillID, len(texts))
 	for i, text := range texts {
 		var err error
-		out[i], err = skillmd.ReplaceRefs(text, func(r skillmd.Ref) string { return fmt.Sprintf("[[skill:@%d]]", ids[r.Name]) })
+		out[i], err = skillmd.ReplaceRefs(text, func(r skillmd.Ref) string {
+			if r.Tool {
+				return fmt.Sprintf("[[tool:@%d]]", toolIDs[r.ToolServer+"/"+r.ToolName])
+			}
+			return fmt.Sprintf("[[skill:@%d]]", ids[r.Name])
+		})
 		if err != nil {
 			return nil, nil, public(err)
 		}
 		for _, r := range refs[i] {
-			if !slices.Contains(mentions[i], ids[r.Name]) {
+			if !r.Tool && !slices.Contains(mentions[i], ids[r.Name]) {
 				mentions[i] = append(mentions[i], ids[r.Name])
 			}
 		}
 	}
 	return out, mentions, nil
+}
+
+// liveToolIDs maps server/name to the id of the live tool for every tool
+// reference in refs; a tool that is not live is an UnknownToolError.
+func liveToolIDs(ctx context.Context, tx *store.Tx, refs [][]skillmd.Ref) (map[string]skills.ToolID, error) {
+	var wanted []skillmd.Ref
+	for _, rs := range refs {
+		for _, r := range rs {
+			if r.Tool {
+				wanted = append(wanted, r)
+			}
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	list, err := tx.ListTools(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	live := map[string]skills.ToolID{}
+	for _, tl := range list {
+		if tl.GoneAt.IsZero() {
+			live[tl.Server+"/"+tl.Name] = tl.ID
+		}
+	}
+	for _, r := range wanted {
+		if _, ok := live[r.ToolServer+"/"+r.ToolName]; ok {
+			continue
+		}
+		var valid []string
+		for _, tl := range list {
+			if tl.Server == r.ToolServer && tl.GoneAt.IsZero() {
+				valid = append(valid, tl.Name)
+			}
+		}
+		return nil, &skills.UnknownToolError{Server: r.ToolServer, Name: r.ToolName, Valid: valid}
+	}
+	return live, nil
+}
+
+// toolIDsOf returns the tools that texts in stored form name, without repeats.
+func toolIDsOf(texts ...string) ([]skills.ToolID, error) {
+	var ids []skills.ToolID
+	for _, text := range texts {
+		refs, err := skillmd.FindRefs(text)
+		if err != nil {
+			return nil, public(err)
+		}
+		for _, r := range refs {
+			if r.Tool && r.ToolID != 0 && !slices.Contains(ids, r.ToolID) {
+				ids = append(ids, r.ToolID)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// syncDraftToolRefs makes the draft tool references of the skill match its cards.
+func syncDraftToolRefs(ctx context.Context, tx *store.Tx, t skills.TenantID, skill skills.SkillID) error {
+	cards, err := tx.ListCards(ctx, t, skill)
+	if err != nil {
+		return err
+	}
+	var texts []string
+	for _, c := range cards {
+		texts = append(texts, c.Title, c.Body)
+		if c.Heading != nil {
+			texts = append(texts, *c.Heading)
+		}
+	}
+	ids, err := toolIDsOf(texts...)
+	if err != nil {
+		return err
+	}
+	return tx.SetToolRefs(ctx, t, skill, false, ids)
+}
+
+// toolsOf finds the tools that texts in stored form refer to.
+func toolsOf(ctx context.Context, tx *store.Tx, texts []string) (map[skills.ToolID]store.Tool, error) {
+	ids, err := toolIDsOf(texts...)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	list, err := tx.ListTools(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	found := map[skills.ToolID]store.Tool{}
+	for _, tl := range list {
+		if slices.Contains(ids, tl.ID) {
+			found[tl.ID] = tl
+		}
+	}
+	return found, nil
 }
 
 // toStored is storedForms for one text.
@@ -164,25 +268,59 @@ func skillsOf(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []stri
 	return found, nil
 }
 
-// convert rewrites the stored references of texts with f.
-func convert(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string, f func(skillmd.Ref, store.Skill) string) ([]string, error) {
+// convert rewrites the stored references of texts: to the editing form
+// ([[skill:name]], [[tool:server/name]]) or the reading form. In a mermaid fence
+// a reference that is not an editing token becomes the bare name, for a label.
+func convert(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string, editing bool) ([]string, error) {
 	found, err := skillsOf(ctx, tx, t, texts)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := toolsOf(ctx, tx, texts)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]string, len(texts))
 	for i, text := range texts {
 		out[i], err = skillmd.ReplaceRefs(text, func(r skillmd.Ref) string {
+			if r.Tool && r.ToolID != 0 {
+				return toolText(tools[r.ToolID], editing, r.Mermaid)
+			}
 			if r.ID == 0 {
 				return text[r.Start:r.Stop]
 			}
-			return f(r, found[r.ID])
+			return skillText(found[r.ID], editing, r.Mermaid)
 		})
 		if err != nil {
 			return nil, public(err)
 		}
 	}
 	return out, nil
+}
+
+func skillText(s store.Skill, editing, mermaid bool) string {
+	live := s.Name != "" && s.DeletedAt.IsZero()
+	switch {
+	case editing && live:
+		return "[[skill:" + s.Name + "]]"
+	case mermaid && s.Name == "":
+		return "unknown"
+	case mermaid:
+		return s.Name
+	}
+	return plainName(s)
+}
+
+func toolText(tl store.Tool, editing, mermaid bool) string {
+	switch {
+	case tl.Name == "" || !tl.GoneAt.IsZero():
+		return goneTool(tl)
+	case editing:
+		return "[[tool:" + tl.Server + "/" + tl.Name + "]]"
+	case mermaid:
+		return tl.Name
+	}
+	return "`" + tl.Name + "` (" + tl.Server + ")"
 }
 
 func plainName(s store.Skill) string {
@@ -195,18 +333,36 @@ func plainName(s store.Skill) string {
 // toEditing turns stored texts into the editing form: [[skill:name]] for a live
 // skill and the last name in backticks for a deleted one.
 func (e *Engine) toEditing(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]string, error) {
-	return convert(ctx, tx, t, texts, func(_ skillmd.Ref, s store.Skill) string {
-		if s.Name == "" || !s.DeletedAt.IsZero() {
-			return plainName(s)
-		}
-		return "[[skill:" + s.Name + "]]"
-	})
+	return convert(ctx, tx, t, texts, true)
 }
 
 // toPlain turns stored texts into the reading form: the current name, or the last
-// one of a deleted skill, in backticks.
+// one of a deleted skill, in backticks; the reference nodes of mermaid fences
+// are shaped as tools and skills.
 func (e *Engine) toPlain(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]string, error) {
-	return convert(ctx, tx, t, texts, func(_ skillmd.Ref, s store.Skill) string { return plainName(s) })
+	styled := make([]string, len(texts))
+	for i, text := range texts {
+		var err error
+		if styled[i], err = skillmd.StyleMermaid(text); err != nil {
+			return nil, public(err)
+		}
+	}
+	return convert(ctx, tx, t, styled, false)
+}
+
+// editingTool is the editing form of a stored tool reference.
+func editingTool(tl store.Tool) string {
+	if tl.Name == "" || !tl.GoneAt.IsZero() {
+		return goneTool(tl)
+	}
+	return "[[tool:" + tl.Server + "/" + tl.Name + "]]"
+}
+
+func goneTool(tl store.Tool) string {
+	if tl.Name == "" {
+		return "unknown (gone)"
+	}
+	return tl.Name + " (gone)"
 }
 
 // mentionNames lists the names of the skills a stored text mentions, in order of

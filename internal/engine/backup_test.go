@@ -41,7 +41,7 @@ func TestAdminBackupRoundTripOfTheEmptySchema(t *testing.T) {
 	admin := src.LocalPrincipal()
 	var archive bytes.Buffer
 	rep, err := src.AdminExport(t.Context(), admin, &archive, t.TempDir())
-	if err != nil || rep.Dialect != "sqlite" || rep.SchemaVersion != 4 || len(rep.Rows) != len(store.BackupTables) {
+	if err != nil || rep.Dialect != "sqlite" || rep.SchemaVersion != 5 || len(rep.Rows) != len(store.BackupTables) {
 		t.Fatalf("export %+v (%v)", rep, err)
 	}
 	for table, n := range rep.Rows {
@@ -49,14 +49,14 @@ func TestAdminBackupRoundTripOfTheEmptySchema(t *testing.T) {
 			t.Errorf("table %s: %d rows in an empty schema", table, n)
 		}
 	}
-	if rep, err = dst.AdminImport(t.Context(), dst.LocalPrincipal(), &archive, false); err != nil || rep.SchemaVersion != 4 {
+	if rep, err = dst.AdminImport(t.Context(), dst.LocalPrincipal(), &archive, false); err != nil || rep.SchemaVersion != 5 {
 		t.Fatalf("import %+v (%v)", rep, err)
 	}
 }
 
 func TestAdminImportRefusesAnotherSchemaVersion(t *testing.T) {
 	e := newEngine(t)
-	for _, version := range []int64{0, 4} {
+	for _, version := range []int64{0, 4, 6} {
 		var archive bytes.Buffer
 		w := backup.NewWriter(&archive, nil)
 		if err := w.Close(backup.Manifest{Dialect: "sqlite", SchemaVersion: version, CreatedAt: time.Now().UTC()}); err != nil {

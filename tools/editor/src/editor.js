@@ -120,16 +120,18 @@ const live = ViewPlugin.fromClass(class {
   provide: (p) => EditorView.atomicRanges.of((view) => view.plugin(p)?.atomic ?? Decoration.none),
 });
 
-// skillSource completes [[ and [[skill: with the skills of /skills/suggest;
-// a pick inserts [[skill:name]]. Never in code, HTML or after a backslash.
+// skillSource completes [[ and [[skill: with the skills of /skills/suggest and
+// [[tool: with its tools; a pick inserts [[skill:name]] or [[tool:server/name]].
+// Never in code, HTML or after a backslash.
 function skillSource(suggestURL) {
   return async (ctx) => {
-    const m = ctx.matchBefore(/\[\[(?:skill:)?[a-z0-9-]*/);
+    const m = ctx.matchBefore(/\[\[(?:tool:[A-Za-z0-9._\/-]*|(?:skill:)?[a-z0-9-]*)/);
     if (!m) return null;
     // only a bounded window before the match decides an escape: never the whole text
     const lead = ctx.state.doc.sliceString(Math.max(0, m.from - ESCAPE_WINDOW), m.from);
     if (escaped(lead, lead.length) || noRef(ctx.state, m.from)) return null;
-    const q = m.text.replace(/^\[\[(skill:)?/, "");
+    const tool = m.text.startsWith("[[tool:");
+    const q = tool ? m.text.slice(2) : m.text.replace(/^\[\[(skill:)?/, "");
     // one request per pause in typing: a keystroke aborts the context and the wait
     await new Promise((r) => setTimeout(r, SUGGEST_DEBOUNCE_MS));
     if (ctx.aborted) return null;
@@ -144,7 +146,7 @@ function skillSource(suggestURL) {
     if (!Array.isArray(items)) return null;
     return {
       from: m.from, filter: false,
-      options: items.map((s) => ({ label: String(s.name), detail: String(s.description || ""), type: "text", apply: "[[skill:" + s.name + "]]" })),
+      options: items.map((s) => ({ label: String(s.name), detail: String(s.description || ""), type: "text", apply: (tool ? "[[tool:" : "[[skill:") + s.name + "]]" })),
     };
   };
 }

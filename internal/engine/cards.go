@@ -220,6 +220,9 @@ func (ed *cardEdit) commit(ctx context.Context, p skills.Principal, action strin
 			return err
 		}
 	}
+	if err := syncDraftToolRefs(ctx, ed.tx, ed.t, ed.s.ID); err != nil {
+		return err
+	}
 	ed.s.DraftRev++
 	ed.s.Changed = true
 	if err := ed.tx.UpdateSkillRow(ctx, ed.t, ed.s); err != nil {
@@ -581,7 +584,14 @@ func (e *Engine) SplitCard(ctx context.Context, p skills.Principal, id skills.Ca
 		if err != nil {
 			return err
 		}
+		tools, err := toolsOf(ctx, tx, []string{n.Body})
+		if err != nil {
+			return err
+		}
 		shown := func(r skillmd.Ref) string {
+			if r.Tool && r.ToolID != 0 {
+				return editingTool(tools[r.ToolID])
+			}
 			if s := found[r.ID]; s.Name != "" && s.DeletedAt.IsZero() {
 				return "[[skill:" + s.Name + "]]"
 			}

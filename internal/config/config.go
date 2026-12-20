@@ -50,9 +50,10 @@ type Log struct {
 
 // Auth configures OIDC and claim mapping.
 type Auth struct {
-	OIDC         OIDC              `koanf:"oidc" yaml:"oidc"`                   // OIDC identity provider.
-	Claims       Claims            `koanf:"claims" yaml:"claims"`               // Claim mapping.
-	AgentClients map[string]string `koanf:"agent_clients" yaml:"agent_clients"` // Token clients (the azp claim) that run agents, as client id to the name shown, for example agent-proxy: agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\p{L}\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name.
+	OIDC            OIDC              `koanf:"oidc" yaml:"oidc"`                           // OIDC identity provider.
+	Claims          Claims            `koanf:"claims" yaml:"claims"`                       // Claim mapping.
+	ToolSyncClients []string          `koanf:"tool_sync_clients" yaml:"tool_sync_clients"` // Token clients (the azp claim) that may sync the tool registry (PUT /api/v1/tools/{server}) without being admin, for example agent-proxy. Entries may not be empty.
+	AgentClients    map[string]string `koanf:"agent_clients" yaml:"agent_clients"`         // Token clients (the azp claim) that run agents, as client id to the name shown, for example agent-proxy: agents. Only for these, a valid X-Any-Skills-Agent header names the agent; it never changes tenant, groups or role. Neither key nor value may be empty, and the name must match ^[\p{L}\p{N}._@+-]{1,64}$ (no spaces or brackets); no person can then use it as a name.
 }
 
 // OIDC identifies the identity provider.

@@ -433,6 +433,35 @@ func (s *Server) routes() {
 		}
 		return orNil(svc.Graph(r.Context(), p, drafts))
 	})
+	get("/closure", func(p skills.Principal, r *http.Request) (any, error) {
+		names := r.URL.Query()["skill"]
+		if len(names) == 0 {
+			return nil, badRequest("give at least one skill")
+		}
+		return orNil(svc.Closure(r.Context(), p, names))
+	})
+	get("/tools", func(p skills.Principal, r *http.Request) (any, error) {
+		list, err := svc.ToolList(r.Context(), p, r.URL.Query().Get("server"))
+		return nonNilOr(list, err), err
+	})
+	ok("PUT", "/tools/{server}", func(p skills.Principal, r *http.Request) (any, error) {
+		var in struct {
+			Tools []skills.ToolIn `json:"tools"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, svc.ToolSync(r.Context(), p, r.PathValue("server"), in.Tools)
+	})
+	ok("POST", "/tools/{server}/{name}/rename", func(p skills.Principal, r *http.Request) (any, error) {
+		var in struct {
+			To string `json:"to"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, svc.ToolRename(r.Context(), p, r.PathValue("server"), r.PathValue("name"), in.To)
+	})
 	// History: newest first; with after (and no before) oldest first, to poll forward without gaps.
 	get("/history", func(p skills.Principal, r *http.Request) (any, error) {
 		f := skills.HistoryFilter{Skill: r.URL.Query().Get("skill")}
@@ -538,6 +567,7 @@ func (s *Server) failFor(w http.ResponseWriter, r *http.Request, err error, res 
 		ment    *skills.MentionedError
 		unknown *skills.UnknownSkillError
 		check   *skills.CheckError
+		unpub   *skills.UnpublishedDependencyError
 		subject *skills.SubjectError
 		media   unsupportedMedia
 		refusal *skills.Refusal
@@ -559,6 +589,8 @@ func (s *Server) failFor(w http.ResponseWriter, r *http.Request, err error, res 
 		code, body.Error, body.Kind, body.Detail = http.StatusNotFound, unknown.Error(), "unknown_skill", unknown
 	case errors.As(err, &check):
 		code, body.Error, body.Kind, body.Detail = http.StatusBadRequest, check.Error(), "check", check
+	case errors.As(err, &unpub):
+		code, body.Error, body.Kind, body.Detail = http.StatusUnprocessableEntity, unpub.Error(), "unpublished", unpub
 	case errors.As(err, &refusal) && refusal.Kind != nil:
 		code, body.Error, body.Kind, body.Detail = refusalStatus(refusal.Kind), refusal.Text, "refused", refusal
 	case errors.As(err, &subject) && (errors.Is(subject, skills.ErrNotFound) || errors.Is(subject, skills.ErrExists)):
