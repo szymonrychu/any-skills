@@ -2,7 +2,6 @@ package storetest
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/szymonrychu/any-skills/internal/skills"
@@ -83,16 +82,15 @@ func Fill(t *testing.T, s *store.Store, tenant skills.TenantID) Filled {
 		if err := tx.SetPublishedMentions(ctx, tenant, f.Release.ID, []skills.SkillID{f.Tdd.ID}); err != nil {
 			return err
 		}
-		tool, err := tx.InsertTool(ctx, "any-agents", "session_search", "Search sessions")
+		var tool skills.ToolID
+		have, err := tx.ListTools(ctx, tenant, "any-agents")
 		if err != nil {
-			if !errors.Is(err, skills.ErrConflict) {
-				return err
-			}
-			list, err := tx.ListTools(ctx, tenant, "any-agents")
-			if err != nil {
-				return err
-			}
-			tool = list[0].ID
+			return err
+		}
+		if len(have) > 0 {
+			tool = have[0].ID
+		} else if tool, err = tx.InsertTool(ctx, "any-agents", "session_search", "Search sessions"); err != nil {
+			return err
 		}
 		for _, published := range []bool{false, true} {
 			if err := tx.SetToolRefs(ctx, tenant, f.Release.ID, published, []skills.ToolID{tool}); err != nil {
