@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.13.0 - 2026-12-20
+
 ### Added
 
 - `GET /api/v1/closure?skill=a&skill=b` and the MCP tool `skill_closure`: the named skills plus every published skill they mention, transitively, dependencies first, with `artifact` and `artifact_path`, `requested` and `required_by` per skill. A skill in the closure without a published version refuses the call with 422, naming every one.
