@@ -64,6 +64,21 @@ func (Unimplemented) Closure(_ context.Context, _ Principal, _ []string) (Closur
 	return Closure{}, ErrNotImplemented
 }
 
+// ToolSync returns ErrNotImplemented.
+func (Unimplemented) ToolSync(_ context.Context, _ Principal, _ string, _ []ToolIn) error {
+	return ErrNotImplemented
+}
+
+// ToolRename returns ErrNotImplemented.
+func (Unimplemented) ToolRename(_ context.Context, _ Principal, _, _, _ string) error {
+	return ErrNotImplemented
+}
+
+// ToolList returns ErrNotImplemented.
+func (Unimplemented) ToolList(_ context.Context, _ Principal, _ string) ([]Tool, error) {
+	return nil, ErrNotImplemented
+}
+
 // Graph returns ErrNotImplemented.
 func (Unimplemented) Graph(_ context.Context, _ Principal, _ bool) (Graph, error) {
 	return Graph{}, ErrNotImplemented

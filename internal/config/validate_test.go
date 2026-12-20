@@ -162,3 +162,16 @@ func TestAgentClientsConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestToolSyncClientsConfig(t *testing.T) {
+	load := func(body string) error {
+		_, _, err := config.Load(config.Options{Path: writeYAML(t, body)})
+		return err
+	}
+	if err := load("auth: {tool_sync_clients: [agent-proxy]}\n"); err != nil {
+		t.Errorf("valid list refused: %v", err)
+	}
+	if err := load("auth: {tool_sync_clients: ['']}\n"); err == nil || !strings.Contains(err.Error(), "auth.tool_sync_clients") {
+		t.Errorf("empty id: got %v", err)
+	}
+}

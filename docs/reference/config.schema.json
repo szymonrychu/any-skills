@@ -41,6 +41,13 @@
           "$ref": "#/$defs/Claims",
           "description": "Claim mapping."
         },
+        "tool_sync_clients": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Token clients (the azp claim) that may sync the tool registry (PUT /api/v1/tools/{server}) without being admin, for example agent-proxy. Entries may not be empty."
+        },
         "agent_clients": {
           "additionalProperties": {
             "type": "string"

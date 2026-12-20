@@ -440,6 +440,28 @@ func (s *Server) routes() {
 		}
 		return orNil(svc.Closure(r.Context(), p, names))
 	})
+	get("/tools", func(p skills.Principal, r *http.Request) (any, error) {
+		list, err := svc.ToolList(r.Context(), p, r.URL.Query().Get("server"))
+		return nonNilOr(list, err), err
+	})
+	ok("PUT", "/tools/{server}", func(p skills.Principal, r *http.Request) (any, error) {
+		var in struct {
+			Tools []skills.ToolIn `json:"tools"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, svc.ToolSync(r.Context(), p, r.PathValue("server"), in.Tools)
+	})
+	ok("POST", "/tools/{server}/{name}/rename", func(p skills.Principal, r *http.Request) (any, error) {
+		var in struct {
+			To string `json:"to"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, svc.ToolRename(r.Context(), p, r.PathValue("server"), r.PathValue("name"), in.To)
+	})
 	// History: newest first; with after (and no before) oldest first, to poll forward without gaps.
 	get("/history", func(p skills.Principal, r *http.Request) (any, error) {
 		f := skills.HistoryFilter{Skill: r.URL.Query().Get("skill")}

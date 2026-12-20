@@ -15,7 +15,7 @@ import (
 )
 
 // gettingTools are the tools a reader sees (C8), in registration order.
-var gettingTools = []string{"category_list", "skill_list", "skill_search", "skill_get", "file_get", "graph", "skill_closure", "history"}
+var gettingTools = []string{"category_list", "skill_list", "skill_search", "skill_get", "file_get", "graph", "skill_closure", "tool_list", "history"}
 
 const (
 	defaultSearchLimit  = 20
@@ -92,6 +92,12 @@ type (
 	}
 	closureIn struct {
 		Names []string `json:"names" jsonschema:"the skills to load; the closure adds every published skill they mention, transitively"`
+	}
+	toolListIn struct {
+		Server string `json:"server,omitempty" jsonschema:"only the tools of this tool server"`
+	}
+	toolListOut struct {
+		Tools []skills.Tool `json:"tools"`
 	}
 	closureOut struct {
 		Skills []skills.ClosureSkill `json:"skills"`
@@ -265,6 +271,14 @@ func registerGet(s *mcp.Server, t tools) {
 				c.Skills = []skills.ClosureSkill{}
 			}
 			return closureOut(c), err
+		})
+	add(s, t, ro("tool_list", "List the tools of the tool servers that skills can name with [[tool:server/name]], gone ones too, each with the published skills that use it."),
+		func(ctx context.Context, p skills.Principal, in toolListIn) (toolListOut, error) {
+			list, err := t.svc.ToolList(ctx, p, in.Server)
+			if list == nil {
+				list = []skills.Tool{}
+			}
+			return toolListOut{list}, err
 		})
 	hist := ro("history", "Recent events of the skills, newest first: who did what and when. Pass before (the oldest seq you have) to page back; with after the order is oldest first, to poll forward without gaps.")
 	hist.InputSchema = withMaximum(schemaFor[historyIn](), maxHistoryLimit)

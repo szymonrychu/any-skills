@@ -5,6 +5,7 @@
 ### Added
 
 - `GET /api/v1/closure?skill=a&skill=b` and the MCP tool `skill_closure`: the named skills plus every published skill they mention, transitively, dependencies first, with `artifact` and `artifact_path`, `requested` and `required_by` per skill. A skill in the closure without a published version refuses the call with 422, naming every one.
+- A registry of the tools of tool servers: `PUT /api/v1/tools/{server}` syncs a server's tools (new ones added, a renamed one keeps its id through `formerly`, the rest marked gone and kept), `GET /api/v1/tools` lists them with the published skills that use each, `POST /api/v1/tools/{server}/{name}/rename` renames one (admin), and the MCP tools `tool_list` and `tool_rename`. A sync needs admin or a token client listed in the new `auth.tool_sync_clients`. Migration 5 adds the tables, so backups are schema 5.
 
 ## v0.12.0 - 2026-12-20
 

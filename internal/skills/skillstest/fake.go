@@ -24,6 +24,9 @@ type Fake struct {
 	VersionsFunc       func(context.Context, skills.Principal, string) ([]skills.Version, error)
 	GraphFunc          func(context.Context, skills.Principal, bool) (skills.Graph, error)
 	ClosureFunc        func(context.Context, skills.Principal, []string) (skills.Closure, error)
+	ToolSyncFunc       func(context.Context, skills.Principal, string, []skills.ToolIn) error
+	ToolRenameFunc     func(context.Context, skills.Principal, string, string, string) error
+	ToolListFunc       func(context.Context, skills.Principal, string) ([]skills.Tool, error)
 	HistoryFunc        func(context.Context, skills.Principal, skills.HistoryFilter) ([]skills.Event, error)
 	CreateSkillFunc    func(context.Context, skills.Principal, skills.SkillInput) (skills.Draft, error)
 	UpdateSkillFunc    func(context.Context, skills.Principal, string, skills.SkillPatch) (skills.Draft, error)
@@ -148,6 +151,30 @@ func (s *Fake) Closure(ctx context.Context, p skills.Principal, names []string) 
 		return s.Unimplemented.Closure(ctx, p, names)
 	}
 	return s.ClosureFunc(ctx, p, names)
+}
+
+// ToolSync calls ToolSyncFunc.
+func (s *Fake) ToolSync(ctx context.Context, p skills.Principal, server string, tools []skills.ToolIn) error {
+	if s.ToolSyncFunc == nil {
+		return s.Unimplemented.ToolSync(ctx, p, server, tools)
+	}
+	return s.ToolSyncFunc(ctx, p, server, tools)
+}
+
+// ToolRename calls ToolRenameFunc.
+func (s *Fake) ToolRename(ctx context.Context, p skills.Principal, server, from, to string) error {
+	if s.ToolRenameFunc == nil {
+		return s.Unimplemented.ToolRename(ctx, p, server, from, to)
+	}
+	return s.ToolRenameFunc(ctx, p, server, from, to)
+}
+
+// ToolList calls ToolListFunc.
+func (s *Fake) ToolList(ctx context.Context, p skills.Principal, server string) ([]skills.Tool, error) {
+	if s.ToolListFunc == nil {
+		return s.Unimplemented.ToolList(ctx, p, server)
+	}
+	return s.ToolListFunc(ctx, p, server)
 }
 
 // History calls HistoryFunc.

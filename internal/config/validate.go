@@ -89,6 +89,11 @@ func (c Config) Validate() error {
 			p.add("auth.agent_clients: client %q needs a name matching %s", id, PersonNameRe)
 		}
 	}
+	for i, id := range c.Auth.ToolSyncClients {
+		if id == "" {
+			p.add("auth.tool_sync_clients[%d]: a client id may not be empty", i)
+		}
+	}
 	if c.Server.InstructionsLimit < MinInstructionsLimit {
 		p.add("server.instructions_limit: %d is below the least, %d", c.Server.InstructionsLimit, MinInstructionsLimit)
 	}

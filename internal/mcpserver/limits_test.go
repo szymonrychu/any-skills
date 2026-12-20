@@ -258,6 +258,8 @@ func failingSvc() *skillstest.Fake {
 		RepoImportFunc: func(context.Context, skills.Principal, skills.RepoImportInput) (skills.RepoImport, error) {
 			return skills.RepoImport{}, e()
 		},
+		ToolListFunc:   func(context.Context, skills.Principal, string) ([]skills.Tool, error) { return nil, e() },
+		ToolRenameFunc: func(context.Context, skills.Principal, string, string, string) error { return e() },
 		ClosureFunc: func(context.Context, skills.Principal, []string) (skills.Closure, error) {
 			return skills.Closure{}, e()
 		},

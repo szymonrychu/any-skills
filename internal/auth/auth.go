@@ -61,6 +61,7 @@ type Verifier struct {
 	audience string
 	claims   config.Claims
 	agents   map[string]string
+	toolSync []string
 	tenancy  config.Tenancy
 	resolve  func(skills.Principal) skills.Principal
 	now      func() time.Time
@@ -108,7 +109,7 @@ func New(ctx context.Context, a config.Auth, t config.Tenancy, resolve func(skil
 		SupportedSigningAlgs: SigningAlgs,
 		SkipExpiryCheck:      true, // exp and nbf are checked with a symmetric ClockSkew
 	})
-	return &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, agents: maps.Clone(a.AgentClients), tenancy: t, resolve: resolve, now: o.now}, nil
+	return &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, agents: maps.Clone(a.AgentClients), toolSync: slices.Clone(a.ToolSyncClients), tenancy: t, resolve: resolve, now: o.now}, nil
 }
 
 func unauthenticated(reason string) error { return &skills.Unauthenticated{Reason: reason} }
@@ -167,6 +168,8 @@ func (v *Verifier) Identify(r *http.Request) (skills.Principal, error) {
 	}
 	p := v.MapClaims(claims, tok.Subject)
 	v.applyAgent(r, claims, &p)
+	azp, _ := claims["azp"].(string)
+	p.ToolSync = azp != "" && slices.Contains(v.toolSync, azp)
 	return p, nil
 }
 
