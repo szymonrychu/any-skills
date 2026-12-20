@@ -22,12 +22,14 @@ import (
 // [[skill:@ID]] as stored. Start and Stop are byte offsets in the text, Stop
 // exclusive. For a skill exactly one of Name and ID is set. A tool reference
 // has Tool set and is [[tool:SERVER/NAME]] as written (ToolServer and ToolName)
-// or [[tool:@ID]] as stored (ToolID).
+// or [[tool:@ID]] as stored (ToolID). Mermaid is set for a reference inside a
+// mermaid fence, where the text replacing it is a label, not markdown.
 type Ref struct {
 	Start, Stop int
 	Name        string
 	ID          skills.SkillID
 	Tool        bool
+	Mermaid     bool
 	ToolServer  string
 	ToolName    string
 	ToolID      skills.ToolID
@@ -90,10 +92,17 @@ func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node
 	body := string(rest[:end])
 	total := len(opener) + end + len(refCloseB)
 	n := &refNode{ref: Ref{Start: seg.Start, Stop: seg.Start + total, Tool: isTool}}
-	if isTool {
+	parseRefBody(n, body)
+	block.Advance(total)
+	return n
+}
+
+// parseRefBody reads the inside of a reference, the text between the opener and
+// the closing brackets, into n.
+func parseRefBody(n *refNode, body string) {
+	if n.ref.Tool {
 		parseToolBody(n, body)
-		block.Advance(total)
-		return n
+		return
 	}
 	switch {
 	case strings.HasPrefix(body, "@"):
@@ -108,8 +117,6 @@ func (refParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.Node
 	default:
 		n.bad = refShown(body)
 	}
-	block.Advance(total)
-	return n
 }
 
 var toolWord = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -154,7 +161,7 @@ func refShownAs(open, body string) string {
 	return open + body + refClose
 }
 
-// refScan finds every reference outside code, in text order, and the first
+// refScan finds every reference outside code, and inside mermaid fences, in text order, and the first
 // invalid one as an error.
 func refScan(src string) ([]Ref, error) {
 	if !strings.Contains(src, refOpen) && !strings.Contains(src, toolOpen) {
@@ -165,6 +172,14 @@ func refScan(src string) ([]Ref, error) {
 	var refs []Ref
 	var err error
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if f, ok := n.(*ast.FencedCodeBlock); ok && entering && isMermaid(f, b) {
+			found, ferr := mermaidRefs(f, b)
+			if ferr != nil {
+				err = ferr
+				return ast.WalkStop, nil
+			}
+			refs = append(refs, found...)
+		}
 		if r, ok := n.(*refNode); ok && entering {
 			if r.bad != "" {
 				format := refInvalidName
@@ -181,6 +196,7 @@ func refScan(src string) ([]Ref, error) {
 	if err != nil {
 		return nil, err
 	}
+	sort.SliceStable(refs, func(i, j int) bool { return refs[i].Start < refs[j].Start })
 	return refs, nil
 }
 

@@ -268,8 +268,10 @@ func skillsOf(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []stri
 	return found, nil
 }
 
-// convert rewrites the stored references of texts with f.
-func convert(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string, f func(skillmd.Ref, store.Skill) string, g func(store.Tool) string) ([]string, error) {
+// convert rewrites the stored references of texts: to the editing form
+// ([[skill:name]], [[tool:server/name]]) or the reading form. In a mermaid fence
+// a reference that is not an editing token becomes the bare name, for a label.
+func convert(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []string, editing bool) ([]string, error) {
 	found, err := skillsOf(ctx, tx, t, texts)
 	if err != nil {
 		return nil, err
@@ -282,18 +284,43 @@ func convert(ctx context.Context, tx *store.Tx, t skills.TenantID, texts []strin
 	for i, text := range texts {
 		out[i], err = skillmd.ReplaceRefs(text, func(r skillmd.Ref) string {
 			if r.Tool && r.ToolID != 0 {
-				return g(tools[r.ToolID])
+				return toolText(tools[r.ToolID], editing, r.Mermaid)
 			}
 			if r.ID == 0 {
 				return text[r.Start:r.Stop]
 			}
-			return f(r, found[r.ID])
+			return skillText(found[r.ID], editing, r.Mermaid)
 		})
 		if err != nil {
 			return nil, public(err)
 		}
 	}
 	return out, nil
+}
+
+func skillText(s store.Skill, editing, mermaid bool) string {
+	live := s.Name != "" && s.DeletedAt.IsZero()
+	switch {
+	case editing && live:
+		return "[[skill:" + s.Name + "]]"
+	case mermaid && s.Name == "":
+		return "unknown"
+	case mermaid:
+		return s.Name
+	}
+	return plainName(s)
+}
+
+func toolText(tl store.Tool, editing, mermaid bool) string {
+	switch {
+	case tl.Name == "" || !tl.GoneAt.IsZero():
+		return goneTool(tl)
+	case editing:
+		return "[[tool:" + tl.Server + "/" + tl.Name + "]]"
+	case mermaid:
+		return tl.Name
+	}
+	return "`" + tl.Name + "` (" + tl.Server + ")"
 }
 
 func plainName(s store.Skill) string {
@@ -306,28 +333,21 @@ func plainName(s store.Skill) string {
 // toEditing turns stored texts into the editing form: [[skill:name]] for a live
 // skill and the last name in backticks for a deleted one.
 func (e *Engine) toEditing(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]string, error) {
-	return convert(ctx, tx, t, texts, func(_ skillmd.Ref, s store.Skill) string {
-		if s.Name == "" || !s.DeletedAt.IsZero() {
-			return plainName(s)
-		}
-		return "[[skill:" + s.Name + "]]"
-	}, func(tl store.Tool) string {
-		if tl.Name == "" || !tl.GoneAt.IsZero() {
-			return goneTool(tl)
-		}
-		return "[[tool:" + tl.Server + "/" + tl.Name + "]]"
-	})
+	return convert(ctx, tx, t, texts, true)
 }
 
 // toPlain turns stored texts into the reading form: the current name, or the last
-// one of a deleted skill, in backticks.
+// one of a deleted skill, in backticks; the reference nodes of mermaid fences
+// are shaped as tools and skills.
 func (e *Engine) toPlain(ctx context.Context, tx *store.Tx, t skills.TenantID, texts ...string) ([]string, error) {
-	return convert(ctx, tx, t, texts, func(_ skillmd.Ref, s store.Skill) string { return plainName(s) }, func(tl store.Tool) string {
-		if tl.Name == "" || !tl.GoneAt.IsZero() {
-			return goneTool(tl)
+	styled := make([]string, len(texts))
+	for i, text := range texts {
+		var err error
+		if styled[i], err = skillmd.StyleMermaid(text); err != nil {
+			return nil, public(err)
 		}
-		return "`" + tl.Name + "` (" + tl.Server + ")"
-	})
+	}
+	return convert(ctx, tx, t, styled, false)
 }
 
 func goneTool(tl store.Tool) string {

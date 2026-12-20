@@ -8,6 +8,7 @@
 - A registry of the tools of tool servers: `PUT /api/v1/tools/{server}` syncs a server's tools (new ones added, a renamed one keeps its id through `formerly`, the rest marked gone and kept), `GET /api/v1/tools` lists them with the published skills that use each, `POST /api/v1/tools/{server}/{name}/rename` renames one (admin), and the MCP tools `tool_list` and `tool_rename`. A sync needs admin or a token client listed in the new `auth.tool_sync_clients`. Migration 5 adds the tables, so backups are schema 5.
 - `[[tool:server/name]]` in skill text: stored by tool id, so a rename shows in every skill (editing form `[[tool:server/name]]`, reading form `` `name` (server) ``, `name (gone)` for a gone tool). A name that is not a live tool is refused with 404. `skill_closure` members carry `tools`, the tools their published version names.
 - Publishing a draft that names a gone tool is refused, naming the tools; `tool_list` `used_by` now includes skills whose draft names the tool. A tool rename, sync rename or gone mark makes the exporter rebuild the bundles of the skills that name it.
+- References inside `mermaid` fences: `[[tool:server/name]]` and `[[skill:name]]` in a diagram are stored by id and follow renames. A node whose quoted label is one reference reads as a rectangle of class `tool` or a rounded node of class `skill`, with the `classDef` lines added.
 
 ## v0.12.0 - 2026-12-20
 
