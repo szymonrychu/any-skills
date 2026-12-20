@@ -9,6 +9,7 @@
 - `[[tool:server/name]]` in skill text: stored by tool id, so a rename shows in every skill (editing form `[[tool:server/name]]`, reading form `` `name` (server) ``, `name (gone)` for a gone tool). A name that is not a live tool is refused with 404. `skill_closure` members carry `tools`, the tools their published version names.
 - Publishing a draft that names a gone tool is refused, naming the tools; `tool_list` `used_by` now includes skills whose draft names the tool. A tool rename, sync rename or gone mark makes the exporter rebuild the bundles of the skills that name it.
 - References inside `mermaid` fences: `[[tool:server/name]]` and `[[skill:name]]` in a diagram are stored by id and follow renames. A node whose quoted label is one reference reads as a rectangle of class `tool` or a rounded node of class `skill`, with the `classDef` lines added.
+- The skill editor completes `[[tool:` with the live tools of the registry (`/skills/suggest?q=tool:...`); a pick inserts `[[tool:server/name]]`.
 
 ## v0.12.0 - 2026-12-20
 

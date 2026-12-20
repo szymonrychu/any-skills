@@ -92,23 +92,46 @@ func (h *handler) buildGraph(ctx context.Context, p skills.Principal, drafts, vi
 	return out, nil
 }
 
+type suggestion struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 // suggest lists up to 20 skills whose name contains q, for the editor's
-// completion of a reference. Writers only: it lists drafts too.
+// completion of a reference. Writers only: it lists drafts too. A q that starts
+// with "tool:" lists the live tools as server/name instead.
 func (h *handler) suggest(p skills.Principal, w http.ResponseWriter, r *http.Request) error {
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if tq, ok := strings.CutPrefix(q, "tool:"); ok {
+		return h.suggestTools(p, w, r, tq)
+	}
 	list, err := h.o.Service.Skills(r.Context(), p, skills.SkillFilter{Drafts: true})
 	if err != nil {
 		return err
 	}
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	type item struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-	out := []item{}
+	out := []suggestion{}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	for _, s := range list {
 		if strings.Contains(s.Name, q) {
-			if out = append(out, item{s.Name, s.Description}); len(out) == suggestMax {
+			if out = append(out, suggestion{s.Name, s.Description}); len(out) == suggestMax {
+				break
+			}
+		}
+	}
+	return writeJSON(w, out)
+}
+
+func (h *handler) suggestTools(p skills.Principal, w http.ResponseWriter, r *http.Request, q string) error {
+	list, err := h.o.Service.ToolList(r.Context(), p, "")
+	if err != nil {
+		return err
+	}
+	out := []suggestion{}
+	sort.Slice(list, func(i, j int) bool { return list[i].Server+"/"+list[i].Name < list[j].Server+"/"+list[j].Name })
+	for _, t := range list {
+		name := t.Server + "/" + t.Name
+		if t.GoneAt.IsZero() && strings.Contains(strings.ToLower(name), q) {
+			if out = append(out, suggestion{name, t.Description}); len(out) == suggestMax {
 				break
 			}
 		}

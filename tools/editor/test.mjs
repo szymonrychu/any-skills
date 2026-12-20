@@ -94,6 +94,7 @@ async function seed() {
   for (const [name, description] of [["foo-bar", "Foo bar skill"], ["baz-qux", "Baz qux skill"], ["bar-tender", "Bar tender"], ["deploy-pin", "Pin and deploy"]]) {
     await api("POST", "/skills", { name, description, category: "tools", markdown: `# ${name}\n\n${description}.\n` });
   }
+  await api("PUT", "/tools/any-agents", { tools: [{ name: "session_search", description: "Search sessions" }, { name: "run_create", description: "Start a run" }] });
   await api("POST", "/skills", { name: "bytes", description: "Exact bytes", category: "tools", markdown: BYTES_MD });
   await api("POST", "/skills", { name: "xss-probe", description: HOSTILE, category: "tools", markdown: "# xss-probe\n\nProbe.\n" });
   await api("POST", "/skills", { name: "notes", description: "Notes", category: "tools", markdown: "# Notes\n\nTop.\n\n## Scratch\n\nx\n" });
@@ -493,6 +494,20 @@ async function run() {
     await page.keyboard.press("Enter");
     assert.match(await value(page), /^see \[\[skill:(bar-tender|baz-qux|foo-bar)\]\]$/);
     assert.equal(await page.locator(".ed-host .cm-chip").count(), 1);
+  });
+
+  await step(L("typing [[tool:any offers the tools of the registry and a pick inserts the full token"), async () => {
+    await openEditor(page, "notes", notes.id);
+    await setDoc(page, "");
+    await page.keyboard.type("use [[tool:any", { delay: 20 });
+    await items.first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(400);
+    const labels = await items.allTextContents();
+    assert.ok(labels.some((t) => t.includes("any-agents/session_search")), JSON.stringify(labels));
+    await page.keyboard.type("-agents/session");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Enter");
+    assert.equal(await value(page), "use [[tool:any-agents/session_search]]");
   });
 
   await step(L("completion by mouse, then the saved card shows the reference as a link"), async () => {
