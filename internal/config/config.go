@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // Config is the single source of truth for every setting.
@@ -22,6 +23,7 @@ type Config struct {
 	UI       UI       `koanf:"ui" yaml:"ui"`             // Web UI.
 	Views    Views    `koanf:"views" yaml:"views"`       // Views listener.
 	Import   Import   `koanf:"import" yaml:"import"`     // Import from GitHub.
+	Export   Export   `koanf:"export" yaml:"export"`     // Export of published versions.
 }
 
 // DefaultInstructionsLimit is server.instructions_limit when unset, and MinInstructionsLimit its floor.
@@ -122,6 +124,20 @@ type Views struct {
 	Listen string `koanf:"listen" yaml:"listen"` // Listen address of the views, a second listener behind the same authentication and tenant selection as the API; a non-loopback address needs authentication or --insecure like server.listen.
 }
 
+// Export configures where published versions are exported to.
+type Export struct {
+	OCI ExportOCI `koanf:"oci" yaml:"oci"` // Export as OCI images in a registry.
+}
+
+// ExportOCI configures the export of every published version as a one-layer OCI image.
+type ExportOCI struct {
+	Registry    string        `koanf:"registry" yaml:"registry"`         // Registry host, for example registry.example.com; empty turns the export off.
+	Repository  string        `koanf:"repository" yaml:"repository"`     // Repository prefix, required with a registry: an image is <registry>/<repository>/<tenant>/<skill>:v<version>.
+	UsernameEnv string        `koanf:"username_env" yaml:"username_env"` // Name of the environment variable that holds the registry user name; empty with password_env empty means anonymous.
+	PasswordEnv string        `koanf:"password_env" yaml:"password_env"` // Name of the environment variable that holds the registry password.
+	Interval    time.Duration `koanf:"interval" yaml:"interval"`         // How often versions without an image are exported, at least 1s.
+}
+
 // Import configures the import of skills from GitHub.
 type Import struct {
 	AgentRepos []string `koanf:"agent_repos" yaml:"agent_repos"` // Repositories an agent client may scan and import, lower case: owner/name, owner/* (every repository of that owner) or * (any public repository). Empty means agents import from none; people and the owner's own login are not limited.
@@ -146,6 +162,7 @@ func Default() Config {
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
 		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}, InstructionsLimit: DefaultInstructionsLimit},
 		Views:    Views{Listen: "127.0.0.1:8081"},
+		Export:   Export{OCI: ExportOCI{Interval: 30 * time.Second}},
 		UI:       UI{SessionKey: varOpen + envSessionKey + "}"},
 	}
 }
