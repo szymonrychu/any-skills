@@ -14,6 +14,10 @@ imagePullSecrets: []
 
 replicaCount: 1
 
+feed:
+  # Audience of the projected service account token sent to the projects feed.
+  audience: any-agents-projects
+
 # The service refuses a non-loopback listen address without OIDC unless it
 # runs with --insecure. Secure by default: set config.auth.oidc.issuer, or set
 # this true only for a private trial (the chart refuses it with an ingress).
@@ -33,6 +37,12 @@ config:
   #   # these, a valid X-Any-Skills-Agent header names the agent.
   #   agent_clients:
   #     agent-login-client: agents
+  tenancy:
+    feed:
+      # Projects feed of any-agents, for example http://any-agents.any-agents.svc:8088/projects.
+      # Empty turns the feed off; set it only with at least one tenant in config.tenancy.tenants and
+      # config.tenancy.feed.groups. The chart mounts the token and sets token_file.
+      url: ""
   # import:
   #   # Repositories an agent client may import from (owner/name, owner/*, or *).
   #   agent_repos: [owner/name]
