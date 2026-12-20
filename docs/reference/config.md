@@ -25,6 +25,12 @@ Load order: defaults, merged YAML layers, ENV, flags. ENV names are `ANY_SKILLS_
 | `tenancy.tenants[].access.readers` | YAML only | list of string |  | Groups allowed to read skills. |
 | `tenancy.tenants[].access.writers` | YAML only | list of string |  | Groups allowed to create and change skills. |
 | `tenancy.tenants[].access.admins` | YAML only | list of string |  | Groups with every role. |
+| `tenancy.feed.url` | `ANY_SKILLS_TENANCY__FEED__URL` | string |  | Projects feed URL, for example http://any-agents.any-agents.svc:8088/projects; empty turns the feed off, and it needs at least one declared tenant. |
+| `tenancy.feed.token_file` | `ANY_SKILLS_TENANCY__FEED__TOKEN_FILE` | string |  | File holding the bearer token sent to the feed, read at each poll; required with url. |
+| `tenancy.feed.every` | `ANY_SKILLS_TENANCY__FEED__EVERY` | duration | `30s` | How often the feed is polled, at least 1s. |
+| `tenancy.feed.stale` | `ANY_SKILLS_TENANCY__FEED__STALE` | duration | `5m0s` | How long polls may fail before the feed tenants are dropped and only the declared ones stay, more than every. |
+| `tenancy.feed.groups` | `ANY_SKILLS_TENANCY__FEED__GROUPS` | list of string |  | Token groups admitted to every feed tenant; at least one with url, never *. |
+| `tenancy.feed.reserved` | `ANY_SKILLS_TENANCY__FEED__RESERVED` | list of string |  | Ids the feed may never add, each a valid tenant name. |
 | `access.readers` | `ANY_SKILLS_ACCESS__READERS` | list of string |  | Groups allowed to read skills. |
 | `access.writers` | `ANY_SKILLS_ACCESS__WRITERS` | list of string |  | Groups allowed to create and change skills. |
 | `access.admins` | `ANY_SKILLS_ACCESS__ADMINS` | list of string |  | Groups with every role. |

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -62,7 +63,7 @@ type Verifier struct {
 	claims   config.Claims
 	agents   map[string]string
 	toolSync []string
-	tenancy  config.Tenancy
+	tenancy  atomic.Pointer[config.Tenancy]
 	resolve  func(skills.Principal) skills.Principal
 	now      func() time.Time
 }
@@ -109,7 +110,15 @@ func New(ctx context.Context, a config.Auth, t config.Tenancy, resolve func(skil
 		SupportedSigningAlgs: SigningAlgs,
 		SkipExpiryCheck:      true, // exp and nbf are checked with a symmetric ClockSkew
 	})
-	return &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, agents: maps.Clone(a.AgentClients), toolSync: slices.Clone(a.ToolSyncClients), tenancy: t, resolve: resolve, now: o.now}, nil
+	ver := &Verifier{v: v, issuer: a.OIDC.Issuer, audience: a.OIDC.Audience, claims: a.Claims, agents: maps.Clone(a.AgentClients), toolSync: slices.Clone(a.ToolSyncClients), resolve: resolve, now: o.now}
+	ver.tenancy.Store(&t)
+	return ver, nil
+}
+
+func (v *Verifier) SetTenants(list []config.TenantConfig) {
+	t := *v.tenancy.Load()
+	t.Tenants = slices.Clone(list)
+	v.tenancy.Store(&t)
 }
 
 func unauthenticated(reason string) error { return &skills.Unauthenticated{Reason: reason} }
@@ -174,15 +183,16 @@ func (v *Verifier) Identify(r *http.Request) (skills.Principal, error) {
 }
 
 func (v *Verifier) Listing(p skills.Principal) ([]skills.TenantID, skills.TenantID) {
+	ten := v.tenancy.Load()
 	granted := []skills.TenantID{}
-	if len(v.tenancy.Tenants) == 0 {
+	if len(ten.Tenants) == 0 {
 		if p.TenantID != "" {
 			granted = append(granted, p.TenantID)
 		}
 	} else {
-		granted = append(granted, v.Tenants(p.Groups)...)
+		granted = append(granted, tenantsOf(ten, p.Groups)...)
 	}
-	if d := skills.TenantID(v.tenancy.DefaultTenant); slices.Contains(granted, d) {
+	if d := skills.TenantID(ten.DefaultTenant); slices.Contains(granted, d) {
 		return granted, d
 	}
 	return granted, ""
@@ -238,8 +248,8 @@ func (v *Verifier) MapClaims(claims map[string]any, subject string) skills.Princ
 	if n, ok := claims["preferred_username"].(string); ok && config.PersonNameRe.MatchString(n) && !v.agentName(n) {
 		p.Name = n
 	}
-	if len(v.tenancy.Tenants) == 0 {
-		p.TenantID = skills.TenantID(v.tenancy.DefaultTenant)
+	if ten := v.tenancy.Load(); len(ten.Tenants) == 0 {
+		p.TenantID = skills.TenantID(ten.DefaultTenant)
 	}
 	// AllGroups stays false: only the local loader grants the wildcard.
 	return p
@@ -248,8 +258,12 @@ func (v *Verifier) MapClaims(claims map[string]any, subject string) skills.Princ
 // Tenants lists, in config order, the tenants of tenancy.tenants that groups
 // (mapped, as in a principal) grant; nil without tenancy.tenants.
 func (v *Verifier) Tenants(groups []string) []skills.TenantID {
+	return tenantsOf(v.tenancy.Load(), groups)
+}
+
+func tenantsOf(ten *config.Tenancy, groups []string) []skills.TenantID {
 	var out []skills.TenantID
-	for _, t := range v.tenancy.Tenants {
+	for _, t := range ten.Tenants {
 		if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
 			out = append(out, skills.TenantID(t.Name))
 		}
@@ -264,13 +278,14 @@ func (v *Verifier) Tenants(groups []string) []skills.TenantID {
 // selection that is not granted is skills.ErrForbidden. Without tenancy.tenants
 // p is returned as is and selected ignored.
 func (v *Verifier) Select(p skills.Principal, selected string) (skills.Principal, error) {
-	if len(v.tenancy.Tenants) == 0 {
+	ten := v.tenancy.Load()
+	if len(ten.Tenants) == 0 {
 		if p.TenantID == "" {
 			return skills.Principal{}, fmt.Errorf("%w: no tenant", skills.ErrForbidden)
 		}
 		return p, nil
 	}
-	granted := v.Tenants(p.Groups)
+	granted := tenantsOf(ten, p.Groups)
 	switch {
 	case selected != "" && slices.Contains(granted, skills.TenantID(selected)):
 		p.TenantID = skills.TenantID(selected)
@@ -280,8 +295,8 @@ func (v *Verifier) Select(p skills.Principal, selected string) (skills.Principal
 		p.TenantID = granted[0]
 	case len(granted) == 0:
 		return skills.Principal{}, fmt.Errorf("%w: no tenant granted", skills.ErrForbidden)
-	case slices.Contains(granted, skills.TenantID(v.tenancy.DefaultTenant)):
-		p.TenantID = skills.TenantID(v.tenancy.DefaultTenant)
+	case slices.Contains(granted, skills.TenantID(ten.DefaultTenant)):
+		p.TenantID = skills.TenantID(ten.DefaultTenant)
 	default:
 		return skills.Principal{}, fmt.Errorf("%w: several tenants granted, select one with %s", skills.ErrForbidden, skills.TenantHeader)
 	}

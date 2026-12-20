@@ -94,6 +94,23 @@ func TestTenantsListsLocalThenDeclaredThenDefault(t *testing.T) {
 	}
 }
 
+func TestSetTenantsAddsAFeedTenantWithTheTopLevelAccess(t *testing.T) {
+	declared := config.TenantConfig{Name: "a", Groups: []string{"g"}, Access: config.Access{Writers: []string{"a-writers"}}}
+	e := newEngine(t, func(c *config.Config) { c.Tenancy.Tenants = []config.TenantConfig{declared} })
+	e.SetTenants([]config.TenantConfig{declared, {Name: "p1", Groups: []string{"g"}}})
+	if got := e.Tenants(); !slices.Equal(got, []skills.TenantID{"a", "p1"}) {
+		t.Errorf("Tenants = %v", got)
+	}
+	roles, err := e.Roles(t.Context(), skills.Principal{TenantID: "p1", Groups: []string{"w"}})
+	if err != nil || !slices.Equal(roles, []skills.Role{skills.RoleRead, skills.RoleWrite}) {
+		t.Errorf("feed tenant roles = %v, %v", roles, err)
+	}
+	e.SetTenants([]config.TenantConfig{declared})
+	if got := e.Tenants(); !slices.Equal(got, []skills.TenantID{"a"}) {
+		t.Errorf("after the drop: %v", got)
+	}
+}
+
 func TestLocalPrincipalHoldsEveryRoleAndIsResolved(t *testing.T) {
 	e := newEngine(t)
 	p := e.LocalPrincipal()

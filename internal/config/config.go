@@ -74,6 +74,17 @@ type Claims struct {
 type Tenancy struct {
 	DefaultTenant string         `koanf:"default_tenant" yaml:"default_tenant"` // Tenant used when no tenants are declared.
 	Tenants       []TenantConfig `koanf:"tenants" yaml:"tenants"`               // Tenants declared in config, merged by name across layers; a caller selects one of those its groups admit; enabled: false removes one.
+	Feed          TenantFeed     `koanf:"feed" yaml:"feed"`                     // Console projects pulled from the projects feed and admitted as tenants on top of the declared ones; off when feed.url is empty.
+}
+
+// TenantFeed configures the follower of the projects feed.
+type TenantFeed struct {
+	URL       string        `koanf:"url" yaml:"url"`               // Projects feed URL, for example http://any-agents.any-agents.svc:8088/projects; empty turns the feed off, and it needs at least one declared tenant.
+	TokenFile string        `koanf:"token_file" yaml:"token_file"` // File holding the bearer token sent to the feed, read at each poll; required with url.
+	Every     time.Duration `koanf:"every" yaml:"every"`           // How often the feed is polled, at least 1s.
+	Stale     time.Duration `koanf:"stale" yaml:"stale"`           // How long polls may fail before the feed tenants are dropped and only the declared ones stay, more than every.
+	Groups    []string      `koanf:"groups" yaml:"groups"`         // Token groups admitted to every feed tenant; at least one with url, never *.
+	Reserved  []string      `koanf:"reserved" yaml:"reserved"`     // Ids the feed may never add, each a valid tenant name.
 }
 
 // TenantConfig declares one tenant and the groups admitted to it.
@@ -159,7 +170,7 @@ func Default() Config {
 		Database: Database{Driver: "sqlite"},
 		Log:      Log{Level: "info", Format: "text"},
 		Auth:     Auth{Claims: Claims{Groups: "groups"}},
-		Tenancy:  Tenancy{DefaultTenant: "default"},
+		Tenancy:  Tenancy{DefaultTenant: "default", Feed: TenantFeed{Every: 30 * time.Second, Stale: 5 * time.Minute}},
 		Local:    Local{Principal: Principal{Subject: "local", Groups: []string{"*"}}},
 		Server:   Server{Listen: "127.0.0.1:8080", Roles: []string{string(RoleAPI), string(RoleMCP), string(RoleUI)}, InstructionsLimit: DefaultInstructionsLimit},
 		Views:    Views{Listen: "127.0.0.1:8081"},
