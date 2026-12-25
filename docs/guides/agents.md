@@ -14,6 +14,8 @@ stdio: the client starts `any-skills mcp`; `--config` points at the config file 
 
 HTTP: `any-skills serve` mounts `/mcp` (role `mcp`). Behind OIDC send a bearer token, and `X-Any-Skills-Tenant` when the token grants several tenants. The JSON shape of an HTTP server entry differs per client; the endpoint is `https://skills.example.com/mcp`.
 
+A client that cannot send `X-Any-Skills-Tenant` (a claude.ai connector) uses `https://skills.example.com/t/<tenant>/mcp`: it works as `/mcp` with that header (same grant check, 403 when the tenant is not granted or a header names another one), with its own metadata at `/.well-known/oauth-protected-resource/t/<tenant>/mcp`.
+
 ```sh ci
 any-skills config validate
 ```
