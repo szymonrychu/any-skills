@@ -148,6 +148,7 @@ func New(o Options) *Server {
 			s.mux.HandleFunc("GET "+metadataPath+MCPPath, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, res) })
 		}
 		s.mux.Handle(MCPPath, s.authenticated(o.MCP, res))
+		s.mountTenantMCP()
 	}
 	if o.UI != nil {
 		s.mux.Handle("/", o.UI)

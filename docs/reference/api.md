@@ -30,6 +30,7 @@ Reading a draft is always under `/draft`; the plain `GET /skills/{name}` is the 
 | `GET /graph?drafts=1`, `GET /history?skill=&after=&before=&limit=` | the mention graph, the event log: newest first, or with `after` oldest first to poll without gaps | 200 |
 | `POST /repos/scan`, `POST /repos/import` | import from GitHub | 200 |
 | `/mcp` | MCP streamable HTTP, same principal | |
+| `/t/{tenant}/mcp` | `/mcp` for one tenant, for clients that cannot send the tenant header | |
 
 File answers carry the metadata in the headers `X-Any-Skills-File-Path` (escaped), `-Sha256`, `-Size` (the body's length) and `-Executable`.
 
