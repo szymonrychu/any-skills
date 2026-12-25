@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.15.1 - 2026-12-25
+
+### Fixed
+
+- MCP tool integer arguments written as `3.0` or `1e2` are accepted (go-sdk 1.9.1).
+
 ## v0.15.0 - 2026-12-25
 
 ### Added
