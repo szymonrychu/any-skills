@@ -20,7 +20,7 @@ import (
 // align attribute, not the default style attribute, because the CSP
 // (style-src 'self') blocks inline styles. extension.GFM takes no options, so
 // its parts are listed. goldmark empties dangerous URLs (javascript:, vbscript:,
-// file: and data: except png, gif, jpeg, webp and svg+xml images) in links and
+// file: and data: except png, gif, jpeg and webp images) in links and
 // images but not in autolinks, so autolinks are drawn by autoLinkRenderer, which
 // applies the same html.IsDangerousURL check.
 var md = goldmark.New(
