@@ -1,12 +1,12 @@
 [tools]
 go = "1.27.5"
-goreleaser = "2.20.4"
-helm = "3.19.0"
-"aqua:anchore/syft" = "1.57.2"
-golangci-lint = "2.15.0"
+goreleaser = "2.20.7"
+helm = "3.22.2"
+"aqua:anchore/syft" = "1.58.0"
+golangci-lint = "2.16.0"
 gitleaks = "8.30.1"
 "go:github.com/google/go-licenses/v2" = "2.0.1"
-node = "26.7.0"
+node = "26.15.1"
 
 [env]
 CGO_ENABLED = "0"

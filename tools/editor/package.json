@@ -17,6 +17,6 @@
     "@codemirror/view": "6.44.3",
     "codemirror": "6.0.2",
     "esbuild": "0.28.2",
-    "playwright-core": "1.66.0"
+    "playwright-core": "1.66.1"
   }
 }
