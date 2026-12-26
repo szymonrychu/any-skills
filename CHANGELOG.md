@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.15.3 - 2026-12-26
+
+### Changed
+
+- Go 1.27.5 and go-jose 4.1.9; goldmark 1.8.8, which empties an entity-encoded `javascript:` link that 1.7.13 rendered live.
+
 ## v0.15.2 - 2026-12-25
 
 ### Changed
