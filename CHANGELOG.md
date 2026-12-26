@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Go 1.27.5 and go-jose 4.1.9; goldmark 1.8.8.
+
 ## v0.15.2 - 2026-12-25
 
 ### Changed
