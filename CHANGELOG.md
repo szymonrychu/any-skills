@@ -9,7 +9,7 @@
 ### Changed
 
 - go-oidc 3.22.0, x/oauth2 0.38.0, x/text 0.45.0, mapstructure 2.6.0, jsonschema-go 0.4.4.
-- Web UI: htmx 2.0.11, cytoscape 3.35.1, CodeMirror view 6.44.5.
+- Web UI: htmx 2.0.11, cytoscape 3.35.1.
 - Build tools: golangci-lint 2.16.0, goreleaser 2.20.7, syft 1.58.0, helm 3.22.2, node 26.15.1, playwright-core 1.66.1.
 
 ## v0.15.3 - 2026-12-26

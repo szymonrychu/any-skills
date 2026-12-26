@@ -5,7 +5,7 @@ CodeMirror 6 editor bundle, built by tools/editor/build.mjs with esbuild from th
 @codemirror/language 6.13.1 (MIT)
 @codemirror/state 6.7.6 (MIT)
 @codemirror/streamparser 6.0.0 (MIT)
-@codemirror/view 6.44.5 (MIT)
+@codemirror/view 6.44.3 (MIT)
 @lezer/common 1.5.7 (MIT)
 @lezer/highlight 1.2.5 (MIT)
 @lezer/markdown 1.8.3 (MIT)
@@ -13,5 +13,5 @@ CodeMirror 6 editor bundle, built by tools/editor/build.mjs with esbuild from th
 crelt 1.0.7 (MIT)
 style-mod 4.1.5 (MIT)
 w3c-keyname 2.2.8 (MIT)
-sha256 36b509d1b9e7036698ce2aecd2cb5d771cd13041242cefa90174bf71a13700b0
+sha256 a486b0417ea7fc0354fe7bc636aa94b19ee525494a095e67792cc428edd14dff
 license: editor.LICENSE
